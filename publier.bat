@@ -12,14 +12,14 @@ echo %VERSION%| findstr /r "^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$" >nul || (ec
 git rev-parse -q --verify "refs/tags/v%VERSION%" >nul && (echo La version v%VERSION% existe deja. & goto echec)
 
 echo [1/4] Version %VERSION% dans Cargo.toml
-powershell -NoProfile -Command "$p='Cargo.toml'; $t=[IO.File]::ReadAllText($p); $re=[regex]'(?m)^version = \"[^\"]*\"'; [IO.File]::WriteAllText($p, $re.Replace($t, 'version = \"%VERSION%\"', 1))" || goto echec
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\set_version.ps1 %VERSION% || goto echec
 
 echo [2/4] Tests (quelques minutes)
 cargo test --release > publier.log 2>&1 || (echo Les tests echouent : rien n'est publie. Voir publier.log & goto annuler)
 
 echo [3/4] Enregistrement de la version
 git add -A || goto echec
-git commit -q -m "Papier %VERSION%" || goto echec
+git diff --cached --quiet || git commit -q -m "Papier %VERSION%" || goto echec
 git tag -a "v%VERSION%" -m "%NOTES%" || goto echec
 
 echo [4/4] Envoi sur GitHub
