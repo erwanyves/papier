@@ -21,10 +21,8 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(90);
 
 pub fn run_pdf(source: &Path, output: &Path, language: OcrLanguage) -> Result<()> {
     std::fs::create_dir_all(output).with_context(|| format!("Création du dossier temporaire {}", output.display()))?;
-    let embedded = std::panic::catch_unwind(|| pdf_extract::extract_text(source))
-        .unwrap_or_else(|_| Ok(String::new()))
-        .unwrap_or_default();
-    let embedded = embedded.split('\x0c').map(|text| text.trim().to_string()).collect::<Vec<_>>();
+    // Texte intégré, page par page (voir pages::pdf_text_safe).
+    let embedded = crate::pages::pdf_text_safe(source);
     std::fs::write(output.join("text.json"), serde_json::to_vec(&embedded)?)?;
     let supplied = std::fs::read(output.join("supplied.json")).ok()
         .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())

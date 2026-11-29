@@ -16,3 +16,4 @@ pub mod store;
 pub mod thumbs;
 pub mod update;
 pub mod watch_import;
+pub mod words;

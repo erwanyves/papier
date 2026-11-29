@@ -70,13 +70,57 @@ pub fn transformed(image: &DynamicImage, page: &Page) -> DynamicImage {
 /// Texte intégré d'un PDF, page par page. `pdf-extract` peut paniquer sur des PDF
 /// anciens ou atypiques (« InvalidContentStream ») : la panique est interceptée et
 /// le PDF est simplement traité comme sans texte.
+///
+/// Le texte est lu page par page (`extract_text_by_pages`) : `extract_text` renvoie
+/// tout le document d'un seul bloc, qui se retrouvait entièrement sur la page 1.
 pub fn pdf_text_safe(path: &Path) -> Vec<String> {
     let path = path.to_path_buf();
-    std::panic::catch_unwind(move || pdf_extract::extract_text(&path).unwrap_or_default())
+    std::panic::catch_unwind(move || pdf_extract::extract_text_by_pages(&path).unwrap_or_default())
         .unwrap_or_default()
-        .split('\x0c')
+        .into_iter()
         .map(|part| part.trim().to_string())
         .collect()
+}
+
+/// Réparation des PDF importés avant la lecture page par page : le texte de tout
+/// le document avait été rangé sur la page 1. Pour chaque document qui a gardé son
+/// PDF d'origine et le même nombre de pages, la page 1 reçoit son propre texte et
+/// chaque page reçoit le texte intégré du PDF quand il en a un.
+/// Renvoie (documents corrigés, pages corrigées, documents ignorés).
+pub fn repair_pdf_texts(root: &Path) -> Result<(usize, usize, usize)> {
+    let store = crate::store::Store::open(root.to_path_buf())?;
+    let (mut documents, mut pages, mut skipped) = (0, 0, 0);
+    for doc in store.documents()? {
+        let Some(source) = &doc.source_pdf else { continue };
+        let Some(first) = doc.pages.first() else { continue };
+        let pdf = root.join("pages").join(source);
+        if !pdf.is_file() {
+            continue;
+        }
+        let texts = pdf_text_safe(&pdf);
+        // Seuls les documents touchés : la page 1 contient bien plus que son propre texte.
+        let whole = first.ocr.trim().chars().count();
+        let own = texts.first().map(|t| t.chars().count()).unwrap_or(0);
+        if texts.len() < 2 || whole <= own * 2 + 200 {
+            continue;
+        }
+        if texts.len() != doc.pages.len() {
+            skipped += 1; // pages ajoutées ou supprimées depuis l'import
+            continue;
+        }
+        let mut changed = 0;
+        for (index, (page, text)) in doc.pages.iter().zip(&texts).enumerate() {
+            let text = text.trim();
+            if (index == 0 || !text.is_empty()) && page.ocr.trim() != text && store.replace_page_text(&page.id, &page.ocr, text)? {
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            documents += 1;
+            pages += changed;
+        }
+    }
+    Ok((documents, pages, skipped))
 }
 
 /// Toutes les pages d'un fichier importé : PDF, document bureautique/texte ou image.
@@ -407,6 +451,20 @@ pub fn export_document(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn pdf_text_is_split_by_page() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("deux-pages.pdf");
+        let blank = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(600, 800, image::Rgb([255, 255, 255])));
+        let spec = || crate::pdf::page_spec(&blank).unwrap();
+        crate::pdf::write_pdf(&path, &[spec(), spec()], "Essai", Some(&["Premiere page alpha", "Seconde page beta"])).unwrap();
+        let texts = pdf_text_safe(&path);
+        assert_eq!(texts.len(), 2, "{texts:?}");
+        assert!(texts[0].contains("alpha") && !texts[0].contains("beta"), "{texts:?}");
+        assert!(texts[1].contains("beta") && !texts[1].contains("alpha"), "{texts:?}");
+    }
+
     use super::*;
 
     #[test]
@@ -484,3 +542,4 @@ pub fn content_bounds(image: &DynamicImage) -> Option<[f32; 4]> {
     if kept > 0.97 || bounds[2] - bounds[0] < 0.1 || bounds[3] - bounds[1] < 0.1 { return None; }
     Some(bounds)
 }
+

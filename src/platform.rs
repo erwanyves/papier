@@ -371,6 +371,107 @@ try {
     Ok(text?.trim().to_string())
 }
 
+/// Mots et positions par l'OCR Windows (résultat le plus riche parmi les langues).
+fn windows_ocr_words(image: &Path, language: OcrLanguage) -> Result<Vec<crate::words::WordBox>> {
+    let temporary_image = std::env::temp_dir().join(format!("papier-ocr-mots-{}.png", uuid::Uuid::new_v4()));
+    let decoded = image::open(image)
+        .with_context(|| format!("Décodage de l’image OCR impossible : {}", image.display()))?;
+    decoded.save(&temporary_image).context("Copie temporaire de l’image OCR impossible")?;
+    drop(decoded);
+    let result = windows_ocr_words_inner(&temporary_image, language);
+    cleanup_temporary(&temporary_image);
+    result
+}
+
+fn windows_ocr_words_inner(image: &Path, language: OcrLanguage) -> Result<Vec<crate::words::WordBox>> {
+    let script = script_file(
+        "ocr-windows-mots.ps1",
+        r#"
+param([string]$Path, [string]$Language, [string]$Out)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+function Await($Operation, $Type) {
+  $method = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 } | Select-Object -First 1
+  $task = $method.MakeGenericMethod($Type).Invoke($null, @($Operation))
+  $task.Wait()
+  return $task.Result
+}
+try {
+  [void][Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+  [void][Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+  [void][Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+  [void][Windows.Globalization.Language,Windows.Globalization,ContentType=WindowsRuntime]
+  $bytes = [System.IO.File]::ReadAllBytes($Path)
+  $memory = New-Object System.IO.MemoryStream(,$bytes)
+  $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($memory)
+  $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+  $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+  $codes = if ($Language -eq 'fra') { @('fr-FR') } elseif ($Language -eq 'eng') { @('en-US') } else { @('fr-FR','en-US') }
+  $best = $null
+  foreach ($code in $codes) {
+    $lang = New-Object Windows.Globalization.Language $code
+    if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported($lang)) {
+      $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
+      $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+      if ($null -eq $best -or $result.Text.Length -gt $best.Text.Length) { $best = $result }
+    }
+  }
+  if ($null -eq $best) {
+    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+    if ($null -eq $engine) { throw 'Aucun module OCR Windows disponible.' }
+    $best = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+  }
+  $inv = [System.Globalization.CultureInfo]::InvariantCulture
+  $sb = New-Object System.Text.StringBuilder
+  [void]$sb.Append([string]$bitmap.PixelWidth + ' ' + [string]$bitmap.PixelHeight + "`n")
+  foreach ($line in $best.Lines) {
+    foreach ($word in $line.Words) {
+      $r = $word.BoundingRect
+      [void]$sb.Append($r.X.ToString($inv) + "`t" + $r.Y.ToString($inv) + "`t" + $r.Width.ToString($inv) + "`t" + $r.Height.ToString($inv) + "`t" + $word.Text + "`n")
+    }
+  }
+  [System.IO.File]::WriteAllText($Out, $sb.ToString(), (New-Object System.Text.UTF8Encoding $false))
+} catch {
+  $detail = $_.Exception
+  while ($null -ne $detail.InnerException) { $detail = $detail.InnerException }
+  Write-Error ($_.Exception.Message + ' | ' + $detail.Message)
+  exit 1
+} finally {
+  if ($null -ne $bitmap) { $bitmap.Dispose() }
+  if ($null -ne $stream) { $stream.Dispose() }
+  if ($null -ne $memory) { $memory.Dispose() }
+  $decoder = $null
+  [GC]::Collect()
+  [GC]::WaitForPendingFinalizers()
+}
+"#,
+    )?;
+    let absolute = image.canonicalize()
+        .with_context(|| format!("Image OCR introuvable : {}", image.display()))?;
+    let absolute = absolute.to_string_lossy().strip_prefix(r"\\?\")
+        .map(PathBuf::from)
+        .unwrap_or(absolute);
+    let result_file = std::env::temp_dir().join(format!("papier-ocr-mots-{}.txt", uuid::Uuid::new_v4()));
+    let output = powershell_command()
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(script)
+        .arg("-Path")
+        .arg(absolute)
+        .arg("-Language")
+        .arg(language.code())
+        .arg("-Out")
+        .arg(&result_file)
+        .output()
+        .context("Démarrage de la reconnaissance Windows impossible")?;
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&result_file);
+        bail!("Repérage des mots impossible : {}", String::from_utf8_lossy(&output.stderr));
+    }
+    let text = std::fs::read_to_string(&result_file).context("Lecture du repérage des mots impossible");
+    cleanup_temporary(&result_file);
+    Ok(crate::words::from_windows_ocr(&text?))
+}
+
 fn cleanup_temporary(path: &Path) {
     for _ in 0..40 {
         match std::fs::remove_file(path) {
@@ -531,6 +632,73 @@ fn resized_for_ocr(image: &Path, max_dimension: u32) -> Result<image::DynamicIma
             ((height as f32 * scale).round() as u32).max(1),
             image::imageops::FilterType::Triangle,
         ))
+}
+
+fn run_tesseract_words(tesseract: &Tesseract, image: &Path, language: OcrLanguage, dpi: u32) -> Result<Vec<crate::words::WordBox>> {
+    let mut command = Command::new(&tesseract.program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    if let Some(tessdata) = &tesseract.tessdata {
+        command.arg("--tessdata-dir").arg(tessdata);
+    }
+    let output = command
+        .arg(image)
+        .arg("stdout")
+        .arg("-l")
+        .arg(language.code())
+        .arg("--psm")
+        .arg("3")
+        .arg("--dpi")
+        .arg(dpi.to_string())
+        .arg("tsv")
+        .output()
+        .with_context(|| format!("Démarrage de {} impossible", tesseract.program.display()))?;
+    if !output.status.success() {
+        bail!("{} : {}", tesseract.origin, String::from_utf8_lossy(&output.stderr).trim());
+    }
+    Ok(crate::words::from_tesseract_tsv(&String::from_utf8_lossy(&output.stdout)))
+}
+
+/// Limite de taille de l'OCR Windows, lue une seule fois.
+fn windows_limit() -> Option<u32> {
+    static LIMIT: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *LIMIT.get_or_init(|| if cfg!(windows) { ocr_max_dimension().ok() } else { None })
+}
+
+/// Position des mots d'une page (pour encadrer les résultats de recherche) :
+/// Tesseract s'il est présent, sinon l'OCR Windows, comme `ocr`.
+pub fn ocr_words(image: &Path, language: OcrLanguage) -> Result<Vec<crate::words::WordBox>> {
+    let mut tesseract_error = None;
+    if let Some(tesseract) = tesseract_for(language) {
+        let result = match prepared_for_ocr(image, None) {
+            Ok((prepared, dpi)) => {
+                let result = run_tesseract_words(tesseract, &prepared, language, dpi);
+                cleanup_temporary(&prepared);
+                result
+            }
+            Err(_) => run_tesseract_words(tesseract, image, language, 300),
+        };
+        match result {
+            Ok(words) => return Ok(words),
+            Err(error) => tesseract_error = Some(error),
+        }
+    }
+    let windows = match prepared_for_ocr(image, windows_limit()) {
+        Ok((prepared, _)) => {
+            let result = windows_ocr_words(&prepared, language);
+            cleanup_temporary(&prepared);
+            result
+        }
+        Err(_) => windows_ocr_words(image, language),
+    };
+    match (windows, tesseract_error) {
+        (Ok(words), _) => Ok(words),
+        (Err(error), Some(previous)) => Err(error.context(format!("Tesseract a aussi échoué : {previous:#}"))),
+        (Err(error), None) => Err(error),
+    }
 }
 
 pub fn ocr(image: &Path, language: OcrLanguage) -> Result<(String, String)> {

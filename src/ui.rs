@@ -36,6 +36,8 @@ pub mod colors {
     pub const PRIMARY_DARK: Color32 = Color32::from_rgb(67, 83, 108);
     pub const PRIMARY_PALE: Color32 = Color32::from_rgb(235, 239, 245);
     pub const GREEN: Color32 = Color32::from_rgb(68, 139, 108);
+    /// Cadre des mots recherchés.
+    pub const SEARCH_HIT: Color32 = Color32::from_rgb(214, 48, 49);
 }
 
 pub fn hex(hex: &str) -> Color32 {
@@ -856,6 +858,19 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
         return;
     };
     app.page_index = app.page_index.min(doc.pages.len().saturating_sub(1));
+    // Recherche : le document s'ouvre sur la première page qui contient un des mots.
+    let search_terms = crate::words::terms(&app.search);
+    if search_terms.is_empty() {
+        app.search_jump = None;
+    } else {
+        let key = (doc.id.clone(), app.search.trim().to_lowercase());
+        if app.search_jump.as_ref() != Some(&key) {
+            if let Some(first) = doc.pages.iter().position(|p| crate::words::page_matches(p, &search_terms)) {
+                app.page_index = first;
+            }
+            app.search_jump = Some(key);
+        }
+    }
     // Mode lecture : ni en-tête, ni vignettes, ni barre du bas — l'aperçu prend toute la place.
     let focus = app.fullscreen;
     if !focus {
@@ -990,6 +1005,15 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                 egui::Image::new(&texture)
                                     .fit_to_exact_size(target.size())
                                     .paint_at(ui, target);
+                            }
+                            // Page qui contient un mot recherché : cadre rouge.
+                            if crate::words::page_matches(&doc.pages[i], &search_terms) {
+                                ui.painter().rect_stroke(
+                                    rect.expand(2.0),
+                                    5.0,
+                                    Stroke::new(2.5_f32, colors::SEARCH_HIT),
+                                    StrokeKind::Outside,
+                                );
                             }
                             ui.painter().circle(
                                 rect.left_bottom() + Vec2::new(14.0, -13.0),
@@ -1193,6 +1217,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                 if let Some(texture) = texture {
                                     egui::Image::new(&texture).fit_to_exact_size(size).paint_at(ui, page_rect);
                                 }
+                                search_boxes(app, &doc.pages[i], &search_terms, ui, page_rect);
                                 ui.painter().rect_stroke(
                                     page_rect,
                                     0.0,
@@ -1900,6 +1925,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
         let mut open = true;
         let mut save_watch_settings = false;
         let mut regenerate_titles = false;
+        let mut repair_pdf = false;
         let mut storage_action: Option<&'static str> = None;
         dialog_with_footer(ctx, "Préférences", &mut open, |ui| {
             heading(ui, "Stockage des documents", 17.0);
@@ -2104,6 +2130,12 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             }
             space(ui, 10.0);
             muted(ui, "Les titres que vous avez modifiés à la main sont conservés.");
+            space(ui, 12.0);
+            if outline(ui, "Réparer le texte des PDF importés").clicked() {
+                repair_pdf = true;
+            }
+            space(ui, 10.0);
+            muted(ui, "Les anciennes versions rangeaient tout le texte d’un PDF sur sa page 1. Chaque page reprend son propre texte, lu dans le PDF d’origine conservé.");
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
@@ -2152,6 +2184,9 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
         }
         if regenerate_titles {
             app.regenerate_paperwork_titles();
+        }
+        if repair_pdf {
+            app.repair_pdf_texts();
         }
         if !open {
             app.persist_preferences();
@@ -2271,6 +2306,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                                 let _ = std::fs::remove_file(
                                     app.root().join("pages").join(&page.image),
                                 );
+                                let _ = std::fs::remove_file(crate::words::path(app.root(), &page));
                                 app.page_index = app.page_index.saturating_sub(1);
                                 app.invalidate(&page.id);
                                 app.persist_selected();
@@ -2737,5 +2773,34 @@ fn update_banner(app: &mut Papier, ctx: &egui::Context) {
         Some("plus-tard") => app.update_available = None,
         Some("ignorer") => app.skip_update(),
         _ => {}
+    }
+}
+
+/// Cadres rouges autour des mots recherchés, dans l'aperçu de la page.
+fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], ui: &mut egui::Ui, page_rect: Rect) {
+    if !crate::words::page_matches(page, terms) {
+        return;
+    }
+    let Some(found) = app.page_words(page) else {
+        if app.words_pending(&page.id) {
+            ui.painter().text(
+                page_rect.right_top() + Vec2::new(-8.0, 8.0),
+                Align2::RIGHT_TOP,
+                "Repérage des mots…",
+                FontId::proportional(11.0),
+                colors::MUTED,
+            );
+        }
+        return;
+    };
+    for word in crate::words::matching(&found, terms) {
+        if let Some([x0, y0, x1, y1]) = crate::words::displayed(word, page.rotation, page.crop) {
+            let rect = Rect::from_min_max(
+                page_rect.min + Vec2::new(x0 * page_rect.width(), y0 * page_rect.height()),
+                page_rect.min + Vec2::new(x1 * page_rect.width(), y1 * page_rect.height()),
+            )
+            .expand(3.0);
+            ui.painter().rect_stroke(rect, 2.0, Stroke::new(2.0_f32, colors::SEARCH_HIT), StrokeKind::Outside);
+        }
     }
 }

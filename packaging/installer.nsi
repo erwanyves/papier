@@ -1,6 +1,6 @@
 ; Modèle NSIS de cargo-packager 0.11.8, adapté pour Papier :
 ; le programme s'installe dans %LOCALAPPDATA%\Programs\Papier, séparé des données
-; (%LOCALAPPDATA%\Papier : papier.db, pages\, preferences.json).
+; (%LOCALAPPDATA%\Papier : papier.sqlite3, pages\, preferences.json).
 ; Garder cargo-packager en version 0.11.8 tant que ce modèle n'est pas mis à jour.
 ; Set the compression algorithm.
 !if "{{compression}}" == ""
@@ -476,8 +476,8 @@ SectionEnd
 
 Section Install
   ; Papier : jamais d'installation dans un dossier qui contient une base de documents.
-  ${If} ${FileExists} "$INSTDIR\papier.db"
-    MessageBox MB_ICONSTOP "Ce dossier contient des documents Papier (papier.db). Choisissez un autre dossier d'installation."
+  ${If} ${FileExists} "$INSTDIR\papier.sqlite3"
+    MessageBox MB_ICONSTOP "Ce dossier contient une base Papier (papier.sqlite3). Choisissez un autre dossier d'installation."
     Abort
   ${EndIf}
 

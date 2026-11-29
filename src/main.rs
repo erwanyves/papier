@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, storage, store, thumbs, update, watch_import};
+pub use papier::{model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -47,6 +47,12 @@ enum Event {
         result: Result<PathBuf, String>,
     },
     UpdateAvailable(update::Available),
+    PdfTextsRepaired(Result<(usize, usize, usize), String>),
+    /// Positions des mots d'une page (vide si le repérage a échoué).
+    Words {
+        page: String,
+        words: Vec<words::WordBox>,
+    },
     UpdateFinished(Result<String, String>),
 }
 
@@ -164,6 +170,11 @@ pub struct Papier {
     /// Nouvelle version proposée dans le bandeau.
     pub update_available: Option<update::Available>,
     pub update_installing: bool,
+    /// Positions des mots par page, pour encadrer les résultats de recherche.
+    pub page_words: HashMap<String, Arc<Vec<words::WordBox>>>,
+    words_pending: HashSet<String>,
+    /// (document, recherche) pour lesquels on a déjà sauté à la première page trouvée.
+    pub search_jump: Option<(String, String)>,
 }
 
 impl Papier {
@@ -323,6 +334,9 @@ impl Papier {
             skipped_version: settings.skipped_version.clone(),
             update_available: None,
             update_installing: false,
+            page_words: HashMap::new(),
+            words_pending: HashSet::new(),
+            search_jump: None,
         };
         if screenshot.is_some() {
             app.search_focus = false;
@@ -509,6 +523,22 @@ impl Papier {
         );
     }
 
+    /// Répartit à nouveau, page par page, le texte des PDF importés avant la correction.
+    pub fn repair_pdf_texts(&mut self) {
+        if !matches!(self.work, Work::Idle) {
+            self.notify("Un travail est en cours : réessayez quand il sera terminé.", true);
+            return;
+        }
+        self.work = Work::Saving;
+        self.notify("Réparation du texte des PDF en cours…", false);
+        let (tx, ctx, root) = (self.events_tx.clone(), self.egui_context.clone(), self.store.root.clone());
+        std::thread::spawn(move || {
+            let result = pages::repair_pdf_texts(&root).map_err(|e| format!("{e:#}"));
+            let _ = tx.send(Event::PdfTextsRepaired(result));
+            ctx.request_repaint();
+        });
+    }
+
     pub fn cancel_ocr_reread(&mut self) {
         if let Some(cancel) = &self.ocr_reread_cancel {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -528,6 +558,44 @@ impl Papier {
     pub fn root(&self) -> &Path {
         &self.store.root
     }
+    /// Positions des mots d'une page : lues dans `pages/…words.json`, sinon
+    /// repérées en arrière-plan par l'OCR (elles apparaissent dès qu'elles sont prêtes).
+    pub fn page_words(&mut self, page: &model::Page) -> Option<Arc<Vec<words::WordBox>>> {
+        if let Some(found) = self.page_words.get(&page.id) {
+            return Some(found.clone());
+        }
+        let root = self.store.root.clone();
+        if let Some(saved) = words::load(&root, page) {
+            let saved = Arc::new(saved);
+            self.page_words.insert(page.id.clone(), saved.clone());
+            return Some(saved);
+        }
+        if self.words_pending.insert(page.id.clone()) {
+            let (tx, ctx, page, language) = (self.events_tx.clone(), self.egui_context.clone(), page.clone(), self.ocr_language);
+            std::thread::spawn(move || {
+                let image = root.join("pages").join(&page.image);
+                let found = match platform::ocr_words(&image, language) {
+                    Ok(found) => {
+                        let _ = words::save(&root, &page, &found);
+                        found
+                    }
+                    Err(error) => {
+                        eprintln!("Repérage des mots impossible : {error:#}");
+                        Vec::new()
+                    }
+                };
+                let _ = tx.send(Event::Words { page: page.id.clone(), words: found });
+                ctx.request_repaint();
+            });
+        }
+        None
+    }
+
+    /// Repérage en cours pour cette page ?
+    pub fn words_pending(&self, page_id: &str) -> bool {
+        self.words_pending.contains(page_id)
+    }
+
     /// Contrôle discret, en arrière-plan : sans réseau, rien ne s'affiche.
     pub fn start_update_check(&self) {
         let tx = self.events_tx.clone();
@@ -1145,6 +1213,27 @@ impl Papier {
                     if self.skipped_version.as_deref() != Some(found.version.as_str()) {
                         self.update_available = Some(found);
                     }
+                }
+                Event::PdfTextsRepaired(result) => {
+                    self.work = Work::Idle;
+                    match result {
+                        Ok((documents, pages, skipped)) => {
+                            self.documents = self.store.documents().unwrap_or_default();
+                            self.search_jump = None;
+                            self.notify(
+                                format!(
+                                    "{documents} document(s) PDF corrigé(s), {pages} page(s) mises à jour{}.",
+                                    if skipped > 0 { format!(" · {skipped} ignoré(s) (pages ajoutées ou supprimées depuis l’import)") } else { String::new() }
+                                ),
+                                false,
+                            );
+                        }
+                        Err(error) => self.notify(format!("Réparation impossible : {error}"), true),
+                    }
+                }
+                Event::Words { page, words } => {
+                    self.words_pending.remove(&page);
+                    self.page_words.insert(page, Arc::new(words));
                 }
                 Event::UpdateFinished(result) => {
                     self.update_installing = false;

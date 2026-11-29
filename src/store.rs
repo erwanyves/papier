@@ -208,6 +208,15 @@ impl Store {
         Ok(changed > 0)
     }
 
+    /// Remplace le texte d'une page, sauf s'il a changé entre-temps.
+    pub fn replace_page_text(&self, page_id: &str, old: &str, new: &str) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE pages SET ocr=?1 WHERE id=?2 AND ocr=?3",
+            params![new, page_id, old],
+        )?;
+        Ok(changed > 0)
+    }
+
     pub fn paperwork_documents(&self) -> Result<Vec<String>> {
         let mut statement = self
             .conn
@@ -286,6 +295,7 @@ impl Store {
             .execute("DELETE FROM documents WHERE id=?", [&doc.id])?;
         for page in &doc.pages {
             let _ = std::fs::remove_file(self.page_path(page));
+            let _ = std::fs::remove_file(crate::words::path(&self.root, page));
         }
         Ok(())
     }

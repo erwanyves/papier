@@ -164,6 +164,53 @@ pub fn hocr_text(input: &str) -> String {
     lines.join("\n")
 }
 
+/// Mots d'un fichier hOCR de Paperwork avec leur position (`title="bbox x0 y0 x1 y1"`).
+/// Coordonnées rapportées à la page hOCR (`ocr_page`), sinon à l'image `width` × `height`.
+pub fn hocr_words(input: &str, width: u32, height: u32) -> Vec<crate::words::WordBox> {
+    fn bbox(attributes: &str) -> Option<[f32; 4]> {
+        let start = attributes.find("bbox")? + 4;
+        let values: Vec<f32> = attributes[start..]
+            .split(|c: char| c == ';' || c == '"' || c == '\'')
+            .next()?
+            .split_whitespace()
+            .filter_map(|v| v.parse().ok())
+            .collect();
+        (values.len() >= 4).then(|| [values[0], values[1], values[2], values[3]])
+    }
+    let (mut page_w, mut page_h) = (width as f32, height as f32);
+    let mut words = Vec::new();
+    let mut current: Option<([f32; 4], String)> = None;
+    let mut rest = input;
+    while let Some(start) = rest.find('<') {
+        if let Some((_, text)) = current.as_mut() {
+            text.push_str(&decode_entities(&rest[..start]));
+        }
+        rest = &rest[start + 1..];
+        let Some(end) = rest.find('>') else { break };
+        let raw = &rest[..end];
+        rest = &rest[end + 1..];
+        let Some((closing, name, attributes)) = tag_parts(raw) else { continue };
+        if !closing && is_class(&attributes, "ocr_page") {
+            if let Some([x0, y0, x1, y1]) = bbox(&attributes) {
+                if x1 > x0 && y1 > y0 {
+                    (page_w, page_h) = (x1 - x0, y1 - y0);
+                }
+            }
+        }
+        if name == "span" {
+            if !closing && is_class(&attributes, "ocrx_word") {
+                current = bbox(&attributes).map(|b| (b, String::new()));
+            } else if closing {
+                if let Some(([x0, y0, x1, y1], text)) = current.take() {
+                    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    words.extend(crate::words::WordBox::from_pixels(&text, x0, y0, x1 - x0, y1 - y0, page_w, page_h));
+                }
+            }
+        }
+    }
+    words
+}
+
 fn page_files(folder: &Path) -> Result<Vec<PathBuf>> {
     let mut pages = BTreeMap::<u32, (bool, PathBuf)>::new();
     for entry in std::fs::read_dir(folder)? {
@@ -334,7 +381,15 @@ fn import_one(folder: &Path, root: &Path, language: OcrLanguage, cancel: &Atomic
                     }
                 }
             };
-            document.pages.push(crate::model::Page { id, image, ocr: text, rotation: 0, crop: [0.0, 0.0, 1.0, 1.0], width, height });
+            let page = crate::model::Page { id, image, ocr: text, rotation: 0, crop: [0.0, 0.0, 1.0, 1.0], width, height };
+            // Positions des mots fournies par Paperwork : reprises pour les cadres de recherche.
+            if let Ok(hocr) = std::fs::read(path.with_extension("words")) {
+                let found = hocr_words(&String::from_utf8_lossy(&hocr), raster.image.width(), raster.image.height());
+                if !found.is_empty() {
+                    let _ = crate::words::save(root, &page, &found);
+                }
+            }
+            document.pages.push(page);
         }
     }
     if document.pages.is_empty() { bail!("Aucune page importable"); }
@@ -659,5 +714,9 @@ mod tests {
     #[test]
     fn parses_word_spans_and_entities() {
         assert_eq!(hocr_text("<span class=\"ocr_line\"><span class=\"ocrx_word\">A &lt; B</span> <span class=\"ocrx_word\">&amp;</span></span>"), "A < B &");
+        let words = hocr_words("<div class='ocr_page' title='image \"x.jpg\"; bbox 0 0 1000 2000'><span class='ocr_line' title='bbox 100 200 600 240'><span class='ocrx_word' title='bbox 100 200 400 240; x_wconf 93'>Fac&amp;ture</span> <span class='ocrx_word' title='bbox 450 200 600 240'>Eau</span></span></div>", 10, 10);
+        assert_eq!(words.len(), 2);
+        assert_eq!(words[0], crate::words::WordBox { text: "Fac&ture".into(), x: 0.1, y: 0.1, w: 0.3, h: 0.02 });
+        assert_eq!(words[1].text, "Eau");
     }
 }
