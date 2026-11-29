@@ -1,0 +1,18 @@
+pub mod model;
+pub mod office;
+pub mod ocr_reread;
+pub mod pages;
+pub mod paperwork_import;
+pub mod paperwork_worker;
+pub mod pdf;
+pub mod platform;
+#[cfg(windows)]
+pub mod scanner;
+#[cfg(not(windows))]
+#[path = "scanner_other.rs"]
+pub mod scanner;
+pub mod storage;
+pub mod store;
+pub mod thumbs;
+pub mod update;
+pub mod watch_import;

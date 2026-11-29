@@ -1,0 +1,2741 @@
+use crate::model::{
+    french_date, month_key, month_title, Document, ScanSource, SideTab, Work, PALETTE,
+};
+use crate::{pages, Papier};
+use eframe::egui::{
+    self, Align, Align2, Color32, FontId, Frame, Margin, Rect, Sense, Stroke, StrokeKind, Vec2,
+    Widget,
+};
+
+pub fn setup(ctx: &egui::Context) {
+    let mut style = (*ctx.style()).clone();
+    style.visuals = egui::Visuals::light();
+    style.visuals.window_fill = colors::SURFACE;
+    style.visuals.panel_fill = colors::SURFACE;
+    style.visuals.extreme_bg_color = Color32::WHITE;
+    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, colors::TEXT);
+    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, colors::TEXT);
+    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, colors::TEXT);
+    style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, colors::TEXT);
+    style.visuals.selection.bg_fill = colors::PRIMARY;
+    style.visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
+    style.spacing.button_padding = Vec2::new(14.0, 9.0);
+    ctx.set_style(style);
+}
+
+pub mod colors {
+    use eframe::egui::Color32;
+    pub const BACKGROUND: Color32 = Color32::from_rgb(247, 248, 250);
+    pub const SURFACE: Color32 = Color32::WHITE;
+    pub const SIDEBAR: Color32 = Color32::from_rgb(250, 251, 252);
+    pub const TEXT: Color32 = Color32::from_rgb(41, 46, 55);
+    pub const MUTED: Color32 = Color32::from_rgb(124, 132, 145);
+    pub const BORDER: Color32 = Color32::from_rgb(228, 231, 236);
+    pub const PRIMARY: Color32 = Color32::from_rgb(87, 105, 133);
+    pub const PRIMARY_DARK: Color32 = Color32::from_rgb(67, 83, 108);
+    pub const PRIMARY_PALE: Color32 = Color32::from_rgb(235, 239, 245);
+    pub const GREEN: Color32 = Color32::from_rgb(68, 139, 108);
+}
+
+pub fn hex(hex: &str) -> Color32 {
+    let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x777777);
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+pub fn label(
+    ui: &mut egui::Ui,
+    text: impl Into<String>,
+    size: f32,
+    color: Color32,
+) -> egui::Response {
+    ui.label(egui::RichText::new(text).size(size).color(color))
+}
+pub fn muted(ui: &mut egui::Ui, text: impl Into<String>) {
+    label(ui, text, 12.0, colors::MUTED);
+}
+pub fn heading(ui: &mut egui::Ui, text: &str, size: f32) -> egui::Response {
+    label(ui, text, size, colors::TEXT).on_hover_text(text)
+}
+pub fn space(ui: &mut egui::Ui, y: f32) {
+    ui.add_space(y)
+}
+pub fn icon(ui: &mut egui::Ui, icon: &str, text: &str, selected: bool) -> egui::Response {
+    let color = if selected {
+        colors::PRIMARY_DARK
+    } else {
+        colors::MUTED
+    };
+    let text = egui::RichText::new(format!("{}  {}", icon, text))
+        .size(13.0)
+        .color(color);
+    egui::Button::new(text)
+        .fill(if selected {
+            colors::PRIMARY_PALE
+        } else {
+            Color32::TRANSPARENT
+        })
+        .corner_radius(7)
+        .min_size(Vec2::new(0.0, 38.0))
+        .ui(ui)
+}
+pub fn primary(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(egui::RichText::new(text).color(Color32::WHITE).size(13.0))
+            .fill(colors::PRIMARY)
+            .corner_radius(7)
+            .min_size(Vec2::new(112.0, 38.0)),
+    )
+}
+pub fn outline(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(egui::RichText::new(text).size(12.5).color(colors::TEXT))
+            .fill(colors::SURFACE)
+            .stroke(Stroke::new(1.0_f32, colors::BORDER))
+            .corner_radius(7)
+            .min_size(Vec2::new(0.0, 36.0)),
+    )
+}
+pub fn subtle(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            egui::RichText::new(text)
+                .size(12.0)
+                .color(colors::PRIMARY_DARK),
+        )
+        .fill(Color32::TRANSPARENT)
+        .corner_radius(5),
+    )
+}
+pub fn tag_color(tag: &crate::model::Tag) -> Color32 {
+    hex(&tag.color)
+}
+pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32, small: bool) {
+    let font = FontId::proportional(if small { 10.5 } else { 11.5 });
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, color);
+    let width = galley.size().x + 18.0;
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(width, if small { 23.0 } else { 27.0 }),
+        Sense::hover(),
+    );
+    ui.painter().rect(
+        rect,
+        12.0,
+        color.gamma_multiply(0.12),
+        Stroke::NONE,
+        StrokeKind::Inside,
+    );
+    ui.painter()
+        .galley(rect.left_center() + Vec2::new(9.0, 0.0), galley, color);
+}
+pub fn line(ui: &mut egui::Ui) {
+    let rect = ui.available_rect_before_wrap();
+    ui.painter().line_segment(
+        [rect.left_top(), rect.right_top()],
+        Stroke::new(1.0_f32, colors::BORDER),
+    );
+    ui.add_space(1.0);
+}
+pub fn dialog(
+    ctx: &egui::Context,
+    title: &str,
+    open: &mut bool,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    dialog_with_footer(ctx, title, open, add, |_| {});
+}
+
+pub fn dialog_with_footer(
+    ctx: &egui::Context,
+    title: &str,
+    open: &mut bool,
+    add: impl FnOnce(&mut egui::Ui),
+    footer: impl FnOnce(&mut egui::Ui),
+) {
+    let screen = ctx.input(|input| {
+        input.viewport().inner_rect.unwrap_or(input.screen_rect())
+    });
+    let dialog_id = egui::Id::new(("dialogue-modal", title));
+
+    egui::Area::new(dialog_id.with("voile"))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .interactable(true)
+        .show(ctx, |ui| {
+            let (rect, response) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+            ui.painter().rect_filled(
+                rect,
+                0.0,
+                Color32::from_rgba_unmultiplied(24, 31, 43, 150),
+            );
+            response
+        });
+
+    let width = 560.0_f32.min((screen.width() - 32.0).max(240.0));
+    let height = screen.height() * 0.85;
+    let inner_height = (height - 2.0).max(80.0);
+    let header_height = 82.0_f32;
+    let footer_height = 78.0_f32;
+    let content_height = (inner_height - header_height - footer_height).max(80.0);
+    let mut visible = *open;
+    let mut close_clicked = false;
+
+    egui::Window::new(title)
+        .id(dialog_id)
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .movable(false)
+        .open(&mut visible)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .order(egui::Order::Foreground)
+        .frame(
+            Frame::window(&ctx.style())
+                .fill(Color32::WHITE)
+                .stroke(Stroke::new(1.0_f32, colors::BORDER))
+                .shadow(egui::Shadow {
+                    offset: [0, 10],
+                    blur: 32,
+                    spread: 4,
+                    color: Color32::from_black_alpha(75),
+                })
+                .corner_radius(14)
+                .inner_margin(0),
+        )
+        .show(ctx, |ui| {
+            ui.set_min_size(Vec2::new(width - 2.0, inner_height));
+            ui.set_max_size(Vec2::new(width - 2.0, inner_height));
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(width - 2.0, header_height),
+                egui::Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.add_space(22.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(24.0);
+                        heading(ui, title, 22.0);
+                    });
+                },
+            );
+            egui::ScrollArea::vertical()
+                .id_salt(dialog_id.with("contenu"))
+                .max_height(content_height)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_width(width - 2.0);
+                    egui::Frame::NONE
+                        .inner_margin(Margin::symmetric(24, 0))
+                        .show(ui, |ui| {
+                            ui.set_width(width - 50.0);
+                            add(ui);
+                            space(ui, 8.0);
+                        });
+                });
+            ui.allocate_ui_with_layout(
+                Vec2::new(width - 2.0, footer_height),
+                egui::Layout::top_down(Align::LEFT),
+                |ui| {
+                    egui::Frame::NONE
+                        .fill(colors::SURFACE)
+                        .inner_margin(Margin::symmetric(24, 14))
+                        .show(ui, |ui| {
+                            ui.set_width(width - 50.0);
+                            line(ui);
+                            space(ui, 10.0);
+                            ui.horizontal(|ui| {
+                                footer(ui);
+                                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                    if primary(ui, "Fermer", true).clicked() {
+                                        close_clicked = true;
+                                    }
+                                });
+                            });
+                        });
+                },
+            );
+        });
+    *open = visible && !close_clicked;
+}
+
+pub fn draw(app: &mut Papier, ctx: &egui::Context) {
+    background_progress(app, ctx);
+    update_banner(app, ctx);
+    // Mode lecture (plein écran) : le document occupe toute la fenêtre.
+    let focus = app.fullscreen && !app.editor && !app.ocr_view;
+    if !focus {
+    egui::TopBottomPanel::top("top")
+        .exact_height(50.0)
+        .frame(
+            Frame::NONE
+                .fill(colors::SURFACE)
+                .inner_margin(Margin::symmetric(26, 0)),
+        )
+        .show(ctx, |ui| {
+            topbar(app, ui);
+            line(ui);
+        });
+    }
+    if app.sidebar_open && !focus {
+        egui::SidePanel::left("sidebar")
+            .exact_width(294.0)
+            .frame(
+                Frame::NONE
+                    .fill(colors::SIDEBAR)
+                    .inner_margin(Margin::symmetric(18, 18)),
+            )
+            .show(ctx, |ui| sidebar(app, ui));
+    }
+    egui::CentralPanel::default()
+        .frame(
+            Frame::NONE
+                .fill(colors::BACKGROUND)
+                .inner_margin(if focus { Margin::symmetric(10, 8) } else { Margin::symmetric(22, 10) }),
+        )
+        .show(ctx, |ui| {
+            if app.editor {
+                editor(app, ui)
+            } else if app.ocr_view {
+                ocr_view(app, ui)
+            } else {
+                document(app, ui)
+            }
+        });
+    modals(app, ctx);
+    more_menu(app, ctx);
+    ocr_reread_window(app, ctx);
+    drop_choice(app, ctx);
+    storage_progress_window(app, ctx);
+    drop_overlay(app, ctx);
+    toast(app, ctx);
+}
+
+/// Voile affiché pendant qu'on fait glisser des fichiers au-dessus de la fenêtre.
+fn drop_overlay(app: &Papier, ctx: &egui::Context) {
+    if app.drop_hover == 0 {
+        return;
+    }
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("glisser-deposer"))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(screen.min)
+        .interactable(false)
+        .show(ctx, |ui| {
+            let painter = ui.painter();
+            painter.rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(67, 83, 108, 200));
+            let inner = screen.shrink(24.0);
+            painter.rect_stroke(
+                inner,
+                16.0,
+                Stroke::new(3.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 190)),
+                StrokeKind::Inside,
+            );
+            let count = app.drop_hover;
+            painter.text(
+                screen.center() - Vec2::new(0.0, 18.0),
+                Align2::CENTER_CENTER,
+                if count > 1 {
+                    format!("Déposer pour importer {count} éléments")
+                } else {
+                    "Déposer pour importer".to_string()
+                },
+                FontId::proportional(28.0),
+                Color32::WHITE,
+            );
+            painter.text(
+                screen.center() + Vec2::new(0.0, 22.0),
+                Align2::CENTER_CENTER,
+                if app.selected_doc().is_some() {
+                    "PDF, images, Word, OpenDocument, texte ou dossiers · vous choisirez ensuite : nouveau document ou pages ajoutées"
+                } else {
+                    "PDF, images, Word, OpenDocument, texte ou dossiers · chaque fichier devient un document"
+                },
+                FontId::proportional(15.0),
+                Color32::from_rgb(225, 231, 240),
+            );
+        });
+}
+
+/// Choix après un dépôt quand un document est ouvert.
+fn drop_choice(app: &mut Papier, ctx: &egui::Context) {
+    let Some(files) = app.drop_choice.clone() else {
+        return;
+    };
+    let title = app
+        .selected_doc()
+        .map(|doc| doc.title.clone())
+        .unwrap_or_default();
+    let count = files.len();
+    let mut open = true;
+    let mut action: Option<bool> = None; // Some(true) = ajouter des pages
+    dialog(
+        ctx,
+        &format!("Importer {count} fichier{}", if count > 1 { "s" } else { "" }),
+        &mut open,
+        |ui| {
+            for path in files.iter().take(8) {
+                label(
+                    ui,
+                    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    13.0,
+                    colors::TEXT,
+                );
+                space(ui, 4.0);
+            }
+            if count > 8 {
+                muted(ui, format!("… et {} autre(s)", count - 8));
+            }
+            space(ui, 18.0);
+            if primary(
+                ui,
+                &if count > 1 {
+                    format!("Créer {count} nouveaux documents")
+                } else {
+                    "Créer un nouveau document".to_string()
+                },
+                true,
+            )
+            .clicked()
+            {
+                action = Some(false);
+            }
+            space(ui, 10.0);
+            if outline(ui, &format!("Ajouter comme pages à « {} »", truncate(&title, 40)))
+                .clicked()
+            {
+                action = Some(true);
+            }
+            space(ui, 18.0);
+            muted(
+                ui,
+                "Les pages, le texte reconnu et le fichier d'origine (PDF, Word…) sont copiés dans la base de Papier. Les fichiers déposés ne sont ni déplacés ni modifiés.",
+            );
+        },
+    );
+    match action {
+        Some(true) => {
+            app.drop_choice = None;
+            app.append_import(files);
+        }
+        Some(false) => {
+            app.drop_choice = None;
+            app.spawn_import(files);
+        }
+        None if !open => app.drop_choice = None,
+        None => {}
+    }
+}
+
+/// Fenêtre bloquante pendant la copie de la base vers un nouvel emplacement.
+fn storage_progress_window(app: &Papier, ctx: &egui::Context) {
+    let Some((done, total)) = app.storage_progress else {
+        return;
+    };
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("deplacement-voile"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .interactable(true)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+            ui.painter()
+                .rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(24, 31, 43, 170));
+        });
+    egui::Area::new(egui::Id::new("deplacement-fenetre"))
+        .order(egui::Order::Tooltip)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+            Frame::NONE
+                .fill(Color32::WHITE)
+                .corner_radius(14)
+                .inner_margin(Margin::same(26))
+                .show(ui, |ui| {
+                    ui.set_width(520.0);
+                    heading(ui, "Déplacement de la base", 20.0);
+                    space(ui, 14.0);
+                    if total == 0 {
+                        muted(ui, "Copie de la base de données…");
+                    } else {
+                        progress_bar(ui, done, total, "fichiers ");
+                    }
+                    space(ui, 12.0);
+                    muted(ui, "Papier redémarrera sur le nouvel emplacement une fois la copie vérifiée. Ne fermez pas la fenêtre.");
+                });
+        });
+}
+
+fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
+    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+        if outline(ui, "≡")
+            .on_hover_text("Afficher ou masquer la liste")
+            .clicked()
+        {
+            app.sidebar_open = !app.sidebar_open;
+        }
+        ui.add_space(12.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(33.0, 38.0), Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect(
+            Rect::from_min_size(rect.min + Vec2::new(3.0, 1.0), Vec2::new(24.0, 31.0)),
+            4.0,
+            colors::PRIMARY_PALE,
+            Stroke::new(1.2_f32, colors::PRIMARY),
+            StrokeKind::Inside,
+        );
+        painter.rect(
+            Rect::from_min_size(rect.min + Vec2::new(7.0, 5.0), Vec2::new(20.0, 27.0)),
+            3.0,
+            colors::SURFACE,
+            Stroke::new(1.2_f32, colors::PRIMARY),
+            StrokeKind::Inside,
+        );
+        for y in [13, 18, 23] {
+            painter.line_segment(
+                [
+                    rect.min + Vec2::new(12.0, y as f32),
+                    rect.min + Vec2::new(22.0, y as f32),
+                ],
+                Stroke::new(1.2_f32, colors::PRIMARY),
+            );
+        }
+        ui.add_space(6.0);
+        heading(ui, "Papier", 20.0);
+        ui.add_space(5.0);
+        label(ui, "Vos documents, simplement.", 11.5, colors::MUTED);
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if outline(ui, "?")
+                .on_hover_text("Aide et confidentialité")
+                .clicked()
+            {
+                app.help_modal = true;
+            }
+            ui.add_space(8.0);
+            label(ui, "Stocké sur cet appareil", 11.5, colors::MUTED);
+            ui.add_space(4.0);
+            label(ui, "•", 10.0, colors::GREEN);
+        });
+    });
+}
+
+fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        if primary(ui, "+  Nouveau document", true).clicked() {
+            app.new_document_name =
+                format!("Document du {}", chrono::Local::now().format("%d/%m/%Y"));
+            app.new_document_modal = true;
+        }
+        if outline(ui, "+")
+            .on_hover_text("Importer un PDF, une image, un document Word/OpenDocument ou un texte")
+            .clicked()
+        {
+            if let Some(paths) = rfd::FileDialog::new()
+                .add_filter("Documents, PDF et images", crate::office::ALL_IMPORT_EXTENSIONS)
+                .add_filter("PDF et images", &["pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"])
+                .add_filter("Word, OpenDocument et texte", crate::office::EXTENSIONS)
+                .pick_files()
+            {
+                app.spawn_import(paths);
+            }
+        }
+    });
+    space(ui, 15.0);
+    let search = egui::TextEdit::singleline(&mut app.search)
+        .hint_text("Rechercher un document…")
+        .desired_width(f32::INFINITY)
+        .margin(Vec2::new(11.0, 10.0));
+    let response = ui.add(search);
+    if app.search_focus {
+        response.request_focus();
+        app.search_focus = false;
+    }
+    if response.changed() {
+        app.page_index = 0;
+    }
+    if response.has_focus() {
+        app.search_focus = true;
+    }
+    space(ui, 12.0);
+    if outline(ui, "Scanner depuis…")
+        .on_hover_text("Choisir un scanner Windows et la source")
+        .clicked()
+    {
+        app.open_scan_modal();
+    }
+    space(ui, 20.0);
+    ui.horizontal(|ui| {
+        if icon(ui, "", "Documents", app.side_tab == SideTab::Documents).clicked() {
+            app.side_tab = SideTab::Documents;
+            app.tag_filter = None;
+        }
+        if icon(ui, "", "Étiquettes", app.side_tab == SideTab::Tags).clicked() {
+            app.side_tab = SideTab::Tags;
+        }
+    });
+    space(ui, 12.0);
+    line(ui);
+    space(ui, 12.0);
+    let footer_height = sidebar_footer_height(ui.available_height());
+    let list_height = (ui.available_height() - footer_height).max(0.0);
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), list_height),
+        egui::Layout::top_down(Align::LEFT),
+        |ui| {
+            ui.set_min_height(list_height);
+            ui.set_max_height(list_height);
+            match app.side_tab {
+                SideTab::Documents => document_list(app, ui),
+                SideTab::Tags => tag_list(app, ui),
+            }
+        },
+    );
+    egui::Frame::NONE
+        .fill(colors::SIDEBAR)
+        .show(ui, |ui| {
+            line(ui);
+            space(ui, 8.0);
+            if subtle(ui, "Préférences").clicked() {
+                app.settings_modal = true;
+            }
+            muted(ui, "Vos documents ne quittent pas cet appareil.");
+            ui.horizontal(|ui| {
+                label(ui, "•", 9.0, colors::GREEN);
+                muted(
+                    ui,
+                    format!("{} document(s) · stockage local", app.documents.len()),
+                );
+            });
+        });
+}
+
+fn sidebar_footer_height(available_height: f32) -> f32 {
+    112.0_f32.min(available_height * 0.45)
+}
+
+fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
+    let tag_filter = app.tag_filter.clone();
+    let filtered = app
+        .documents
+        .iter()
+        .filter(|doc| crate::model::matches_search(doc, &app.search, tag_filter.as_deref()))
+        .cloned()
+        .collect::<Vec<_>>();
+    ui.horizontal(|ui| {
+        label(ui, "MES DOCUMENTS", 10.0, colors::MUTED);
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            label(ui, filtered.len().to_string(), 10.0, colors::MUTED);
+        });
+    });
+    space(ui, 8.0);
+    egui::ScrollArea::vertical()
+        .id_salt("documents")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            if filtered.is_empty() {
+                space(ui, 36.0);
+                ui.vertical_centered(|ui| {
+                    label(ui, "Recherche", 32.0, colors::MUTED);
+                    space(ui, 8.0);
+                    heading(ui, "Aucun document trouvé", 14.0);
+                    space(ui, 5.0);
+                    muted(ui, "Essayez un autre mot-clé ou une autre étiquette.");
+                });
+                return;
+            }
+            let mut current = String::new();
+            for doc in filtered {
+                let key = month_key(doc.created_at);
+                if key != current {
+                    current = key.clone();
+                    space(ui, 9.0);
+                    let open = !app.collapsed.contains(&key);
+                    let title = month_title(&key);
+                    if subtle(ui, &format!("{}  {}", if open { "v" } else { ">" }, title)).clicked()
+                    {
+                        if open {
+                            app.collapsed.insert(key.clone());
+                        } else {
+                            app.collapsed.remove(&key);
+                        }
+                    }
+                    space(ui, 6.0);
+                }
+                if app.collapsed.contains(&key) {
+                    continue;
+                }
+                document_card(app, ui, &doc);
+                space(ui, 5.0);
+            }
+        });
+}
+
+fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
+    let selected = app.selected.as_ref() == Some(&doc.id);
+    let width = ui.available_width();
+    let height = 95.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    ui.painter().rect(
+        rect,
+        8.0,
+        if selected {
+            colors::PRIMARY_PALE
+        } else {
+            colors::SURFACE
+        },
+        Stroke::new(
+            1.0_f32,
+            if selected {
+                colors::PRIMARY.gamma_multiply(0.35)
+            } else {
+                colors::BORDER
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    if selected {
+        ui.painter().rect(
+            Rect::from_min_size(rect.min, Vec2::new(3.0, height)),
+            2.0,
+            colors::PRIMARY,
+            Stroke::NONE,
+            StrokeKind::Inside,
+        );
+    }
+    let image_rect = Rect::from_min_size(rect.min + Vec2::new(10.0, 10.0), Vec2::new(55.0, 75.0));
+    if let Some(texture) = page_texture(app, doc, 0, ui.ctx(), 110) {
+        let target = fit_rect(image_rect, &texture);
+        egui::Image::new(&texture)
+            .fit_to_exact_size(target.size())
+            .paint_at(ui, target);
+    } else {
+        ui.painter().rect(
+            image_rect,
+            3.0,
+            Color32::from_rgb(240, 241, 243),
+            Stroke::NONE,
+            StrokeKind::Inside,
+        );
+    }
+    let x = rect.left() + 77.0;
+    let top = rect.top() + 12.0;
+    let title = truncate(&doc.title, 22);
+    ui.painter().text(
+        egui::pos2(x, top),
+        Align2::LEFT_TOP,
+        title,
+        FontId::proportional(12.0),
+        if selected {
+            colors::PRIMARY_DARK
+        } else {
+            colors::TEXT
+        },
+    );
+    ui.painter().text(
+        egui::pos2(x, top + 24.0),
+        Align2::LEFT_TOP,
+        french_date(doc.created_at),
+        FontId::proportional(10.5),
+        colors::MUTED,
+    );
+    ui.painter().text(
+        egui::pos2(x, top + 45.0),
+        Align2::LEFT_TOP,
+        format!(
+            "{} page{}",
+            doc.pages.len(),
+            if doc.pages.len() > 1 { "s" } else { "" }
+        ),
+        FontId::proportional(10.5),
+        colors::MUTED,
+    );
+    if let Some(tag) = doc.tags.first() {
+        let r = Rect::from_min_size(egui::pos2(x, top + 65.0), Vec2::new(7.0, 7.0));
+        ui.painter()
+            .circle(r.center(), 3.0, tag_color(tag), Stroke::NONE);
+        ui.painter().text(
+            egui::pos2(x + 12.0, top + 61.0),
+            Align2::LEFT_TOP,
+            truncate(&tag.name, 16),
+            FontId::proportional(10.0),
+            colors::MUTED,
+        );
+    }
+    if response.clicked() {
+        app.selected = Some(doc.id.clone());
+        app.page_index = 0;
+        app.editor = false;
+        app.ocr_view = false;
+    }
+}
+fn truncate(text: &str, length: usize) -> String {
+    if text.chars().count() > length {
+        format!("{}…", text.chars().take(length - 1).collect::<String>())
+    } else {
+        text.to_string()
+    }
+}
+
+fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        label(ui, "ÉTIQUETTES", 10.0, colors::MUTED);
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if subtle(ui, "+ Nouveau").clicked() {
+                app.tag_modal = true;
+            }
+        });
+    });
+    space(ui, 12.0);
+    if app.tag_filter.is_some() && outline(ui, "Toutes les étiquettes  ×").clicked() {
+        app.tag_filter = None;
+    }
+    let tags = app.tags.clone();
+    egui::ScrollArea::vertical()
+        .id_salt("etiquettes")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+    for tag in tags {
+        let count = app
+            .documents
+            .iter()
+            .filter(|d| d.tags.iter().any(|t| t.id == tag.id))
+            .count();
+        let selected = app.tag_filter.as_ref() == Some(&tag.id);
+        let width = ui.available_width();
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::click());
+        if response.hovered() {
+            ui.painter().rect(
+                rect,
+                7.0,
+                colors::PRIMARY_PALE,
+                Stroke::NONE,
+                StrokeKind::Inside,
+            );
+        }
+        ui.painter().circle(
+            rect.left_center() + Vec2::new(12.0, 0.0),
+            5.0,
+            tag_color(&tag),
+            Stroke::NONE,
+        );
+        ui.painter().text(
+            rect.left_center() + Vec2::new(28.0, 0.0),
+            Align2::LEFT_CENTER,
+            &tag.name,
+            FontId::proportional(13.0),
+            if selected {
+                colors::PRIMARY_DARK
+            } else {
+                colors::TEXT
+            },
+        );
+        ui.painter().text(
+            rect.right_center() - Vec2::new(12.0, 0.0),
+            Align2::RIGHT_CENTER,
+            count.to_string(),
+            FontId::proportional(11.0),
+            colors::MUTED,
+        );
+        if response.clicked() {
+            app.tag_filter = if selected { None } else { Some(tag.id) };
+            app.side_tab = SideTab::Documents;
+        }
+    }
+    space(ui, 24.0);
+    muted(ui, "Cliquez sur une étiquette pour filtrer vos documents.");
+    space(ui, 12.0);
+    if outline(ui, "Gérer les étiquettes").clicked() {
+        app.tag_management = true;
+    }
+        });
+}
+
+fn document(app: &mut Papier, ui: &mut egui::Ui) {
+    let Some(doc) = app.selected_doc().cloned() else {
+        empty_document(ui);
+        return;
+    };
+    app.page_index = app.page_index.min(doc.pages.len().saturating_sub(1));
+    // Mode lecture : ni en-tête, ni vignettes, ni barre du bas — l'aperçu prend toute la place.
+    let focus = app.fullscreen;
+    if !focus {
+    // En-tête compact : titre, date, étiquettes et boutons sur une seule ligne.
+    ui.horizontal(|ui| {
+        ui.horizontal(|ui| {
+            if app.editing_title {
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut app.title_draft)
+                        .desired_width(330.0)
+                        .font(FontId::proportional(18.0)),
+                );
+                if response.lost_focus() {
+                    let new_title = app.title_draft.trim().to_string();
+                    if !new_title.is_empty() {
+                        if let Some(d) = app.selected_doc_mut() {
+                            d.title = new_title;
+                            d.modified_at = chrono::Utc::now();
+                        }
+                        app.persist_selected();
+                    }
+                    app.editing_title = false;
+                }
+                response.request_focus();
+            } else {
+                let response = heading(ui, &truncate(&doc.title, 60), 19.0)
+                    .on_hover_text("Double-clic pour renommer");
+                if response.double_clicked() {
+                    app.title_draft = doc.title.clone();
+                    app.editing_title = true;
+                }
+            }
+            ui.add_space(10.0);
+            {
+                muted(
+                    ui,
+                    format!(
+                        "{}  ·  {} page{}",
+                        french_date(doc.created_at),
+                        doc.pages.len(),
+                        if doc.pages.len() > 1 { "s" } else { "" }
+                    ),
+                );
+                for tag in doc.tags.iter().take(4) {
+                    pill(ui, &tag.name, tag_color(tag), true);
+                }
+                if subtle(ui, "+ Étiquette").clicked() {
+                    app.tag_modal = true;
+                }
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if outline(ui, "Actions")
+                .on_hover_text("Plus d'actions")
+                .clicked()
+            {
+                app.more_menu = true;
+            }
+            if outline(ui, "Exporter en PDF").clicked() {
+                app.export_modal = true;
+            }
+            if primary(ui, "Scanner", true).clicked() {
+                app.open_scan_modal();
+            }
+        });
+    });
+    space(ui, 10.0);
+    }
+    if doc.pages.is_empty() {
+        empty_pages(ui);
+        return;
+    }
+    let index = app.page_index;
+    // Flèches du clavier : page précédente / suivante (sauf pendant une saisie de texte).
+    if !ui.ctx().wants_keyboard_input() {
+        let (previous, next) = ui.input(|input| (
+            input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::PageUp),
+            input.key_pressed(egui::Key::ArrowDown) || input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::PageDown),
+        ));
+        if previous { app.page_index = app.page_index.saturating_sub(1); }
+        if next { app.page_index = (app.page_index + 1).min(doc.pages.len() - 1); }
+    }
+    let index = if app.page_index != index { app.page_index } else { index };
+    // L'aperçu passe avant les vignettes dans la file de décodage.
+    let preview_texture = page_texture(app, &doc, index, ui.ctx(), 1300);
+    // Hauteur disponible pour les vignettes et l'aperçu, en gardant la barre du bas visible.
+    let body_height = if focus {
+        ui.available_height().max(220.0)
+    } else {
+        (ui.available_height() - 52.0).max(220.0)
+    };
+    let available = ui.available_width();
+    let rail_width = 142.0;
+    // Page dont la texture d'aperçu a été préparée ci-dessus.
+    let preview_index = index;
+    ui.horizontal(|ui| {
+        // Colonne des vignettes : défilement indépendant (masquée en mode lecture).
+        if !focus {
+        ui.allocate_ui_with_layout(
+            Vec2::new(rail_width, body_height),
+            egui::Layout::top_down(Align::LEFT),
+            |ui| {
+                ui.set_width(rail_width);
+                ui.set_height(body_height);
+                label(ui, "PAGES DU DOCUMENT", 9.5, colors::MUTED);
+                space(ui, 12.0);
+                egui::ScrollArea::vertical()
+                    .id_salt(("rail", &doc.id))
+                    .auto_shrink([false, false])
+                    .max_height(body_height - 26.0)
+                    .show(ui, |ui| {
+                        for (i, _page) in doc.pages.iter().enumerate() {
+                            let selected = i == index;
+                            let (rect, response) =
+                                ui.allocate_exact_size(Vec2::new(128.0, 165.0), Sense::click());
+                            ui.painter().rect(
+                                rect,
+                                4.0,
+                                Color32::WHITE,
+                                Stroke::new(
+                                    if selected { 2.0_f32 } else { 1.0_f32 },
+                                    if selected {
+                                        colors::PRIMARY
+                                    } else {
+                                        colors::BORDER
+                                    },
+                                ),
+                                StrokeKind::Inside,
+                            );
+                            if let Some(texture) = page_texture(app, &doc, i, ui.ctx(), 180) {
+                                let target = fit_rect(rect.shrink(4.0), &texture);
+                                egui::Image::new(&texture)
+                                    .fit_to_exact_size(target.size())
+                                    .paint_at(ui, target);
+                            }
+                            ui.painter().circle(
+                                rect.left_bottom() + Vec2::new(14.0, -13.0),
+                                10.0,
+                                if selected {
+                                    colors::PRIMARY
+                                } else {
+                                    Color32::from_rgb(106, 113, 125)
+                                },
+                                Stroke::NONE,
+                            );
+                            ui.painter().text(
+                                rect.left_bottom() + Vec2::new(14.0, -13.0),
+                                Align2::CENTER_CENTER,
+                                (i + 1).to_string(),
+                                FontId::proportional(10.0),
+                                Color32::WHITE,
+                            );
+                            if response.clicked() {
+                                app.page_index = i;
+                            }
+                            if selected {
+                                let memory = egui::Id::new(("rail_scrolled", &doc.id));
+                                let last: Option<usize> = ui.data(|d| d.get_temp(memory));
+                                if last != Some(i) {
+                                    response.scroll_to_me(Some(Align::Center));
+                                    ui.data_mut(|d| d.insert_temp(memory, i));
+                                }
+                            }
+                            space(ui, 13.0);
+                        }
+                    });
+            },
+        );
+        ui.add_space(18.0);
+        }
+        // Une vignette vient peut-être d'être cliquée : l'aperçu suit la page choisie.
+        let index = app.page_index;
+        // Aperçu de la page : toujours visible, ajusté à la hauteur de la fenêtre.
+        let remaining = if focus { available } else { available - rail_width - 18.0 };
+        ui.allocate_ui_with_layout(
+            Vec2::new(remaining, body_height),
+            egui::Layout::top_down(Align::Center),
+            |ui| {
+                ui.set_max_width(remaining);
+                ui.set_height(body_height);
+                        // Zoom : 1.0 = pages à la largeur maximale (défaut, lecture) ;
+                        // « Page entière » = valeur < 1 qui fait tenir une page en hauteur.
+                        // Les pages défilent en continu : le zoom vaut pour tout le document.
+                        if app.preview_zoom_page.as_ref().map(|(id, _)| id) != Some(&doc.id) {
+                            app.preview_zoom = 1.0;
+                            app.preview_zoom_page = Some((doc.id.clone(), 0));
+                        }
+                        let view_height = if focus { (body_height - 46.0).max(160.0) } else { (body_height - 98.0).max(160.0) };
+                        let view_width = if focus { (remaining - 4.0).max(120.0) } else { (remaining - 40.0).max(120.0) };
+                        // Proportions (hauteur / largeur) de chaque page, sans décoder les images.
+                        let ratios: Vec<f32> = doc
+                            .pages
+                            .iter()
+                            .enumerate()
+                            .map(|(i, page)| {
+                                let from_texture = (i == preview_index)
+                                    .then(|| preview_texture.as_ref())
+                                    .flatten()
+                                    .map(|t| t.size()[1].max(1) as f32 / t.size()[0].max(1) as f32);
+                                from_texture.or_else(|| page_ratio(page)).unwrap_or(297.0 / 210.0)
+                            })
+                            .collect();
+                        // Largeur d'une page au zoom 1, marge gardée pour la barre de défilement.
+                        let base_width = (view_width - 14.0).max(100.0);
+                        let page_fit = (view_width / base_width).min(view_height / (base_width * ratios[index]));
+                        let whole_page = page_fit.min(1.0);
+                        let zoom_steps = [1.0_f32, 1.5, 2.0, 3.0, 4.0];
+                        let fit_name = |z: f32| {
+                            if (z - 1.0).abs() < 0.01 {
+                                "Largeur".to_string()
+                            } else if (z - whole_page).abs() < 0.01 {
+                                "Page entière".to_string()
+                            } else {
+                                format!("{:.0} %", z * 100.0)
+                            }
+                        };
+                        ui.horizontal(|ui| {
+                            if outline(ui, "−").on_hover_text("Dézoomer").clicked() {
+                                app.preview_zoom = zoom_steps
+                                    .iter()
+                                    .rev()
+                                    .copied()
+                                    .find(|z| *z < app.preview_zoom - 0.01)
+                                    .unwrap_or(whole_page);
+                            }
+                            label(ui, fit_name(app.preview_zoom), 12.0, colors::TEXT);
+                            if outline(ui, "+").on_hover_text("Zoomer (aussi : Ctrl + molette, double-clic)").clicked() {
+                                app.preview_zoom = zoom_steps
+                                    .iter()
+                                    .copied()
+                                    .find(|z| *z > app.preview_zoom + 0.01)
+                                    .unwrap_or(4.0);
+                            }
+                            if (app.preview_zoom - 1.0).abs() > 0.01 && subtle(ui, "Largeur").clicked() {
+                                app.preview_zoom = 1.0;
+                            }
+                            if whole_page < 0.99
+                                && (app.preview_zoom - whole_page).abs() > 0.01
+                                && subtle(ui, "Page entière").clicked()
+                            {
+                                app.preview_zoom = whole_page;
+                            }
+                            if !focus {
+                                // Boutons OCR sur la même ligne que le zoom (gain de hauteur).
+                                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                    if outline(ui, "Relire le texte")
+                                        .on_hover_text("Lancer la reconnaissance de cette page")
+                                        .clicked()
+                                    {
+                                        app.spawn_ocr(true);
+                                    }
+                                    if outline(ui, "✓  Texte OCR")
+                                        .on_hover_text("Afficher et modifier le texte de cette page")
+                                        .clicked()
+                                    {
+                                        app.ocr_view = true;
+                                    }
+                                });
+                            }
+                            if focus {
+                                // Mode lecture : navigation et sortie regroupées sur la même ligne.
+                                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                    if outline(ui, "Quitter le plein écran")
+                                        .on_hover_text("Revenir à l'affichage normal (Échap ou F11)")
+                                        .clicked()
+                                    {
+                                        app.fullscreen = false;
+                                    }
+                                    ui.add_space(14.0);
+                                    if outline(ui, "→").on_hover_text("Page suivante").clicked() {
+                                        app.page_index = (app.page_index + 1).min(doc.pages.len() - 1);
+                                    }
+                                    label(ui, format!("{} / {}", index + 1, doc.pages.len()), 12.5, colors::TEXT);
+                                    if outline(ui, "←").on_hover_text("Page précédente").clicked() {
+                                        app.page_index = app.page_index.saturating_sub(1);
+                                    }
+                                });
+                            }
+                        });
+                        space(ui, 8.0);
+                        app.preview_zoom = app.preview_zoom.clamp(whole_page, 4.0);
+                        let zoom = app.preview_zoom;
+                        // Pages empilées, séparées par une marge.
+                        const MARGE_ENTRE_PAGES: f32 = 18.0;
+                        let page_width = base_width * zoom;
+                        let mut tops = Vec::with_capacity(ratios.len());
+                        let mut total_height = 0.0_f32;
+                        for (i, ratio) in ratios.iter().enumerate() {
+                            if i > 0 {
+                                total_height += MARGE_ENTRE_PAGES;
+                            }
+                            tops.push(total_height);
+                            total_height += page_width * ratio;
+                        }
+                        let total = Vec2::new(page_width, total_height);
+                        // Synchronisation entre la page courante et la position de défilement :
+                        // (page connue, décalage vertical, zoom) de l'image précédente.
+                        let sync_key = egui::Id::new(("preview_sync", &doc.id));
+                        let (synced_index, last_offset, last_zoom): (usize, f32, f32) =
+                            ui.data(|d| d.get_temp(sync_key)).unwrap_or((usize::MAX, 0.0, zoom));
+                        let jump = synced_index != index;
+                        let mut area = egui::ScrollArea::both()
+                            .id_salt(("preview", &doc.id))
+                            .max_height(view_height)
+                            .max_width(view_width)
+                            .auto_shrink([true, true])
+                            .drag_to_scroll(true);
+                        if jump {
+                            // Page choisie ailleurs (vignette, flèches, boutons) : l'amener en haut de la vue.
+                            area = area.vertical_scroll_offset(tops[index]);
+                        } else if (last_zoom - zoom).abs() > 0.0001 {
+                            // Zoom modifié : garder le même endroit du document sous les yeux.
+                            area = area.vertical_scroll_offset(last_offset * zoom / last_zoom);
+                        }
+                        let ctx = ui.ctx().clone();
+                        let output = area.show_viewport(ui, |ui, viewport| {
+                            let (rect, response) = ui.allocate_exact_size(total, Sense::click());
+                            for (i, ratio) in ratios.iter().enumerate() {
+                                let size = Vec2::new(page_width, page_width * ratio);
+                                let top = tops[i];
+                                // Seules les pages visibles (ou presque) sont décodées et dessinées.
+                                if top + size.y < viewport.min.y - 300.0 || top > viewport.max.y + 300.0 {
+                                    continue;
+                                }
+                                let page_rect = Rect::from_min_size(rect.min + Vec2::new(0.0, top), size);
+                                ui.painter().rect_filled(page_rect, 0.0, Color32::WHITE);
+                                // Texture plus fine dès que l'aperçu standard serait agrandi.
+                                let needed = size.x * ctx.pixels_per_point();
+                                let texture = if needed > 1301.0 {
+                                    page_texture(app, &doc, i, &ctx, 3000)
+                                        .or_else(|| page_texture(app, &doc, i, &ctx, 1300))
+                                } else {
+                                    page_texture(app, &doc, i, &ctx, 1300)
+                                };
+                                if let Some(texture) = texture {
+                                    egui::Image::new(&texture).fit_to_exact_size(size).paint_at(ui, page_rect);
+                                }
+                                ui.painter().rect_stroke(
+                                    page_rect,
+                                    0.0,
+                                    Stroke::new(1.0_f32, colors::BORDER),
+                                    StrokeKind::Outside,
+                                );
+                            }
+                            response
+                        });
+                        // Page courante = celle qui occupe le haut de la vue ; la dernière dès qu'on est en bas.
+                        let offset = output.state.offset.y;
+                        let max_offset = (output.content_size.y - output.inner_rect.height()).max(0.0);
+                        let current = if offset >= max_offset - 1.0 && max_offset > 0.0 {
+                            tops.len() - 1
+                        } else {
+                            let probe = offset + output.inner_rect.height() * 0.35;
+                            tops.iter().rposition(|top| *top <= probe).unwrap_or(0)
+                        };
+                        // La page courante ne suit le défilement que si l'utilisateur a réellement
+                        // fait défiler : sinon une page choisie (vignette, flèches) qui ne peut pas
+                        // monter en haut de la vue (fin de document) serait aussitôt remplacée.
+                        if !jump && (offset - last_offset).abs() > 0.5 {
+                            app.page_index = current;
+                        }
+                        ui.data_mut(|d| d.insert_temp(sync_key, (app.page_index, offset, zoom)));
+                        let response = output.inner;
+                        if response.double_clicked() {
+                            app.preview_zoom = if app.preview_zoom > 1.01 { 1.0 } else { 2.0 };
+                        }
+                        if response.hovered() {
+                            let (zoom_delta, ctrl_scroll) = ui.input(|i| (i.zoom_delta(), if i.modifiers.ctrl { i.raw_scroll_delta.y } else { 0.0 }));
+                            let factor = if (zoom_delta - 1.0).abs() > 0.001 { zoom_delta } else if ctrl_scroll != 0.0 { 1.0 + ctrl_scroll * 0.002 } else { 1.0 };
+                            if (factor - 1.0).abs() > 0.0001 {
+                                app.preview_zoom = (app.preview_zoom * factor).clamp(whole_page, 4.0);
+                            }
+                        }
+                        response.on_hover_cursor(egui::CursorIcon::Grab);
+                        if !focus {
+                        space(ui, 12.0);
+                        if !doc.pages[index].ocr.trim().is_empty() {
+                            let text = doc.pages[index]
+                                .ocr
+                                .lines()
+                                .take(2)
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            ui.horizontal_wrapped(|ui| {
+                                label(ui, "Texte détecté", 10.5, colors::GREEN);
+                                label(ui, truncate(&text, 100), 10.5, colors::MUTED);
+                            });
+                        } else {
+                            muted(ui, "Aucun texte détecté · lancez la reconnaissance OCR");
+                        }
+                        }
+            },
+        );
+    });
+    if focus {
+        return;
+    }
+    space(ui, 8.0);
+    line(ui);
+    space(ui, 9.0);
+    ui.horizontal(|ui| {
+        if outline(ui, "←  Précédente").clicked() {
+            app.page_index = app.page_index.saturating_sub(1);
+        }
+        ui.add_space(7.0);
+        label(
+            ui,
+            format!("{} / {}", index + 1, doc.pages.len()),
+            12.5,
+            colors::TEXT,
+        );
+        ui.add_space(7.0);
+        if outline(ui, "Suivante  →").clicked() {
+            app.page_index = (app.page_index + 1).min(doc.pages.len() - 1);
+        }
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if outline(ui, "Actions")
+                .on_hover_text("Supprimer le document")
+                .clicked()
+            {
+                app.delete_modal = true;
+            }
+            if primary(ui, "Édition  Éditer la page", true).clicked() {
+                app.editor = true;
+            }
+            if subtle(ui, "[ ]  Plein écran")
+                .on_hover_text("Document seul, sur tout l'écran (F11 ; Échap pour quitter)")
+                .clicked()
+            {
+                app.fullscreen = !app.fullscreen;
+            }
+        });
+    });
+}
+
+fn empty_document(ui: &mut egui::Ui) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(170.0);
+        label(ui, "Papier", 48.0, colors::PRIMARY);
+        space(ui, 16.0);
+        heading(ui, "Bienvenue dans Papier", 27.0);
+        space(ui, 10.0);
+        muted(ui, "Créez votre premier document pour commencer à classer.");
+    });
+}
+fn empty_pages(ui: &mut egui::Ui) {
+    ui.vertical_centered(|ui| {
+        space(ui, 140.0);
+        label(ui, "Document", 48.0, colors::MUTED);
+        space(ui, 14.0);
+        heading(ui, "Ce document est encore vide", 20.0);
+        space(ui, 8.0);
+        muted(
+            ui,
+            "Utilisez « Scanner » ou le bouton + pour ajouter des pages.",
+        );
+    });
+}
+
+/// Hauteur / largeur d'une page telle qu'affichée (rotation et recadrage compris),
+/// calculée sans décoder l'image.
+fn page_ratio(page: &crate::model::Page) -> Option<f32> {
+    if page.width == 0 || page.height == 0 {
+        return None;
+    }
+    let (w, h) = match page.rotation.rem_euclid(360) {
+        90 | 270 => (page.height as f32, page.width as f32),
+        _ => (page.width as f32, page.height as f32),
+    };
+    let crop = page.crop;
+    let cw = (crop[2].clamp(0.05, 1.0) - crop[0]).max(0.01) * w;
+    let ch = (crop[3].clamp(0.05, 1.0) - crop[1]).max(0.01) * h;
+    Some(ch / cw)
+}
+
+fn page_texture(
+    app: &mut Papier,
+    doc: &Document,
+    index: usize,
+    ctx: &egui::Context,
+    max: u32,
+) -> Option<egui::TextureHandle> {
+    let page = doc.pages.get(index)?;
+    let key = format!("{}-{}-{:?}-{}", page.id, page.rotation, page.crop, max);
+    if let Some(texture) = app.textures.get(&key) {
+        return Some(texture.clone());
+    }
+    if app.thumb_failed.contains(&key) {
+        return None;
+    }
+    // Décoder une page pleine résolution prend du temps : c'est confié aux fils
+    // d'arrière-plan (avec cache disque pour les petites vignettes). La texture
+    // apparaît dès qu'elle est prête ; l'interface reste fluide entre-temps.
+    let _ = ctx;
+    if app.thumb_pending.insert(key.clone()) {
+        let request = crate::thumbs::Request {
+            key: key.clone(),
+            source: app.root().join("pages").join(&page.image),
+            cache_dir: app.root().join(crate::thumbs::FOLDER),
+            page: page.clone(),
+            max,
+        };
+        if !app.thumbnailer.request(request) {
+            app.thumb_pending.remove(&key);
+            app.thumb_failed.insert(key);
+        }
+    }
+    None
+}
+
+fn editor(app: &mut Papier, ui: &mut egui::Ui) {
+    let Some(doc) = app.selected_doc().cloned() else {
+        return;
+    };
+    app.page_index = app.page_index.min(doc.pages.len().saturating_sub(1));
+    if doc.pages.is_empty() {
+        app.editor = false;
+        return;
+    }
+    let index = app.page_index;
+    ui.horizontal(|ui| {
+        if outline(ui, "←  Retour au document").clicked() {
+            app.editor = false;
+        }
+        ui.add_space(14.0);
+        heading(ui, "Éditer la page", 25.0);
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if primary(ui, "Terminer", true).clicked() {
+                app.editor = false;
+            }
+        });
+    });
+    space(ui, 10.0);
+    muted(ui,"Les modifications sont enregistrées sur cet appareil. La page d’origine reste dans votre dossier de travail.");
+    space(ui, 22.0);
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(215.0);
+            heading(ui, "Outils de la page", 15.0);
+            space(ui, 18.0);
+            if primary(ui, "Pivoter à droite", true).clicked() {
+                rotate(app, 90);
+            }
+            if outline(ui, "Pivoter à gauche").clicked() {
+                rotate(app, 270);
+            }
+            space(ui, 20.0);
+            label(ui, "ROGNER LA PAGE", 10.0, colors::MUTED);
+            space(ui, 6.0);
+            muted(
+                ui,
+                "Définissez les bords à conserver, en pourcentage de la page.",
+            );
+            space(ui, 8.0);
+            if primary(ui, "Rogner les marges blanches", true)
+                .on_hover_text("Détecte et retire les bords blancs du scan sur cette page")
+                .clicked()
+            {
+                auto_crop(app, &[index]);
+            }
+            if doc.pages.len() > 1
+                && outline(ui, "Rogner toutes les pages").on_hover_text("Même traitement sur chaque page du document").clicked()
+            {
+                auto_crop(app, &(0..doc.pages.len()).collect::<Vec<_>>());
+            }
+            space(ui, 6.0);
+            let mut crop_changed = false;
+            for (name, i) in [("Gauche", 0), ("Haut", 1), ("Droite", 2), ("Bas", 3)] {
+                space(ui, 8.0);
+                ui.horizontal(|ui| {
+                    label(ui, name, 12.0, colors::TEXT);
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        if let Some(p) = app.selected_doc_mut().and_then(|d| d.pages.get_mut(index))
+                        {
+                            let mut value = (p.crop[i] * 100.0) as i32;
+                            if ui
+                                .add(egui::DragValue::new(&mut value).range(if i < 2 { 0..=95 } else { 5..=100 }).suffix(" %"))
+                                .changed()
+                            {
+                                p.crop[i] = (value as f32 / 100.0).clamp(0.0, 1.0);
+                                if i < 2 {
+                                    p.crop[i] = p.crop[i].min(p.crop[i + 2] - 0.05);
+                                } else {
+                                    p.crop[i] = p.crop[i].max(p.crop[i - 2] + 0.05);
+                                }
+                                p.crop[i] = p.crop[i].clamp(0.0, 1.0);
+                                crop_changed = true;
+                            }
+                        }
+                    });
+                });
+            }
+            if crop_changed {
+                if let Some(id) = app.selected_doc().and_then(|d| d.pages.get(index)).map(|p| p.id.clone()) {
+                    app.invalidate(&id);
+                }
+                app.persist_selected();
+            }
+            space(ui, 12.0);
+            if outline(ui, "Réinitialiser le cadrage").clicked() {
+                if let Some(id) = app
+                    .selected_doc_mut()
+                    .and_then(|d| d.pages.get_mut(index))
+                    .map(|p| {
+                        p.crop = [0.0, 0.0, 1.0, 1.0];
+                        p.id.clone()
+                    })
+                {
+                    app.invalidate(&id);
+                    app.persist_selected();
+                }
+            }
+            space(ui, 28.0);
+            line(ui);
+            space(ui, 18.0);
+            if outline(ui, "Supprimer cette page").clicked() {
+                app.delete_page_modal = true;
+            }
+            space(ui, 10.0);
+            muted(
+                ui,
+                "Vous pouvez aussi modifier le texte reconnu depuis la vue du document.",
+            );
+        });
+        ui.add_space(38.0);
+        ui.vertical_centered(|ui| {
+            // On montre la page entière (sans rognage) et le cadre à conserver par-dessus.
+            let mut plain = doc.clone();
+            if let Some(page) = plain.pages.get_mut(index) {
+                page.crop = [0.0, 0.0, 1.0, 1.0];
+            }
+            if let Some(texture) = page_texture(app, &plain, index, ui.ctx(), 1400) {
+                let width = (ui.available_width() - 60.0).min(620.0);
+                let ratio = texture.size()[1] as f32 / texture.size()[0] as f32;
+                let height = (width * ratio).min((ui.available_height() - 50.0).clamp(200.0, 720.0));
+                // Marge de prise autour de la page : les poignées posées sur un bord restent
+                // entièrement visibles et faciles à attraper.
+                let grip = 16.0;
+                let (area, response) = ui.allocate_exact_size(
+                    Vec2::new(height / ratio, height) + Vec2::splat(grip * 2.0),
+                    Sense::click_and_drag(),
+                );
+                let rect = area.shrink(grip);
+                egui::Image::new(&texture)
+                    .fit_to_exact_size(rect.size())
+                    .paint_at(ui, rect);
+                crop_canvas(app, ui, rect, area, &response, index);
+                space(ui, 8.0);
+                muted(ui, "Faites glisser un bord ou un coin du cadre, déplacez-le, ou tracez un nouveau cadre sur la page.");
+            }
+        });
+    });
+}
+fn rotate(app: &mut Papier, amount: i32) {
+    let index = app.page_index;
+    if let Some(id) = app
+        .selected_doc_mut()
+        .and_then(|d| d.pages.get_mut(index))
+        .map(|page| {
+            page.rotation = (page.rotation + amount).rem_euclid(360);
+            page.crop = [0.0, 0.0, 1.0, 1.0];
+            page.id.clone()
+        })
+    {
+        app.invalidate(&id);
+        app.persist_selected();
+    }
+}
+
+fn ocr_view(app: &mut Papier, ui: &mut egui::Ui) {
+    let Some(doc) = app.selected_doc().cloned() else {
+        return;
+    };
+    if doc.pages.is_empty() {
+        app.ocr_view = false;
+        return;
+    }
+    let index = app.page_index.min(doc.pages.len() - 1);
+    app.page_index = index;
+    ui.horizontal(|ui| {
+        if outline(ui, "←  Retour au document").clicked() {
+            app.ocr_view = false;
+        }
+        heading(ui, "Texte reconnu", 25.0);
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if primary(ui, "Relire cette page", true).clicked() {
+                app.spawn_ocr(true);
+            }
+        });
+    });
+    space(ui, 10.0);
+    muted(ui,"Corrigez le texte si nécessaire. Il sera utilisé par la recherche et l’export PDF avec texte.");
+    space(ui, 20.0);
+    // L'image et le texte défilent chacun dans la hauteur restante de la fenêtre.
+    let body_height = ui.available_height().max(200.0);
+    let left_width = ((ui.available_width() - 22.0) * 0.48).max(150.0);
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(
+            Vec2::new(left_width, body_height),
+            egui::Layout::top_down(Align::Center),
+            |ui| {
+                ui.set_width(left_width);
+                ui.set_height(body_height);
+                egui::ScrollArea::vertical()
+                    .id_salt(("ocr_image", &doc.id, index))
+                    .auto_shrink([false, false])
+                    .max_height(body_height)
+                    .show(ui, |ui| {
+                        if let Some(texture) = page_texture(app, &doc, index, ui.ctx(), 1400) {
+                            // Marge pour la barre de défilement.
+                            let width = (left_width - 16.0).max(100.0);
+                            let ratio = texture.size()[1] as f32 / texture.size()[0].max(1) as f32;
+                            ui.add(
+                                egui::Image::new(&texture)
+                                    .fit_to_exact_size(Vec2::new(width, width * ratio))
+                                    .corner_radius(3),
+                            );
+                        }
+                    });
+            },
+        );
+        ui.add_space(22.0);
+        let right_width = ui.available_width();
+        ui.allocate_ui_with_layout(
+            Vec2::new(right_width, body_height),
+            egui::Layout::top_down(Align::LEFT),
+            |ui| {
+                ui.set_width(right_width);
+                heading(ui, &format!("Page {}", index + 1), 16.0);
+                space(ui, 10.0);
+                // Place gardée sous le texte pour le compteur de caractères.
+                let text_height = (body_height - 75.0).max(120.0);
+                let mut changed = false;
+                let mut characters = 0;
+                if let Some(page) = app.selected_doc_mut().and_then(|d| d.pages.get_mut(index)) {
+                    egui::ScrollArea::vertical()
+                        .id_salt(("ocr_text", &doc.id, index))
+                        .auto_shrink([false, false])
+                        .max_height(text_height)
+                        .show(ui, |ui| {
+                            // Assez de lignes pour remplir la zone même quand le texte est court.
+                            let rows = ((text_height - 12.0) / 17.0).floor().max(4.0) as usize;
+                            let response = ui.add(
+                                egui::TextEdit::multiline(&mut page.ocr)
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(rows)
+                                    .font(FontId::monospace(13.0)),
+                            );
+                            changed = response.changed();
+                        });
+                    characters = page.ocr.chars().count();
+                }
+                if changed {
+                    app.persist_selected();
+                }
+                space(ui, 10.0);
+                muted(
+                    ui,
+                    format!("{} caractères · français + anglais", characters),
+                );
+            },
+        );
+    });
+}
+
+fn modals(app: &mut Papier, ctx: &egui::Context) {
+    if app.new_document_modal {
+        let mut open = true;
+        dialog(ctx, "Nouveau document", &mut open, |ui| {
+            muted(ui, "Donnez un nom à votre nouveau document.");
+            space(ui, 18.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut app.new_document_name).desired_width(f32::INFINITY),
+            );
+            space(ui, 20.0);
+            ui.horizontal(|ui| {
+                if primary(
+                    ui,
+                    "Créer le document",
+                    !app.new_document_name.trim().is_empty(),
+                )
+                .clicked()
+                {
+                    match app.store.new_document(app.new_document_name.trim()) {
+                        Ok(doc) => {
+                            app.selected = Some(doc.id.clone());
+                            app.documents.insert(0, doc);
+                            app.new_document_modal = false;
+                            app.page_index = 0;
+                        }
+                        Err(e) => app.notify(e.to_string(), true),
+                    }
+                }
+            });
+        });
+        if !open {
+            app.new_document_modal = false;
+        }
+    }
+    if app.tag_modal {
+        let mut open = true;
+        dialog(ctx, "Étiquettes du document", &mut open, |ui| {
+            muted(
+                ui,
+                "Cliquez sur une étiquette pour l’ajouter ou la retirer.",
+            );
+            space(ui, 16.0);
+            let tags = app.tags.clone();
+            for tag in tags {
+                let attached = app
+                    .selected_doc()
+                    .map(|d| d.tags.iter().any(|t| t.id == tag.id))
+                    .unwrap_or(false);
+                let text = format!("{}  {}", if attached { "✓" } else { " " }, tag.name);
+                let color = tag_color(&tag);
+                if ui
+                    .add(
+                        egui::Button::new(egui::RichText::new(text).color(color).size(13.0))
+                            .fill(if attached {
+                                color.gamma_multiply(0.12)
+                            } else {
+                                Color32::TRANSPARENT
+                            })
+                            .min_size(Vec2::new(ui.available_width(), 34.0)),
+                    )
+                    .clicked()
+                {
+                    if let Some(doc) = app.selected_doc_mut() {
+                        if attached {
+                            doc.tags.retain(|t| t.id != tag.id)
+                        } else {
+                            doc.tags.push(tag.clone())
+                        }
+                        app.persist_selected();
+                    }
+                }
+            }
+            space(ui, 18.0);
+            line(ui);
+            space(ui, 15.0);
+            label(ui, "NOUVELLE ÉTIQUETTE", 10.0, colors::MUTED);
+            space(ui, 10.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut app.tag_draft)
+                    .hint_text("Nom de l’étiquette")
+                    .desired_width(f32::INFINITY),
+            );
+            space(ui, 12.0);
+            ui.horizontal(|ui| {
+                for (i, color) in PALETTE.iter().enumerate() {
+                    let selected = app.tag_color == i;
+                    let (rect, response) =
+                        ui.allocate_exact_size(Vec2::new(27.0, 27.0), Sense::click());
+                    ui.painter().circle(
+                        rect.center(),
+                        if selected { 10.0 } else { 8.0 },
+                        hex(color),
+                        if selected {
+                            Stroke::new(2.0_f32, colors::TEXT)
+                        } else {
+                            Stroke::NONE
+                        },
+                    );
+                    if response.clicked() {
+                        app.tag_color = i;
+                    }
+                }
+            });
+            space(ui, 20.0);
+            if primary(ui, "Créer et ajouter", !app.tag_draft.trim().is_empty()).clicked() {
+                let name = app.tag_draft.trim().to_string();
+                match app.store.create_tag(&name, PALETTE[app.tag_color]) {
+                    Ok(tag) => {
+                        if let Some(doc) = app.selected_doc_mut() {
+                            if !doc.tags.iter().any(|t| t.id == tag.id) {
+                                doc.tags.push(tag);
+                            }
+                            app.persist_selected();
+                        }
+                        app.tags = app.store.all_tags().unwrap_or_default();
+                        app.tag_draft.clear();
+                    }
+                    Err(e) => app.notify(e.to_string(), true),
+                }
+            }
+        });
+        if !open {
+            app.tag_modal = false;
+        }
+    }
+    if app.scan_modal {
+        let mut open = true;
+        dialog(ctx, "Scanner un document", &mut open, |ui| {
+            ui.set_min_width(500.0);
+            muted(
+                ui,
+                "Numérisez une ou plusieurs pages avec votre scanner Windows.",
+            );
+            space(ui, 22.0);
+            label(ui, "SCANNER", 10.0, colors::MUTED);
+            space(ui, 7.0);
+            if app.scanners.is_empty() {
+                Frame::NONE.fill(colors::BACKGROUND).corner_radius(6).inner_margin(14).show(ui,|ui|{ui.horizontal(|ui|{if app.scanner_checking{ui.spinner();muted(ui,"Recherche des scanners Windows…");}else{label(ui,"i",14.0,colors::PRIMARY);muted(ui,"Aucun scanner Windows détecté. Vérifiez le branchement et le pilote.");}});});
+            } else {
+                let selected = app
+                    .scanners
+                    .get(app.selected_scanner)
+                    .map(|d| d.name.clone())
+                    .unwrap_or_default();
+                let previous_scanner = app.selected_scanner;
+                egui::ComboBox::from_id_salt("scanner")
+                    .selected_text(selected)
+                    .width(448.0)
+                    .show_ui(ui, |ui| {
+                        for (i, device) in app.scanners.iter().enumerate() {
+                            ui.selectable_value(&mut app.selected_scanner, i, &device.name);
+                        }
+                    });
+                if app.selected_scanner != previous_scanner {
+                    app.remember_scanner();
+                }
+            }
+            let active_title = app.selected_doc().map(|d| d.title.clone());
+            if let Some(title) = active_title {
+                space(ui, 18.0);
+                label(ui, "DESTINATION", 10.0, colors::MUTED);
+                space(ui, 7.0);
+                ui.radio_value(&mut app.scan_append, false, "Nouveau document");
+                ui.radio_value(
+                    &mut app.scan_append,
+                    true,
+                    format!("Ajouter au document actif « {title} »"),
+                );
+            } else {
+                app.scan_append = false;
+            }
+            space(ui, 18.0);
+            label(ui, "SOURCE", 10.0, colors::MUTED);
+            space(ui, 7.0);
+            ui.horizontal(|ui| {
+                if app
+                    .scanners
+                    .get(app.selected_scanner)
+                    .map(|device| device.flatbed)
+                    .unwrap_or(true)
+                {
+                    ui.radio_value(
+                        &mut app.scan_source,
+                        ScanSource::Flatbed,
+                        "Plateau (une page)",
+                    );
+                }
+                if app
+                    .scanners
+                    .get(app.selected_scanner)
+                    .map(|device| device.feeder)
+                    .unwrap_or(false)
+                {
+                    ui.radio_value(
+                        &mut app.scan_source,
+                        ScanSource::Feeder,
+                        "Chargeur (plusieurs pages)",
+                    );
+                }
+            });
+            space(ui, 18.0);
+            ui.horizontal(|ui| {
+                if outline(ui, "Actualiser la liste").clicked() {
+                    app.discover_scanners();
+                }
+                ui.add_space(12.0);
+                if primary(
+                    ui,
+                    "Lancer la numérisation",
+                    !app.scanners.is_empty() && !matches!(app.work, Work::Scanning(_)),
+                )
+                .clicked()
+                {
+                    app.start_scan();
+                }
+            });
+            if let Some(error) = app.scanner_error.clone() {
+                space(ui, 14.0);
+                ui.colored_label(colors::PRIMARY_DARK, error);
+            }
+            space(ui, 16.0);
+            if outline(ui, "Ouvrir l'appli Scanneur").clicked() {
+                #[cfg(target_os = "windows")]
+                if let Err(error) = std::process::Command::new("explorer.exe")
+                    .arg("ms-scan:")
+                    .spawn()
+                {
+                    app.scanner_error = Some(format!(
+                        "Impossible d'ouvrir l'application Scanneur : {error}"
+                    ));
+                }
+            }
+            space(ui, 10.0);
+            muted(ui, "Vous pouvez numériser dans l'application Microsoft Scanneur : Papier importe automatiquement le fichier enregistré dans le dossier de numérisation choisi.");
+            space(ui, 16.0);
+            muted(
+                ui,
+                "Scanner Windows · API moderne WinRT prioritaire, WIA uniquement en secours.",
+            );
+        });
+        if !open {
+            app.scan_modal = false;
+        }
+    }
+    if app.export_modal {
+        let mut open = true;
+        dialog(ctx, "Exporter le document", &mut open, |ui| {
+            heading(ui, "Un PDF prêt à partager", 18.0);
+            space(ui, 14.0);
+            muted(ui,"Toutes les pages seront exportées dans leur ordre actuel, avec les rotations et le cadrage appliqués.");
+            space(ui, 17.0);
+            ui.checkbox(
+                &mut app.export_searchable,
+                "Inclure une couche de texte OCR pour la recherche",
+            );
+            space(ui, 22.0);
+            ui.horizontal(|ui| {
+                if primary(
+                    ui,
+                    "Choisir l’emplacement et exporter",
+                    app.selected_doc()
+                        .map(|d| !d.pages.is_empty())
+                        .unwrap_or(false),
+                )
+                .clicked()
+                {
+                    app.export_modal = false;
+                    app.export_pdf();
+                }
+            });
+        });
+        if !open {
+            app.export_modal = false;
+        }
+    }
+    if app.settings_modal {
+        let mut open = true;
+        let mut save_watch_settings = false;
+        let mut regenerate_titles = false;
+        let mut storage_action: Option<&'static str> = None;
+        dialog_with_footer(ctx, "Préférences", &mut open, |ui| {
+            heading(ui, "Stockage des documents", 17.0);
+            space(ui, 10.0);
+            muted(ui, "La base de données, les pages et les fichiers d'origine importés sont rangés dans ce dossier.");
+            space(ui, 10.0);
+            let root = app.root().to_path_buf();
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(root.to_string_lossy()).size(13.0).color(colors::TEXT).monospace(),
+                )
+                .selectable(true)
+                .wrap(),
+            );
+            if let Some(warning) = crate::storage::synced_folder_warning(&root) {
+                space(ui, 6.0);
+                label(ui, warning, 12.0, Color32::from_rgb(150, 95, 40));
+            }
+            space(ui, 10.0);
+            ui.horizontal(|ui| {
+                if outline(ui, "Ouvrir le dossier").clicked() {
+                    storage_action = Some("ouvrir");
+                }
+                if outline(ui, "Déplacer vers…")
+                    .on_hover_text("Copier la base dans un autre dossier, vérifier la copie, puis l'utiliser")
+                    .clicked()
+                {
+                    storage_action = Some("deplacer");
+                }
+                if outline(ui, "Ouvrir une autre base…")
+                    .on_hover_text("Utiliser une base Papier déjà présente dans un autre dossier")
+                    .clicked()
+                {
+                    storage_action = Some("autre");
+                }
+            });
+            if let Some(target) = app.storage_move_target.clone() {
+                space(ui, 12.0);
+                label(ui, format!("Nouveau dossier : {}", target.display()), 12.5, colors::TEXT);
+                space(ui, 4.0);
+                muted(ui, format!(
+                    "{} document(s) seront copiés et vérifiés, puis Papier redémarrera sur ce dossier. L'ancien dossier est conservé tel quel : vous le supprimerez vous-même après vérification.",
+                    app.documents.len()
+                ));
+                if let Some(warning) = crate::storage::synced_folder_warning(&target) {
+                    space(ui, 4.0);
+                    label(ui, warning, 12.0, Color32::from_rgb(150, 95, 40));
+                }
+                space(ui, 8.0);
+                ui.horizontal(|ui| {
+                    if primary(ui, "Copier et utiliser ce dossier", true).clicked() {
+                        storage_action = Some("confirmer-deplacement");
+                    }
+                    if outline(ui, "Annuler").clicked() {
+                        storage_action = Some("annuler");
+                    }
+                });
+            }
+            if let Some(target) = app.storage_switch_target.clone() {
+                space(ui, 12.0);
+                label(ui, format!("Base trouvée : {}", target.display()), 12.5, colors::TEXT);
+                space(ui, 4.0);
+                muted(ui, "Papier va redémarrer sur cette base. La base actuelle n'est pas modifiée.");
+                space(ui, 8.0);
+                ui.horizontal(|ui| {
+                    if primary(ui, "Utiliser cette base", true).clicked() {
+                        storage_action = Some("confirmer-autre");
+                    }
+                    if outline(ui, "Annuler").clicked() {
+                        storage_action = Some("annuler");
+                    }
+                });
+            }
+            if let Some(error) = &app.storage_error {
+                space(ui, 10.0);
+                label(ui, error.clone(), 12.0, Color32::from_rgb(160, 60, 60));
+            }
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 16.0);
+            heading(ui, "Reconnaissance de texte", 17.0);
+            space(ui, 12.0);
+            muted(ui, "Langues utilisées pour les nouvelles reconnaissances.");
+            space(ui, 10.0);
+            egui::ComboBox::from_id_salt("lang")
+                .selected_text(match app.ocr_language {
+                    crate::model::OcrLanguage::FrenchAndEnglish => "Français + Anglais",
+                    crate::model::OcrLanguage::French => "Français",
+                    crate::model::OcrLanguage::English => "Anglais",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut app.ocr_language,
+                        crate::model::OcrLanguage::FrenchAndEnglish,
+                        "Français + Anglais",
+                    );
+                    ui.selectable_value(
+                        &mut app.ocr_language,
+                        crate::model::OcrLanguage::French,
+                        "Français",
+                    );
+                    ui.selectable_value(
+                        &mut app.ocr_language,
+                        crate::model::OcrLanguage::English,
+                        "Anglais",
+                    );
+                });
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 15.0);
+            muted(ui, format!("Moteur : {}", crate::platform::ocr_status()));
+            space(ui, 8.0);
+            muted(ui, "Le texte est traité localement, sans service en ligne.");
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 16.0);
+            heading(ui, "Dossier surveillé", 17.0);
+            space(ui, 10.0);
+            muted(ui, "Les nouveaux PDF et images enregistrés ici sont importés avec reconnaissance de texte.");
+            space(ui, 10.0);
+            label(ui, "Dossier de numérisation", 12.0, colors::TEXT);
+            space(ui, 6.0);
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    [280.0, 36.0],
+                    egui::TextEdit::singleline(&mut app.scan_folder_draft),
+                );
+                if outline(ui, "Parcourir…").clicked() {
+                    if let Some(folder) = rfd::FileDialog::new()
+                        .set_directory(&app.scan_folder)
+                        .pick_folder()
+                    {
+                        app.scan_folder_draft = folder.to_string_lossy().into_owned();
+                    }
+                }
+            });
+            space(ui, 12.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(egui::widgets::Button::selectable(
+                        app.auto_import,
+                        "Import automatique",
+                    ))
+                    .clicked()
+                {
+                    app.toggle_auto_import();
+                }
+                muted(
+                    ui,
+                    "Contrôle toutes les 3 secondes · fichiers sources conservés",
+                );
+            });
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 18.0);
+            heading(ui, "Bibliothèque Paperwork", 17.0);
+            space(ui, 10.0);
+            muted(ui, "Importez les pages, le texte existant, les PDF et les étiquettes. Le dossier Paperwork n’est jamais modifié.");
+            space(ui, 10.0);
+            ui.horizontal(|ui| {
+                if primary(ui, "Importer une bibliothèque Paperwork", app.paperwork_progress.is_none()).clicked() {
+                    app.start_paperwork_import();
+                }
+                if app.paperwork_progress.is_some() && outline(ui, "Annuler").clicked() {
+                    app.cancel_paperwork_import();
+                }
+            });
+            if let Some((done, total)) = app.paperwork_progress {
+                space(ui, 10.0);
+                progress_bar(ui, done, total, "");
+                if let Some(current) = &app.paperwork_current {
+                    muted(ui, format!("Dossier en cours : {current}"));
+                }
+            }
+            if let Some(summary) = &app.paperwork_summary {
+                space(ui, 8.0);
+                muted(ui, summary.clone());
+            }
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 16.0);
+            heading(ui, "Relecture OCR", 17.0);
+            space(ui, 10.0);
+            muted(ui, "Relit les copies de vos pages avec l’OCR Windows. Un nouveau texte remplace l’ancien seulement s’il contient davantage de lettres et de chiffres.");
+            space(ui, 10.0);
+            muted(ui, "Chaque amélioration est enregistrée immédiatement. Les originaux Paperwork ne sont jamais modifiés.");
+            space(ui, 14.0);
+            if primary(
+                ui,
+                "Relire tous les documents importés de Paperwork",
+                app.ocr_reread_progress.is_none(),
+            ).clicked() {
+                app.start_ocr_reread(true);
+            }
+            if let Some(summary) = &app.ocr_reread_summary {
+                space(ui, 10.0);
+                muted(ui, summary.clone());
+            }
+            space(ui, 12.0);
+            if outline(ui, "Régénérer les titres des documents importés").clicked() {
+                regenerate_titles = true;
+            }
+            space(ui, 10.0);
+            muted(ui, "Les titres que vous avez modifiés à la main sont conservés.");
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 16.0);
+            heading(ui, "Mises à jour", 17.0);
+            space(ui, 10.0);
+            muted(ui, format!("Version installée : {}", crate::update::current_version()));
+            space(ui, 10.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(egui::widgets::Button::selectable(
+                        app.check_updates,
+                        "Vérifier au démarrage",
+                    ))
+                    .clicked()
+                {
+                    app.toggle_check_updates();
+                }
+                if outline(ui, "Vérifier maintenant").clicked() {
+                    app.skipped_version = None;
+                    app.start_update_check();
+                    app.notify("Recherche d’une nouvelle version…", false);
+                }
+            });
+            space(ui, 8.0);
+            muted(ui, "Papier interroge uniquement la page GitHub du projet. Chaque mise à jour est signée et vérifiée avant installation.");
+            space(ui, 16.0);
+        }, |ui| {
+            if outline(ui, "Enregistrer le dossier").clicked() {
+                save_watch_settings = true;
+            }
+        });
+        if save_watch_settings {
+            app.save_watch_settings();
+        }
+        match storage_action {
+            Some("ouvrir") => app.open_storage_folder(),
+            Some("deplacer") => app.choose_storage_move(),
+            Some("autre") => app.choose_existing_library(),
+            Some("confirmer-deplacement") => app.start_storage_move(),
+            Some("confirmer-autre") => app.switch_library(),
+            Some("annuler") => {
+                app.storage_move_target = None;
+                app.storage_switch_target = None;
+            }
+            _ => {}
+        }
+        if regenerate_titles {
+            app.regenerate_paperwork_titles();
+        }
+        if !open {
+            app.persist_preferences();
+            app.settings_modal = false;
+            app.storage_move_target = None;
+            app.storage_switch_target = None;
+        }
+    }
+    if app.help_modal {
+        let mut open = true;
+        dialog(ctx, "Bienvenue dans Papier", &mut open, |ui| {
+            heading(ui, "Vos papiers, bien rangés.", 20.0);
+            space(ui, 18.0);
+            for (title, body) in [
+                (
+                    "1. Rassemblez",
+                    "Importez vos PDF et images ou utilisez votre scanner WIA.",
+                ),
+                (
+                    "2. Retrouvez",
+                    "L’OCR local rend le contenu de vos pages consultable et recherchable.",
+                ),
+                (
+                    "3. Classez",
+                    "Ajoutez des étiquettes colorées et filtrez vos documents.",
+                ),
+                (
+                    "4. Partagez",
+                    "Modifiez vos pages et exportez le tout dans un seul PDF.",
+                ),
+            ] {
+                heading(ui, title, 14.0);
+                space(ui, 5.0);
+                muted(ui, body);
+                space(ui, 13.0);
+            }
+            line(ui);
+            space(ui, 12.0);
+            muted(ui,"Toutes les données sont enregistrées sur cet appareil dans une base SQLite locale.");
+        });
+        if !open {
+            app.help_modal = false;
+        }
+    }
+    if app.tag_management {
+        let mut open = true;
+        dialog(ctx, "Gérer les étiquettes", &mut open, |ui| {
+            let tags = app.tags.clone();
+            for tag in tags {
+                ui.horizontal(|ui| {
+                    ui.painter()
+                        .circle(ui.cursor().center(), 5.0, tag_color(&tag), Stroke::NONE);
+                    label(ui, &tag.name, 13.0, colors::TEXT);
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        if subtle(ui, "Retirer").clicked() {
+                            let _ = app
+                                .store
+                                .conn
+                                .execute("DELETE FROM tags WHERE id=?", [&tag.id]);
+                            for doc in &mut app.documents {
+                                doc.tags.retain(|t| t.id != tag.id);
+                            }
+                            app.tags = app.store.all_tags().unwrap_or_default();
+                            if app.tag_filter.as_ref() == Some(&tag.id) {
+                                app.tag_filter = None;
+                            }
+                        }
+                    });
+                });
+                line(ui);
+            }
+            space(ui, 18.0);
+            muted(ui, "Retirer une étiquette ne supprime aucun document.");
+        });
+        if !open {
+            app.tag_management = false;
+        }
+    }
+    if app.delete_modal {
+        let mut open = true;
+        let page_mode = app.delete_page_modal;
+        dialog(
+            ctx,
+            if page_mode {
+                "Supprimer cette page ?"
+            } else {
+                "Supprimer ce document ?"
+            },
+            &mut open,
+            |ui| {
+                muted(
+                    ui,
+                    if page_mode {
+                        "Cette page et son texte associé seront retirés du document."
+                    } else {
+                        "Le document, ses pages et ses associations d’étiquettes seront supprimés. Cette action est définitive."
+                    },
+                );
+                space(ui, 22.0);
+                ui.horizontal(|ui| {
+                    if outline(ui, "Annuler").clicked() {
+                        app.delete_modal = false;
+                    }
+                    if primary(ui, "Supprimer", true).clicked() {
+                        if page_mode {
+                            let removed = {
+                                let index = app.page_index;
+                                app.selected_doc_mut().and_then(|doc| {
+                                    if index < doc.pages.len() {
+                                        Some(doc.pages.remove(index))
+                                    } else {
+                                        None
+                                    }
+                                })
+                            };
+                            if let Some(page) = removed {
+                                let _ = std::fs::remove_file(
+                                    app.root().join("pages").join(&page.image),
+                                );
+                                app.page_index = app.page_index.saturating_sub(1);
+                                app.invalidate(&page.id);
+                                app.persist_selected();
+                            }
+                            app.editor = false;
+                        } else if let Some(doc) = app.selected_doc().cloned() {
+                            let _ = app.store.delete_document(&doc);
+                            app.documents.retain(|d| d.id != doc.id);
+                            app.selected = app.documents.first().map(|d| d.id.clone());
+                            app.page_index = 0;
+                        }
+                        app.delete_modal = false;
+                    }
+                });
+            },
+        );
+        if !open {
+            app.delete_modal = false;
+        }
+    }
+}
+
+fn more_menu(app: &mut Papier, ctx: &egui::Context) {
+    if !app.more_menu {
+        return;
+    }
+    let mut open = true;
+    dialog(ctx, "Actions du document", &mut open, |ui| {
+        if outline(ui, "+  Ajouter des pages (PDF, images, documents)").clicked() {
+            if let Some(paths) = rfd::FileDialog::new()
+                .add_filter("Documents, PDF et images", crate::office::ALL_IMPORT_EXTENSIONS)
+                .add_filter("PDF et images", &["pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"])
+                .add_filter("Word, OpenDocument et texte", crate::office::EXTENSIONS)
+                .pick_files()
+            {
+                app.append_import(paths);
+            }
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
+        if outline(ui, "Relire tout le document").on_hover_text("Garder le nouveau texte OCR seulement s'il est plus complet").clicked() {
+            app.start_ocr_reread(false);
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
+        if outline(ui, "✓  Reconnaître le texte de toutes les pages").clicked() {
+            app.spawn_ocr(false);
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
+        if app.selected_doc().and_then(|doc| doc.source_pdf.as_ref()).is_some()
+            && outline(ui, "Ouvrir le fichier original").clicked()
+        {
+            app.open_source_pdf();
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
+        if outline(ui, "Exporter en PDF").clicked() {
+            app.export_modal = true;
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
+        if outline(ui, "Édition  Modifier le titre du document").clicked() {
+            app.title_draft = app
+                .selected_doc()
+                .map(|d| d.title.clone())
+                .unwrap_or_default();
+            app.editing_title = true;
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
+        if outline(ui, "Supprimer le document").clicked() {
+            app.delete_modal = true;
+            app.more_menu = false;
+        }
+    });
+    if !open {
+        app.more_menu = false;
+    }
+}
+
+fn ocr_reread_window(app: &mut Papier, ctx: &egui::Context) {
+    if !app.ocr_reread_modal {
+        return;
+    }
+    let mut open = true;
+    dialog(ctx, "Relecture OCR", &mut open, |ui| {
+        heading(ui, "Un texte plus complet, sans risque", 18.0);
+        space(ui, 12.0);
+        muted(ui, "Le nouveau texte est utilisé uniquement s’il contient plus de lettres et de chiffres. Un texte existant n’est jamais vidé.");
+        space(ui, 16.0);
+        if let Some((done, total)) = app.ocr_reread_progress {
+            progress_bar(ui, done, total, "pages ");
+            space(ui, 10.0);
+            if let Some(current) = &app.ocr_reread_current {
+                muted(ui, current.clone());
+            } else {
+                muted(ui, "Préparation de la reconnaissance Windows…");
+            }
+            space(ui, 18.0);
+            if outline(ui, "Annuler").clicked() {
+                app.cancel_ocr_reread();
+            }
+            space(ui, 8.0);
+            muted(ui, "Les pages déjà enregistrées seront conservées en cas d’annulation.");
+        } else {
+            muted(ui, "Aucune relecture en cours.");
+            if let Some(summary) = &app.ocr_reread_summary {
+                space(ui, 10.0);
+                muted(ui, summary.clone());
+            }
+        }
+    });
+    if !open {
+        // Closing only hides progress; it never cancels or rolls back saved pages.
+        app.ocr_reread_modal = false;
+    }
+}
+
+fn toast(app: &mut Papier, ctx: &egui::Context) {
+    if let Some((message, error, _)) = app.toast.clone() {
+        egui::Area::new(egui::Id::new("toast"))
+            .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -22.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                Frame::NONE
+                    .fill(if error {
+                        Color32::from_rgb(128, 67, 67)
+                    } else {
+                        colors::PRIMARY_DARK
+                    })
+                    .corner_radius(8)
+                    .inner_margin(Margin::symmetric(18, 12))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if matches!(app.work, Work::Idle) == false {
+                                ui.spinner();
+                            }
+                            label(ui, message, 12.5, Color32::WHITE);
+                        });
+                    });
+            });
+    }
+}
+
+#[cfg(test)]
+mod modal_tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_reserves_space_for_its_opaque_footer() {
+        let available = 500.0;
+        let footer = sidebar_footer_height(available);
+        let list = available - footer;
+        assert_eq!(footer, 112.0);
+        assert_eq!(list, 388.0);
+        assert!(list + footer <= available);
+        // The same bounded container is used for Documents and Tags.
+        assert!(sidebar_footer_height(100.0) <= 100.0);
+    }
+
+    #[test]
+    fn preferences_are_a_bounded_modal_with_a_fixed_close_button() {
+        let context = egui::Context::default();
+        let screen = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(1000.0, 700.0));
+        let raw_input = egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
+        let mut first_rect = None;
+        for _ in 0..2 {
+        let mut rendered_rect = None;
+        let output = context.run(raw_input.clone(), |ctx| {
+            let mut open = true;
+            dialog(ctx, "Préférences", &mut open, |ui| {
+                for index in 0..80 {
+                    label(ui, format!("Ligne de préférences {index}"), 13.0, colors::TEXT);
+                }
+            });
+            let veil = ctx.layer_id_at(egui::pos2(10.0, 10.0))
+                .expect("Le voile doit couvrir les vignettes, même près des bords");
+            assert_eq!(veil.order, egui::Order::Middle);
+            let rect = ctx.memory(|memory| memory.area_rect(egui::Id::new(("dialogue-modal", "Préférences"))));
+            println!("Fenêtre modale : {rect:?}");
+            if let Some(rect) = rect {
+                assert!(rect.width() <= 560.0, "Largeur excessive : {rect:?}");
+                assert!(rect.height() <= 700.0 * 0.85 + 1.0, "Hauteur excessive : {rect:?}");
+                assert!(rect.bottom() >= 500.0, "Fermer doit rester sous le contenu défilant : {rect:?}");
+                rendered_rect = Some(rect);
+            }
+        });
+        if let Some(rect) = rendered_rect {
+            first_rect = Some(rect);
+        }
+        assert!(first_rect.is_some());
+        assert!(!output.shapes.is_empty(), "Le contenu doit être réellement dessiné");
+        }
+    }
+}
+
+
+/// Bandeau en bas de la fenêtre principale, visible pendant un import Paperwork
+/// ou une relecture OCR, même quand les Préférences sont fermées.
+fn background_progress(app: &mut Papier, ctx: &egui::Context) {
+    let import = app.paperwork_progress;
+    let reread = app.ocr_reread_progress;
+    if import.is_none() && reread.is_none() {
+        return;
+    }
+    egui::TopBottomPanel::bottom("background_progress")
+        .frame(Frame::NONE.fill(colors::SURFACE).inner_margin(Margin::symmetric(22, 10)))
+        .show(ctx, |ui| {
+            if let Some((done, total)) = import {
+                ui.horizontal(|ui| {
+                    label(ui, "Import Paperwork", 12.5, colors::TEXT);
+                    let current = app.paperwork_current.clone().unwrap_or_default();
+                    progress_bar(ui, done, total, "");
+                    muted(ui, current);
+                    if outline(ui, "Annuler").clicked() {
+                        app.cancel_paperwork_import();
+                    }
+                });
+            }
+            if let Some((done, total)) = reread {
+                ui.horizontal(|ui| {
+                    label(ui, "Relecture OCR", 12.5, colors::TEXT);
+                    progress_bar(ui, done, total, "pages ");
+                    if outline(ui, "Annuler").clicked() {
+                        app.cancel_ocr_reread();
+                    }
+                });
+            }
+        });
+}
+
+
+/// Barre de progression lisible : piste grise bordée, remplissage bleu, et texte
+/// sombre à droite de la barre (jamais par-dessus, pour rester lisible).
+fn progress_bar(ui: &mut egui::Ui, done: usize, total: usize, prefix: &str) {
+    let fraction = if total > 0 { (done as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(320.0, 12.0), egui::Sense::hover());
+        let painter = ui.painter();
+        painter.rect(rect, 6.0, colors::PRIMARY_PALE, egui::Stroke::new(1.0_f32, colors::BORDER), egui::StrokeKind::Inside);
+        if fraction > 0.0 {
+            let mut filled = rect;
+            filled.set_width((rect.width() * fraction).max(12.0));
+            painter.rect_filled(filled, 6.0, colors::PRIMARY);
+        }
+        ui.add_space(8.0);
+        label(ui, format!("{prefix}{done} / {total} · {:.0} %", fraction * 100.0), 12.5, colors::TEXT);
+    });
+}
+
+
+/// Rectangle de taille maximale `area`, aux proportions de la texture, centré.
+fn fit_rect(area: Rect, texture: &egui::TextureHandle) -> Rect {
+    let [w, h] = texture.size();
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    let scale = (area.width() / w).min(area.height() / h);
+    Rect::from_center_size(area.center(), Vec2::new(w * scale, h * scale))
+}
+
+
+/// Rognage automatique des marges blanches des pages données du document affiché.
+fn auto_crop(app: &mut Papier, indexes: &[usize]) {
+    let root = app.root().to_path_buf();
+    let mut changed = 0;
+    let mut ids = Vec::new();
+    if let Some(doc) = app.selected_doc_mut() {
+        for &index in indexes {
+            let Some(page) = doc.pages.get_mut(index) else { continue };
+            let Ok(image) = image::open(root.join("pages").join(&page.image)) else { continue };
+            let mut uncropped = page.clone();
+            uncropped.crop = [0.0, 0.0, 1.0, 1.0];
+            let rotated = pages::transformed(&image, &uncropped);
+            if let Some(crop) = pages::content_bounds(&rotated) {
+                page.crop = crop;
+                changed += 1;
+                ids.push(page.id.clone());
+            }
+        }
+    }
+    for id in ids { app.invalidate(&id); }
+    app.persist_selected();
+    if changed == 0 {
+        app.notify("Aucune marge blanche à retirer.", false);
+    } else {
+        app.notify(format!("{changed} page(s) rognée(s). « Réinitialiser le cadrage » pour annuler."), false);
+    }
+}
+
+
+#[derive(Clone, Copy, PartialEq)]
+enum CropDrag {
+    New,
+    Move,
+    Edges { left: bool, top: bool, right: bool, bottom: bool },
+}
+
+/// Cadre de rognage interactif dessiné sur la page entière (`rect`). Le cadre est
+/// exprimé en fractions de la page : [gauche, haut, droite, bas].
+fn crop_canvas(app: &mut Papier, ui: &mut egui::Ui, rect: Rect, area: Rect, response: &egui::Response, index: usize) {
+    let Some(current) = app.selected_doc().and_then(|d| d.pages.get(index)).map(|p| p.crop) else {
+        return;
+    };
+    let state_id = egui::Id::new(("crop_drag", index));
+    let draft_id = egui::Id::new(("crop_draft", index));
+    let to_screen = |c: [f32; 4]| {
+        Rect::from_min_max(
+            rect.lerp_inside(Vec2::new(c[0], c[1])),
+            rect.lerp_inside(Vec2::new(c[2], c[3])),
+        )
+    };
+    let to_norm = |p: egui::Pos2| {
+        let v = (p - rect.min) / rect.size();
+        egui::Pos2::new(v.x.clamp(0.0, 1.0), v.y.clamp(0.0, 1.0))
+    };
+    let tolerance = 14.0;
+    let mode_at = |p: egui::Pos2, c: [f32; 4]| {
+        let r = to_screen(c);
+        let inside_y = p.y > r.top() - tolerance && p.y < r.bottom() + tolerance;
+        let inside_x = p.x > r.left() - tolerance && p.x < r.right() + tolerance;
+        let left = inside_y && (p.x - r.left()).abs() < tolerance;
+        let right = inside_y && (p.x - r.right()).abs() < tolerance;
+        let top = inside_x && (p.y - r.top()).abs() < tolerance;
+        let bottom = inside_x && (p.y - r.bottom()).abs() < tolerance;
+        if left || right || top || bottom {
+            CropDrag::Edges { left, top, right, bottom }
+        } else if r.contains(p) {
+            CropDrag::Move
+        } else {
+            CropDrag::New
+        }
+    };
+    // Début du geste : on mémorise le mode, le cadre de départ et le point de départ.
+    if response.drag_started() {
+        if let Some(p) = response.interact_pointer_pos() {
+            let mode = mode_at(p, current);
+            let start = to_norm(p);
+            ui.data_mut(|d| d.insert_temp(state_id, (mode, current, start)));
+        }
+    }
+    let mut draft: Option<[f32; 4]> = ui.data(|d| d.get_temp(draft_id));
+    if response.dragged() {
+        let state: Option<(CropDrag, [f32; 4], egui::Pos2)> = ui.data(|d| d.get_temp(state_id));
+        if let (Some((mode, start_crop, start)), Some(p)) = (state, response.interact_pointer_pos()) {
+            let now = to_norm(p);
+            let mut c = start_crop;
+            match mode {
+                CropDrag::New => {
+                    c = [start.x.min(now.x), start.y.min(now.y), start.x.max(now.x), start.y.max(now.y)];
+                }
+                CropDrag::Move => {
+                    let (w, h) = (c[2] - c[0], c[3] - c[1]);
+                    let x = (c[0] + now.x - start.x).clamp(0.0, 1.0 - w);
+                    let y = (c[1] + now.y - start.y).clamp(0.0, 1.0 - h);
+                    c = [x, y, x + w, y + h];
+                }
+                CropDrag::Edges { left, top, right, bottom } => {
+                    if left { c[0] = now.x.min(c[2] - 0.05); }
+                    if top { c[1] = now.y.min(c[3] - 0.05); }
+                    if right { c[2] = now.x.max(c[0] + 0.05); }
+                    if bottom { c[3] = now.y.max(c[1] + 0.05); }
+                }
+            }
+            draft = Some(c);
+            ui.data_mut(|d| d.insert_temp(draft_id, c));
+        }
+    }
+    // Fin du geste : on enregistre le cadre (s'il n'est pas minuscule).
+    if response.drag_stopped() {
+        if let Some(c) = draft.take() {
+            if c[2] - c[0] >= 0.05 && c[3] - c[1] >= 0.05 {
+                let id = app.selected_doc_mut().and_then(|d| d.pages.get_mut(index)).map(|p| {
+                    p.crop = [c[0].max(0.0), c[1].max(0.0), c[2].min(1.0), c[3].min(1.0)];
+                    p.id.clone()
+                });
+                if let Some(id) = id {
+                    app.invalidate(&id);
+                    app.persist_selected();
+                }
+            }
+        }
+        ui.data_mut(|d| {
+            d.remove::<[f32; 4]>(draft_id);
+            d.remove::<(CropDrag, [f32; 4], egui::Pos2)>(state_id);
+        });
+    }
+    // Dessin : voile sur ce qui sera retiré, cadre et poignées.
+    let shown = to_screen(draft.unwrap_or(current));
+    let painter = ui.painter_at(area);
+    let veil = Color32::from_black_alpha(110);
+    painter.rect_filled(Rect::from_min_max(rect.min, egui::Pos2::new(rect.max.x, shown.top())), 0.0, veil);
+    painter.rect_filled(Rect::from_min_max(egui::Pos2::new(rect.min.x, shown.bottom()), rect.max), 0.0, veil);
+    painter.rect_filled(Rect::from_min_max(egui::Pos2::new(rect.min.x, shown.top()), egui::Pos2::new(shown.left(), shown.bottom())), 0.0, veil);
+    painter.rect_filled(Rect::from_min_max(egui::Pos2::new(shown.right(), shown.top()), egui::Pos2::new(rect.max.x, shown.bottom())), 0.0, veil);
+    painter.rect_stroke(shown, 0.0, Stroke::new(2.0_f32, colors::PRIMARY), StrokeKind::Middle);
+    for (x, y) in [
+        (shown.left(), shown.top()), (shown.center().x, shown.top()), (shown.right(), shown.top()),
+        (shown.left(), shown.center().y), (shown.right(), shown.center().y),
+        (shown.left(), shown.bottom()), (shown.center().x, shown.bottom()), (shown.right(), shown.bottom()),
+    ] {
+        let handle = Rect::from_center_size(egui::Pos2::new(x, y), Vec2::splat(12.0));
+        painter.rect(handle, 1.5, Color32::WHITE, Stroke::new(1.5_f32, colors::PRIMARY), StrokeKind::Middle);
+    }
+    // Curseur adapté à l'action possible.
+    if let Some(p) = response.hover_pos() {
+        let cursor = match mode_at(p, current) {
+            CropDrag::Move => egui::CursorIcon::Grab,
+            CropDrag::New => egui::CursorIcon::Crosshair,
+            CropDrag::Edges { left, top, right, bottom } => match (left || right, top || bottom) {
+                (true, true) if (left && top) || (right && bottom) => egui::CursorIcon::ResizeNwSe,
+                (true, true) => egui::CursorIcon::ResizeNeSw,
+                (true, false) => egui::CursorIcon::ResizeHorizontal,
+                _ => egui::CursorIcon::ResizeVertical,
+            },
+        };
+        ui.ctx().set_cursor_icon(cursor);
+    }
+}
+
+/// Bandeau « nouvelle version disponible », au-dessus de la barre principale.
+fn update_banner(app: &mut Papier, ctx: &egui::Context) {
+    let Some(found) = app.update_available.clone() else {
+        return;
+    };
+    let mut action = None;
+    egui::TopBottomPanel::top("update_banner")
+        .frame(
+            Frame::NONE
+                .fill(colors::SIDEBAR)
+                .inner_margin(Margin::symmetric(26, 8)),
+        )
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                label(ui, format!("Papier {} est disponible.", found.version), 13.0, colors::TEXT);
+                if let Some(notes) = &found.notes {
+                    let first = notes.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+                    if !first.is_empty() {
+                        muted(ui, first.trim_start_matches(['#', '-', '*', ' ']).to_string());
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if app.update_installing {
+                        muted(ui, "Téléchargement et vérification…");
+                        return;
+                    }
+                    if outline(ui, "Ignorer cette version").clicked() {
+                        action = Some("ignorer");
+                    }
+                    if outline(ui, "Plus tard").clicked() {
+                        action = Some("plus-tard");
+                    }
+                    let text = if found.can_install() { "Installer" } else { "Télécharger" };
+                    if primary(ui, text, true).clicked() {
+                        action = Some("installer");
+                    }
+                });
+            });
+        });
+    match action {
+        Some("installer") => app.install_update(),
+        Some("plus-tard") => app.update_available = None,
+        Some("ignorer") => app.skip_update(),
+        _ => {}
+    }
+}

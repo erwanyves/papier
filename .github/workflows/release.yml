@@ -1,0 +1,99 @@
+# Compile Papier sur Windows, macOS et Linux, signe les installeurs et publie la Release
+# avec latest.json (lu par Papier pour proposer les mises à jour).
+# Déclenchement : publier.bat <version>  (pousse un tag vX.Y.Z)
+# Secrets requis : CARGO_PACKAGER_SIGN_PRIVATE_KEY et CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD
+name: Installeurs
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  installeurs:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            formats: nsis
+          - os: macos-latest        # Apple Silicon ; « app » sert aux mises à jour
+            formats: dmg,app
+          - os: ubuntu-22.04        # glibc ancienne = compatible avec plus de distributions
+            formats: deb,appimage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Dépendances Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxkbcommon-dev libgl1-mesa-dev libfuse2
+
+      - name: Installer cargo-packager
+        run: cargo install cargo-packager --locked
+
+      - name: Tests
+        run: cargo test --release
+
+      - name: Construire et signer les installeurs
+        env:
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+        run: cargo packager --release --formats ${{ matrix.formats }}
+
+      - name: Conserver les installeurs
+        uses: actions/upload-artifact@v4
+        with:
+          name: papier-${{ runner.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.app.tar.gz
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.sig
+          if-no-files-found: error
+
+  # Une seule publication, une fois les trois systèmes terminés.
+  publier:
+    needs: installeurs
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Notes de version (message du tag)
+        id: notes
+        run: |
+          git fetch --tags --force
+          {
+            echo 'texte<<FIN_NOTES'
+            git for-each-ref "refs/tags/${GITHUB_REF_NAME}" --format='%(contents)'
+            echo 'FIN_NOTES'
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: installeurs
+          merge-multiple: true
+
+      - name: Générer latest.json
+        env:
+          NOTES: ${{ steps.notes.outputs.texte }}
+        run: python3 scripts/latest_json.py installeurs "${GITHUB_REPOSITORY}" "${GITHUB_REF_NAME}" "$NOTES"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Papier ${{ github.ref_name }}
+          body: ${{ steps.notes.outputs.texte }}
+          generate_release_notes: true
+          files: installeurs/*

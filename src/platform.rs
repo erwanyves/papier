@@ -1,0 +1,661 @@
+use crate::model::{OcrLanguage, ScanDevice, ScanSource};
+use anyhow::{bail, Context, Result};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+pub(crate) fn powershell_command() -> Command {
+    #[allow(unused_mut)] // modifiée seulement sous Windows
+    let mut command = Command::new("powershell.exe");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    command
+}
+
+fn powershell(script: &str) -> Result<Output> {
+    powershell_command()
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(script)
+        .output()
+        .context("Windows PowerShell est nécessaire pour accéder au scanner et à la reconnaissance Windows.")
+}
+
+pub(crate) fn script_file(name: &str, content: &str) -> Result<PathBuf> {
+    let folder = std::env::temp_dir().join("papier-outils");
+    std::fs::create_dir_all(&folder)?;
+    let path = folder.join(name);
+    // PowerShell 5.1 uses the console's code page and needs a BOM to read accented scripts.
+    let mut encoded = b"\xEF\xBB\xBF".to_vec();
+    // BOM then param (which must remain the first statement), then UTF-8 console setup.
+    let utf8_header = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$OutputEncoding = [System.Text.Encoding]::UTF8\n";
+    let insertion = content
+        .find("\nparam(")
+        .and_then(|start| content[start + 1..].find('\n').map(|end| start + 1 + end + 1))
+        .unwrap_or(0);
+    encoded.extend_from_slice(&content.as_bytes()[..insertion]);
+    encoded.extend_from_slice(utf8_header.as_bytes());
+    encoded.extend_from_slice(&content.as_bytes()[insertion..]);
+    if std::fs::read(&path).ok().as_deref() == Some(encoded.as_slice()) {
+        return Ok(path);
+    }
+    // PowerShell peut conserver le script précédent mappé après sa fermeture :
+    // ne jamais écraser ce fichier, notamment entre deux pages OCR.
+    let unique = format!("{}-{}.ps1", path.file_stem().and_then(|value| value.to_str()).unwrap_or("script"), uuid::Uuid::new_v4());
+    let path = folder.join(unique);
+    std::fs::write(&path, encoded)?;
+    Ok(path)
+}
+
+pub fn wia_scanners() -> Result<Vec<ScanDevice>> {
+    let script = script_file(
+        "scanners.ps1",
+        r#"
+$ErrorActionPreference = 'Stop'
+try {
+  $manager = New-Object -ComObject WIA.DeviceManager
+  foreach ($info in $manager.DeviceInfos) {
+    if ($info.Type -eq 1) { Write-Output ($info.DeviceID + '|' + $info.Properties['Name'].Value) }
+  }
+} catch { Write-Error $_; exit 1 }
+"#,
+    )?;
+    let output = powershell(script.to_string_lossy().as_ref())?;
+    if !output.status.success() {
+        bail!(
+            "Impossible d'interroger les scanners WIA : {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (id, name) = line.trim().split_once('|')?;
+            Some(ScanDevice {
+                id: format!("WIA:{id}"),
+                name: name.to_string(),
+                flatbed: true,
+                feeder: true,
+            })
+        })
+        .collect())
+}
+
+pub fn wia_scan(device: &ScanDevice, source: ScanSource, folder: &Path) -> Result<Vec<PathBuf>> {
+    let temporary = std::env::temp_dir().join("papier-scans-wia");
+    std::fs::create_dir_all(&temporary)?;
+    std::fs::create_dir_all(folder)?;
+    let script = script_file(
+        "scan.ps1",
+        r#"
+param([string]$DeviceId, [int]$Feeder, [string]$Folder)
+$ErrorActionPreference = 'Stop'
+try {
+  $dialog = New-Object -ComObject WIA.CommonDialog
+  $manager = New-Object -ComObject WIA.DeviceManager
+  $device = $null
+  foreach ($info in $manager.DeviceInfos) { if ($info.DeviceID -eq $DeviceId) { $device = $info.Connect(); break } }
+  if ($null -eq $device) { throw 'Le scanner sélectionné est introuvable.' }
+  Write-Output ('CONNEXION:' + $device.Properties['Name'].Value)
+  if ($Feeder -ne 0) { try { $device.Properties['Document Handling Select'].Value = $Feeder } catch { throw 'Ce scanner ne propose pas de chargeur de documents.' } }
+  $format = '{B96B3CAB-0728-11D3-9D7B-0000F81EF32E}' # BMP, conversion en JPEG après acquisition
+  # Le secours WIA conserve les valeurs du pilote : aucune propriété non vérifiée
+  # n'est écrite avant l'acquisition.
+  for ($i = 1; $i -le 50; $i++) {
+    $path = Join-Path $Folder ('scan-' + [guid]::NewGuid().ToString() + '.bmp')
+    try {
+      $item = $device.Items.Item(1)
+      Write-Output 'TRANSFERT'
+      try { $image = $dialog.ShowTransfer($item, $format, $false) }
+      catch {
+        Write-Output ('TRANSFERT_DIALOGUE:' + $_.Exception.Message)
+        try { $image = $item.Transfer($format) }
+        catch {
+          Write-Output ('TRANSFERT_DIRECT:' + $_.Exception.Message)
+          $image = $dialog.ShowAcquireImage(1,0,0,$format,$false,$false,$false)
+        }
+      }
+      if ($null -eq $image) { break }
+      Write-Output 'ENREGISTREMENT'
+      $image.SaveFile($path)
+      Write-Output ('PAGE:' + $path)
+    } catch {
+      if ($i -eq 1) { throw }
+      break
+    }
+    if ($Feeder -eq 0) { break }
+  }
+} catch { Write-Error ($_.Exception.Message + ' [HRESULT 0x' + $_.Exception.HResult.ToString('X8') + ']'); exit 1 }
+"#,
+    )?;
+    let output = powershell_command()
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-STA",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ])
+        .arg(&script)
+        .arg("-DeviceId")
+        .arg(device.id.strip_prefix("WIA:").unwrap_or(&device.id))
+        .arg("-Feeder")
+        .arg(if source == ScanSource::Feeder {
+            "1"
+        } else {
+            "0"
+        })
+        .arg("-Folder")
+        .arg(&temporary)
+        .output()?;
+    if !output.status.success() {
+        let details = String::from_utf8_lossy(&output.stderr);
+        if details.contains("0x80070005") {
+            bail!("Le scanner EPSON est détecté, mais son pilote WIA refuse l'acquisition (0x80070005). Fermez les autres logiciels de numérisation et essayez de numériser depuis les paramètres Windows. Si le problème persiste, réinstallez le pilote EPSON V200 ou utilisez Epson Scan puis importez l'image dans Papier.");
+        }
+        bail!(
+            "La numérisation n'a pas abouti : {}\nJournal WIA : {}",
+            details,
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+    let files = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("PAGE:"))
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .collect::<Vec<_>>();
+    if files.is_empty() {
+        bail!("Aucune page n'a été numérisée.");
+    }
+    Ok(files)
+}
+
+/// Un Tesseract utilisable : l'exécutable, son dossier de langues éventuel et sa provenance.
+#[derive(Clone, Debug)]
+struct Tesseract {
+    program: PathBuf,
+    tessdata: Option<PathBuf>,
+    origin: &'static str,
+}
+
+fn program_files_folders() -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"]
+        .iter()
+        .filter_map(|name| std::env::var_os(name).map(PathBuf::from))
+        .collect();
+    folders.push(PathBuf::from(r"C:\Program Files"));
+    folders.push(PathBuf::from(r"C:\Program Files (x86)"));
+    let mut unique: Vec<PathBuf> = Vec::new();
+    for folder in folders {
+        if !unique.iter().any(|known| known.as_os_str().eq_ignore_ascii_case(folder.as_os_str())) {
+            unique.push(folder);
+        }
+    }
+    unique
+}
+
+/// Les Tesseract présents sur ce PC, du préféré au moins préféré.
+/// Recherche faite une fois par session (l'interface interroge l'état à chaque image).
+fn tesseract_candidates() -> &'static [Tesseract] {
+    static FOUND: std::sync::OnceLock<Vec<Tesseract>> = std::sync::OnceLock::new();
+    FOUND.get_or_init(|| {
+        let mut found = Vec::new();
+        // 1. Tesseract installé normalement (PATH ou dossier standard), avec ses propres langues.
+        let standard = which::which("tesseract").ok().or_else(|| {
+            program_files_folders()
+                .into_iter()
+                .map(|folder| folder.join(r"Tesseract-OCR\tesseract.exe"))
+                .find(|path| path.is_file())
+        });
+        if let Some(program) = standard {
+            found.push(Tesseract { program, tessdata: None, origin: "Tesseract" });
+        }
+        // 2. Celui de NAPS2 : programme dans Program Files, modèles « best » (les plus précis)
+        //    téléchargés dans AppData\Roaming.
+        if let Some(roaming) = dirs::data_dir() {
+            let tessdata = roaming.join(r"NAPS2\components\tesseract4\best");
+            for folder in program_files_folders() {
+                for program in [r"NAPS2\lib\_win64\tesseract.exe", r"NAPS2\lib\_win32\tesseract.exe"] {
+                    found.push(Tesseract {
+                        program: folder.join(program),
+                        tessdata: Some(tessdata.clone()),
+                        origin: "Tesseract (NAPS2)",
+                    });
+                }
+            }
+        }
+        // 3. Celui de Paperwork, avec les langues livrées par Paperwork.
+        for folder in program_files_folders() {
+            found.push(Tesseract {
+                program: folder.join(r"Paperwork\Tesseract\tesseract.exe"),
+                tessdata: Some(folder.join(r"Paperwork\data\Tessdata")),
+                origin: "Tesseract (Paperwork)",
+            });
+        }
+        found.retain(|candidate| candidate.program.is_file());
+        found
+    })
+}
+
+fn has_languages(tessdata: &Path, language: OcrLanguage) -> bool {
+    language
+        .code()
+        .split('+')
+        .all(|code| tessdata.join(format!("{code}.traineddata")).is_file())
+}
+
+/// Premier Tesseract qui possède les langues demandées.
+fn tesseract_for(language: OcrLanguage) -> Option<&'static Tesseract> {
+    tesseract_candidates().iter().find(|candidate| {
+        candidate
+            .tessdata
+            .as_deref()
+            .map_or(true, |tessdata| has_languages(tessdata, language))
+    })
+}
+
+fn windows_ocr(image: &Path, language: OcrLanguage) -> Result<String> {
+    // L'image du document n'est jamais ouverte par Windows : on travaille sur une copie.
+    // Cela évite qu'une projection WinRT retarde la suppression ou la modification du document.
+    let temporary_image = std::env::temp_dir().join(format!("papier-ocr-image-{}.png", uuid::Uuid::new_v4()));
+    let decoded = image::open(image)
+        .with_context(|| format!("Décodage de l’image OCR impossible : {}", image.display()))?;
+    decoded.save(&temporary_image).context("Copie temporaire de l’image OCR impossible")?;
+    drop(decoded);
+    let result = windows_ocr_inner(&temporary_image, language);
+    cleanup_temporary(&temporary_image);
+    result
+}
+
+fn windows_ocr_inner(image: &Path, language: OcrLanguage) -> Result<String> {
+    let script = script_file(
+        "ocr-windows.ps1",
+        r#"
+param([string]$Path, [string]$Language, [string]$Out)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+function Await($Operation, $Type) {
+  $method = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 } | Select-Object -First 1
+  $task = $method.MakeGenericMethod($Type).Invoke($null, @($Operation))
+  $task.Wait()
+  return $task.Result
+}
+try {
+  [void][Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+  [void][Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+  [void][Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+  [void][Windows.Globalization.Language,Windows.Globalization,ContentType=WindowsRuntime]
+  $bytes = [System.IO.File]::ReadAllBytes($Path)
+  $memory = New-Object System.IO.MemoryStream(,$bytes)
+  $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($memory)
+  $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+  $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+  $codes = if ($Language -eq 'fra') { @('fr-FR') } elseif ($Language -eq 'eng') { @('en-US') } else { @('fr-FR','en-US') }
+  $results = @()
+  foreach ($code in $codes) {
+    $lang = New-Object Windows.Globalization.Language $code
+    if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported($lang)) {
+      $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
+      $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+      $results += $result.Text
+    }
+  }
+  if ($results.Count -eq 0) {
+    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+    if ($null -eq $engine) { throw 'Installez le module OCR français ou anglais de Windows, ou Tesseract avec ses langues fra et eng.' }
+    $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+    $results += $result.Text
+  }
+  $text = $results | Sort-Object { $_.Length } -Descending | Select-Object -First 1
+  [System.IO.File]::WriteAllText($Out, [string]$text, (New-Object System.Text.UTF8Encoding $false))
+} catch {
+  $detail = $_.Exception
+  while ($null -ne $detail.InnerException) { $detail = $detail.InnerException }
+  Write-Error ($_.Exception.Message + ' | ' + $detail.Message)
+  exit 1
+} finally {
+  if ($null -ne $bitmap) { $bitmap.Dispose() }
+  if ($null -ne $stream) { $stream.Dispose() }
+  if ($null -ne $memory) { $memory.Dispose() }
+  $decoder = $null
+  [GC]::Collect()
+  [GC]::WaitForPendingFinalizers()
+}
+"#,
+    )?;
+    let lang = match language {
+        OcrLanguage::French => "fra",
+        OcrLanguage::English => "eng",
+        OcrLanguage::FrenchAndEnglish => "fra+eng",
+    };
+    let absolute = image.canonicalize()
+        .with_context(|| format!("Image OCR introuvable : {}", image.display()))?;
+    // StorageFile handles ordinary Windows paths, not Rust's extended-length \\?\ prefix.
+    let absolute = absolute.to_string_lossy().strip_prefix(r"\\?\")
+        .map(PathBuf::from)
+        .unwrap_or(absolute);
+    let result_file = std::env::temp_dir().join(format!(
+        "papier-ocr-texte-{}.txt",
+        uuid::Uuid::new_v4()
+    ));
+    let output = powershell_command()
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ])
+        .arg(script)
+        .arg("-Path")
+        .arg(absolute)
+        .arg("-Language")
+        .arg(lang)
+        .arg("-Out")
+        .arg(&result_file)
+        .output()
+        .context("Démarrage de la reconnaissance Windows impossible")?;
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&result_file);
+        bail!(
+            "Reconnaissance impossible : {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let text = std::fs::read_to_string(&result_file)
+        .context("Lecture UTF-8 du résultat OCR impossible");
+    cleanup_temporary(&result_file); // Seul notre résultat temporaire est supprimé.
+    Ok(text?.trim().to_string())
+}
+
+fn cleanup_temporary(path: &Path) {
+    for _ in 0..40 {
+        match std::fs::remove_file(path) {
+            Ok(()) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(error) if error.raw_os_error() == Some(1224) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(_) => break,
+        }
+    }
+    // Un verrou de nettoyage ne doit jamais annuler une reconnaissance déjà réussie.
+}
+
+pub fn ocr_max_dimension() -> Result<u32> {
+    let script = script_file(
+        "ocr-windows-limit.ps1",
+        r#"
+$ErrorActionPreference = 'Stop'
+try {
+  [void][Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+  Write-Output ([Windows.Media.Ocr.OcrEngine]::MaxImageDimension)
+} catch { Write-Error $_; exit 1 }
+"#,
+    )?;
+    let output = powershell_command()
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ])
+        .arg(script)
+        .output()
+        .context("Lecture de la limite OCR Windows impossible")?;
+    if !output.status.success() {
+        bail!(
+            "Limite OCR Windows indisponible : {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u32>()
+        .context("Valeur de limite OCR Windows invalide")
+}
+
+/// Copie de travail pour l'OCR : niveaux de gris, puis contraste étiré
+/// (le 1 % de pixels les plus sombres devient noir, le 1 % le plus clair devient blanc).
+/// Le fond grisâtre du scanner devient blanc et l'encre pâle se renforce.
+/// Renvoie le fichier temporaire et une résolution estimée pour Tesseract.
+fn prepared_for_ocr(image: &Path, max_dimension: Option<u32>) -> Result<(PathBuf, u32)> {
+    let (width, height) = image::image_dimensions(image)
+        .with_context(|| format!("Dimensions avant OCR : {}", image.display()))?;
+    let mut gray = match max_dimension {
+        Some(limit) if width.max(height) > limit => resized_for_ocr(image, limit)?.to_luma8(),
+        _ => image::open(image)
+            .with_context(|| format!("Décodage de l’image OCR impossible : {}", image.display()))?
+            .to_luma8(),
+    };
+    let mut histogram = [0u64; 256];
+    for value in gray.as_raw() {
+        histogram[*value as usize] += 1;
+    }
+    let cut = (gray.as_raw().len() as u64 / 100).max(1);
+    let mut sum = 0;
+    let low = (0..256).find(|&v| { sum += histogram[v]; sum > cut }).unwrap_or(0);
+    sum = 0;
+    let high = (0..256).rev().find(|&v| { sum += histogram[v]; sum > cut }).unwrap_or(255);
+    // Une page presque uniforme (blanche) n'est pas étirée : on amplifierait le bruit.
+    if high > low + 32 {
+        let span = (high - low) as u32;
+        for value in gray.iter_mut() {
+            let v = (*value as usize).clamp(low, high) - low;
+            *value = (v as u32 * 255 / span) as u8;
+        }
+    }
+    // Résolution estimée en supposant un A4 (29,7 cm = 11,69 pouces sur le grand côté).
+    let dpi = ((gray.width().max(gray.height()) as f32 / 11.69).round() as u32).clamp(100, 600);
+    let temporary = std::env::temp_dir().join(format!("papier-ocr-prepare-{}.png", uuid::Uuid::new_v4()));
+    gray.save(&temporary).context("Copie préparée pour l’OCR impossible")?;
+    Ok((temporary, dpi))
+}
+
+fn run_tesseract(tesseract: &Tesseract, image: &Path, language: OcrLanguage, dpi: u32) -> Result<String> {
+    let mut command = Command::new(&tesseract.program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW : pas de console qui clignote
+    }
+    if let Some(tessdata) = &tesseract.tessdata {
+        command.arg("--tessdata-dir").arg(tessdata);
+    }
+    let output = command
+        .arg(image)
+        .arg("stdout")
+        .arg("-l")
+        .arg(language.code())
+        .arg("--psm")
+        .arg("3")
+        .arg("--dpi")
+        .arg(dpi.to_string())
+        .output()
+        .with_context(|| format!("Démarrage de {} impossible", tesseract.program.display()))?;
+    if !output.status.success() {
+        bail!("{} : {}", tesseract.origin, String::from_utf8_lossy(&output.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// OCR d'une page : Tesseract s'il est présent (comme Paperwork), sinon Windows OCR.
+/// `windows_limit` : taille maximale acceptée par Windows OCR, si elle est connue.
+fn ocr_page(image: &Path, language: OcrLanguage, windows_limit: Option<u32>) -> Result<(String, String)> {
+    let mut tesseract_error = None;
+    if let Some(tesseract) = tesseract_for(language) {
+        // Tesseract lit l'image entière : aucune réduction.
+        let result = match prepared_for_ocr(image, None) {
+            Ok((prepared, dpi)) => {
+                let result = run_tesseract(tesseract, &prepared, language, dpi);
+                cleanup_temporary(&prepared);
+                result
+            }
+            // Préparation impossible : Tesseract lit l'original.
+            Err(_) => run_tesseract(tesseract, image, language, 300),
+        };
+        match result {
+            Ok(text) => return Ok((text, tesseract.origin.to_string())),
+            Err(error) => tesseract_error = Some(error),
+        }
+    }
+    let windows = match prepared_for_ocr(image, windows_limit) {
+        Ok((prepared, _)) => {
+            let result = windows_ocr(&prepared, language);
+            cleanup_temporary(&prepared);
+            result
+        }
+        Err(_) => windows_ocr(image, language),
+    };
+    match (windows, tesseract_error) {
+        (Ok(text), _) => Ok((text, "Windows OCR".to_string())),
+        (Err(error), Some(previous)) => Err(error.context(format!("Tesseract a aussi échoué : {previous:#}"))),
+        (Err(error), None) => Err(error),
+    }
+}
+
+pub fn ocr_with_limit(image: &Path, language: OcrLanguage, max_dimension: u32) -> Result<(String, String)> {
+    ocr_page(image, language, Some(max_dimension))
+}
+
+fn resized_for_ocr(image: &Path, max_dimension: u32) -> Result<image::DynamicImage> {
+    let (width, height) = image::image_dimensions(image)?;
+    let scale = max_dimension as f32 / width.max(height) as f32;
+    Ok(image::open(image)?
+        .resize_exact(
+            ((width as f32 * scale).round() as u32).max(1),
+            ((height as f32 * scale).round() as u32).max(1),
+            image::imageops::FilterType::Triangle,
+        ))
+}
+
+pub fn ocr(image: &Path, language: OcrLanguage) -> Result<(String, String)> {
+    ocr_page(image, language, None)
+}
+
+pub fn ocr_status() -> String {
+    match tesseract_for(OcrLanguage::FrenchAndEnglish).or_else(|| tesseract_candidates().first()) {
+        Some(tesseract) => format!("OCR · {}", tesseract.origin),
+        None => "OCR · Windows".into(),
+    }
+}
+
+pub fn export_filename(title: &str) -> String {
+    let value = title
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    format!("{}.pdf", value.trim_matches('_'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scripts_are_utf8_with_bom() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = script_file(
+            "encodage-test.ps1",
+            "# été à côté ça\n",
+        ).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"\xEF\xBB\xBF"));
+        let script = std::str::from_utf8(&bytes[3..]).unwrap();
+        assert!(script.contains("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$OutputEncoding = [System.Text.Encoding]::UTF8\n"));
+        assert!(script.contains("été à côté ça"));
+        // Cleanup only touches our generated test script, never the source folder.
+        let _ = std::fs::remove_file(path);
+        drop(folder);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn powershell_errors_keep_their_accents() {
+        let script = script_file(
+            "erreurs-accents-test.ps1",
+            "Write-Output 'été à côté ça'\nthrow 'système indisponible : été à côté ça'\n",
+        ).unwrap();
+        let output = powershell(script.to_string_lossy().as_ref()).unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("été à côté ça"));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("système indisponible"), "{error}");
+        assert!(error.contains("été à côté ça"), "{error}");
+        let _ = std::fs::remove_file(script);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_ocr_keeps_french_accents() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = folder.path().join("accents.png");
+        let script = script_file(
+            "image-accents-test.ps1",
+            r#"
+param([string]$Path)
+$ErrorActionPreference = 'Stop'
+try {
+Add-Type -AssemblyName System.Drawing
+$bitmap = New-Object System.Drawing.Bitmap 1600,300
+$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+$graphics.Clear([System.Drawing.Color]::White)
+$font = New-Object System.Drawing.Font('Arial',64)
+$brush = [System.Drawing.Brushes]::Black
+$graphics.DrawString('été à côté ça', $font, $brush, 40, 60)
+$bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+$brush.Dispose()
+$font.Dispose()
+$graphics.Dispose()
+$bitmap.Dispose()
+} catch { Write-Error ('Dessin : ' + $_.Exception.Message); exit 1 }
+"#,
+        ).unwrap();
+        let output = powershell_command()
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script)
+            .arg("-Path")
+            .arg(folder.path().canonicalize().unwrap().to_string_lossy()
+                .strip_prefix(r"\\?\").unwrap().to_owned() + "\\accents.png")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let text = windows_ocr(&image, OcrLanguage::French).unwrap();
+        println!("OCR accents : {text}");
+        let normalized = text.to_lowercase();
+        for word in ["été", "à", "côté", "ça"] {
+            assert!(normalized.contains(word), "Mot absent : {word} ; OCR : {text}");
+        }
+        let _ = std::fs::remove_file(script);
+        // L'API OCR Windows peut relâcher sa section mappée juste après son retour.
+        for _ in 0..40 {
+            match std::fs::remove_file(&image) {
+                Ok(()) => break,
+                Err(error) if error.raw_os_error() == Some(1224) => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(error) => panic!("Nettoyage de l’image OCR : {error}"),
+            }
+        }
+        let _ = std::fs::remove_dir(folder.path());
+        std::mem::forget(folder);
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("large.png");
+        image::RgbImage::new(300, 120).save(&source).unwrap();
+        let before = std::fs::read(&source).unwrap();
+        let resized = resized_for_ocr(&source, 100).unwrap();
+        assert_eq!((resized.width(), resized.height()), (100, 40));
+        assert!(source.exists());
+        assert_eq!(std::fs::read(source).unwrap(), before);
+    }
+}

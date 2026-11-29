@@ -1,0 +1,1792 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+pub use papier::{model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, storage, store, thumbs, update, watch_import};
+mod ui;
+
+use anyhow::Context;
+use crate::model::{Document, OcrLanguage, ScanDevice, ScanSource, SideTab, Tag, Work};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Arc;
+use store::Store;
+enum Event {
+    OcrProgress {
+        document: String,
+        page: usize,
+    },
+    Imported(Result<pages::ImportReport, String>),
+    Appended {
+        document: String,
+        result: Result<(usize, usize), String>,
+    },
+    Scanned(Result<Document, String>),
+    /// Pages numérisées à ajouter au document existant `document`.
+    ScannedPages {
+        document: String,
+        result: Result<Vec<model::Page>, String>,
+    },
+    OcrDone {
+        document: String,
+        results: Vec<(String, Result<String, String>)>,
+        engine: String,
+    },
+    OcrOneDone {
+        document: String,
+        page: String,
+        result: Result<String, String>,
+        engine: String,
+    },
+    Scanners(Result<Vec<ScanDevice>, String>),
+    Exported(Result<PathBuf, String>),
+    Paperwork(paperwork_import::Event),
+    OcrReread(ocr_reread::Event),
+    StorageProgress(usize, usize),
+    StorageMoved {
+        from: PathBuf,
+        result: Result<PathBuf, String>,
+    },
+    UpdateAvailable(update::Available),
+    UpdateFinished(Result<String, String>),
+}
+
+type WatchHandles = (
+    Sender<watch_import::WatchCommand>,
+    Receiver<watch_import::WatchEvent>,
+    std::thread::JoinHandle<()>,
+);
+
+/// Lance la surveillance du dossier de numérisation pour la base `root`.
+fn start_watch(root: PathBuf, folder: PathBuf, enabled: bool, language: OcrLanguage) -> WatchHandles {
+    let (commands, command_rx) = std::sync::mpsc::channel();
+    let (event_tx, events) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        watch_import::run(root, folder, enabled, language, command_rx, event_tx);
+    });
+    (commands, events, thread)
+}
+
+pub struct Papier {
+    pub store: Store,
+    pub documents: Vec<Document>,
+    pub tags: Vec<Tag>,
+    pub selected: Option<String>,
+    pub page_index: usize,
+    /// Zoom de l'aperçu (1.0 = page entière) et page à laquelle il s'applique.
+    pub preview_zoom: f32,
+    pub preview_zoom_page: Option<(String, usize)>,
+    pub search: String,
+    pub search_focus: bool,
+    pub tag_filter: Option<String>,
+    pub side_tab: SideTab,
+    pub sidebar_open: bool,
+    pub more_menu: bool,
+    pub collapsed: HashSet<String>,
+    pub fullscreen: bool,
+    pub editing_title: bool,
+    pub title_draft: String,
+    pub tag_modal: bool,
+    pub tag_draft: String,
+    pub tag_color: usize,
+    pub tag_management: bool,
+    pub scan_modal: bool,
+    pub scan_test: bool,
+    pub scan_ui_test: bool,
+    pub scanner_checking: bool,
+    pub scanners: Vec<ScanDevice>,
+    pub selected_scanner: usize,
+    pub scan_source: ScanSource,
+    /// Scanner choisi pendant la session (identifiant) : resélectionné à chaque ouverture.
+    pub preferred_scanner: Option<String>,
+    /// Nom du scanner mémorisé (repli si l'identifiant Windows a changé).
+    pub preferred_scanner_name: Option<String>,
+    /// Destination du prochain scan : ajouter au document actif plutôt que créer un document.
+    pub scan_append: bool,
+    /// Dernier document créé ou complété par un scan pendant la session.
+    pub last_scanned_doc: Option<String>,
+    pub scanner_error: Option<String>,
+    pub settings_modal: bool,
+    pub help_modal: bool,
+    pub export_modal: bool,
+    pub delete_page_modal: bool,
+    pub export_searchable: bool,
+    pub delete_modal: bool,
+    pub editor: bool,
+    pub editor_crop_drag: Option<egui::Pos2>,
+
+    pub ocr_view: bool,
+    pub ocr_language: OcrLanguage,
+    pub scan_folder: PathBuf,
+    pub scan_folder_draft: String,
+    pub auto_import: bool,
+    pub paperwork_folder: PathBuf,
+    pub paperwork_progress: Option<(usize, usize)>,
+    pub paperwork_current: Option<String>,
+    pub paperwork_summary: Option<String>,
+    paperwork_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    pub ocr_reread_progress: Option<(usize, usize)>,
+    pub ocr_reread_current: Option<String>,
+    pub ocr_reread_summary: Option<String>,
+    pub ocr_reread_modal: bool,
+    ocr_reread_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    egui_context: egui::Context,
+    watch_commands: Sender<watch_import::WatchCommand>,
+    watch_events: Receiver<watch_import::WatchEvent>,
+    watch_thread: Option<std::thread::JoinHandle<()>>,
+    pub new_document_name: String,
+    pub new_document_modal: bool,
+    pub work: Work,
+    pub toast: Option<(String, bool, std::time::Instant)>,
+    pub textures: HashMap<String, egui::TextureHandle>,
+    /// Vignettes impossibles à décoder : on ne réessaie pas à chaque image.
+    pub thumb_failed: HashSet<String>,
+    /// Vignettes demandées aux fils d'arrière-plan, pas encore reçues.
+    pub thumb_pending: HashSet<String>,
+    /// Décodage des vignettes hors du fil de l'interface (cache disque `thumbs`).
+    pub thumbnailer: thumbs::Thumbnailer,
+    events_tx: Sender<Event>,
+    events_rx: Receiver<Event>,
+    pub started: std::time::Instant,
+    pub screenshot: Option<PathBuf>,
+    pub screenshot_saved: bool,
+    /// Fichiers en cours de survol (glisser-déposer) : leur nombre.
+    pub drop_hover: usize,
+    /// Fichiers déposés alors qu'un document est ouvert : en attente du choix
+    /// « nouveaux documents » ou « ajouter comme pages ».
+    pub drop_choice: Option<Vec<PathBuf>>,
+    /// Déplacement de la base : destination à confirmer, progression, erreur.
+    pub storage_move_target: Option<PathBuf>,
+    pub storage_switch_target: Option<PathBuf>,
+    pub storage_progress: Option<(usize, usize)>,
+    pub storage_error: Option<String>,
+    pub check_updates: bool,
+    pub skipped_version: Option<String>,
+    /// Nouvelle version proposée dans le bandeau.
+    pub update_available: Option<update::Available>,
+    pub update_installing: bool,
+}
+
+impl Papier {
+    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {
+        ui::setup(&cc.egui_ctx);
+        let root = storage::resolve_root();
+        // Une base choisie par l'utilisateur doit exister : si le disque ou le
+        // dossier est absent, on ne crée pas une base vide à sa place.
+        let chosen_missing = root != storage::default_root()
+            && !storage::forced_by_environment()
+            && !storage::contains_database(&root);
+        let opened = if chosen_missing {
+            Err(anyhow::anyhow!("base introuvable"))
+        } else {
+            Store::open(root.clone())
+        };
+        let (store, startup_error) = match opened {
+            Ok(store) => (store, None),
+            Err(error) => (
+                Store::open(std::env::temp_dir().join("Papier")).expect("Stockage local indisponible"),
+                Some(format!(
+                    "Base de documents inaccessible dans {} ({error}). Papier utilise une base temporaire : vérifiez que le disque est branché, ou choisissez la base dans les Préférences.",
+                    root.display()
+                )),
+            ),
+        };
+        let mut documents = store.documents().unwrap_or_default();
+        if documents.is_empty() {
+            for (title, tag_name, color, pages) in [
+                ("Reçu de classement", "Administratif", "6B7C93", 3u32),
+                ("Notes de rangement", "Personnel", "4C8B78", 1u32),
+                ("Dossier à archiver", "Travail", "B39654", 2u32),
+            ] {
+                let mut doc = Document::new(title);
+                for n in 1..=pages {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    let name = format!("{}/{}.png", doc.id, id);
+                    if let Ok(bytes) = pdf::sample_png(n) {
+                        if let Ok(path) =
+                            store.save_page_image(&doc, &format!("{}.png", id), &bytes)
+                        {
+                            let _ = path;
+                        }
+                    }
+                    doc.pages.push(model::Page { id,image:name,ocr:format!("Reçu de classement. Exemple de document numérisé. Classement et conservation de vos documents. Vous pouvez ajouter des étiquettes et exporter en PDF. Page {}.",n),rotation:0,crop:[0.0,0.0,1.0,1.0],width:1240,height:1754 });
+                }
+                if let Ok(tag) = store.create_tag(tag_name, color) {
+                    doc.tags.push(tag);
+                }
+                let _ = store.save_document(&doc);
+                documents.push(doc);
+            }
+        }
+        let settings = model::AppSettings::load(&store.root);
+        let tags = store.all_tags().unwrap_or_default();
+        {
+            // Vignettes de pages supprimées : ménage discret en arrière-plan.
+            let ids: HashSet<String> = documents
+                .iter()
+                .flat_map(|doc| doc.pages.iter().map(|page| page.id.clone()))
+                .collect();
+            let cache = store.root.join(thumbs::FOLDER);
+            std::thread::spawn(move || thumbs::prune(&cache, &ids));
+        }
+        let selected = documents.first().map(|d| d.id.clone());
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let (watch_commands, watch_events, watch_thread) = start_watch(
+            store.root.clone(),
+            settings.scan_folder.clone(),
+            settings.auto_import,
+            settings.ocr_language,
+        );
+        let mut app = Self {
+            store,
+            documents,
+            tags,
+            selected,
+            page_index: 0,
+            preview_zoom: 1.0,
+            preview_zoom_page: None,
+            search: String::new(),
+            search_focus: false,
+            tag_filter: None,
+            side_tab: SideTab::Documents,
+            sidebar_open: true,
+            more_menu: false,
+            collapsed: HashSet::new(),
+            fullscreen: false,
+            editing_title: false,
+            title_draft: String::new(),
+            tag_modal: false,
+            tag_draft: String::new(),
+            tag_color: 0,
+            tag_management: false,
+            scan_modal: false,
+            scan_test: false,
+            scan_ui_test: false,
+            scanner_checking: false,
+            scanners: Vec::new(),
+            selected_scanner: 0,
+            scan_source: settings.scan_source.unwrap_or(ScanSource::Flatbed),
+            preferred_scanner: settings.scanner_id.clone(),
+            preferred_scanner_name: settings.scanner_name.clone(),
+            scan_append: false,
+            last_scanned_doc: None,
+            scanner_error: None,
+            settings_modal: false,
+            help_modal: false,
+            export_modal: false,
+            delete_page_modal: false,
+            export_searchable: true,
+            delete_modal: false,
+            editor: false,
+            editor_crop_drag: None,
+            ocr_view: false,
+            ocr_language: settings.ocr_language,
+            scan_folder_draft: settings.scan_folder.to_string_lossy().into_owned(),
+            scan_folder: settings.scan_folder,
+            auto_import: settings.auto_import,
+            paperwork_folder: settings.paperwork_folder,
+            paperwork_progress: None,
+            paperwork_current: None,
+            paperwork_summary: None,
+            paperwork_cancel: None,
+            ocr_reread_progress: None,
+            ocr_reread_current: None,
+            ocr_reread_summary: None,
+            ocr_reread_modal: false,
+            ocr_reread_cancel: None,
+            egui_context: cc.egui_ctx.clone(),
+            watch_commands,
+            watch_events,
+            watch_thread: Some(watch_thread),
+            new_document_name: String::new(),
+            new_document_modal: false,
+            work: Work::Idle,
+            toast: None,
+            textures: HashMap::new(),
+            thumb_failed: HashSet::new(),
+            thumb_pending: HashSet::new(),
+            thumbnailer: {
+                let repaint = cc.egui_ctx.clone();
+                thumbs::Thumbnailer::start(Arc::new(move || repaint.request_repaint()))
+            },
+            events_tx,
+            events_rx,
+            started: std::time::Instant::now(),
+            screenshot: screenshot.clone(),
+            screenshot_saved: false,
+            drop_hover: 0,
+            drop_choice: None,
+            storage_move_target: None,
+            storage_switch_target: None,
+            storage_progress: None,
+            storage_error: None,
+            check_updates: settings.check_updates,
+            skipped_version: settings.skipped_version.clone(),
+            update_available: None,
+            update_installing: false,
+        };
+        if screenshot.is_some() {
+            app.search_focus = false;
+        }
+        if app.check_updates && screenshot.is_none() {
+            app.start_update_check();
+        }
+        if let Some(error) = startup_error {
+            app.storage_error = Some(error.clone());
+            app.notify(error, true);
+        }
+        app
+    }
+
+    pub fn save_watch_settings(&mut self) {
+        let path = PathBuf::from(self.scan_folder_draft.trim());
+        if path.as_os_str().is_empty() {
+            self.notify("Choisissez un dossier de numérisation.", true);
+            return;
+        }
+        self.scan_folder = path;
+        self.persist_preferences();
+        let _ = self
+            .watch_commands
+            .send(watch_import::WatchCommand::Settings(
+                self.scan_folder.clone(),
+                self.auto_import,
+            ));
+        self.notify("Préférences enregistrées.", false);
+    }
+
+    fn persist_preferences(&self) {
+        model::AppSettings {
+            data_dir: self.store.root.clone(),
+            ocr_language: self.ocr_language,
+            scan_folder: self.scan_folder.clone(),
+            paperwork_folder: self.paperwork_folder.clone(),
+            auto_import: self.auto_import,
+            scanner_id: self.preferred_scanner.clone(),
+            scanner_name: self.preferred_scanner_name.clone(),
+            scan_source: Some(self.scan_source),
+            check_updates: self.check_updates,
+            skipped_version: self.skipped_version.clone(),
+        }
+        .save();
+    }
+
+    /// Mémorise le scanner sélectionné et la source, pour la session et les suivantes.
+    pub fn remember_scanner(&mut self) {
+        let Some(device) = self.scanners.get(self.selected_scanner) else {
+            return;
+        };
+        self.preferred_scanner = Some(device.id.clone());
+        self.preferred_scanner_name = Some(device.name.clone());
+        self.persist_preferences();
+    }
+
+    pub fn toggle_auto_import(&mut self) {
+        self.auto_import = !self.auto_import;
+        self.persist_preferences();
+        let _ = self
+            .watch_commands
+            .send(watch_import::WatchCommand::Settings(
+                self.scan_folder.clone(),
+                self.auto_import,
+            ));
+    }
+
+    pub fn start_paperwork_import(&mut self) {
+        if self.paperwork_progress.is_some() {
+            self.notify("L’import Paperwork est déjà en cours.", true);
+            return;
+        }
+        let folder = match rfd::FileDialog::new().set_directory(&self.paperwork_folder).pick_folder() {
+            Some(folder) => folder,
+            None => return,
+        };
+        self.paperwork_folder = folder.clone();
+        self.persist_preferences();
+        self.paperwork_summary = None;
+        self.paperwork_current = None;
+        self.paperwork_progress = Some((0, 0));
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.paperwork_cancel = Some(cancel.clone());
+        let tx = self.events_tx.clone();
+        let root = self.store.root.clone();
+        let language = self.ocr_language;
+        std::thread::spawn(move || {
+            let (paperwork_tx, paperwork_rx) = std::sync::mpsc::channel::<paperwork_import::Event>();
+            let relay = std::thread::spawn(move || {
+                while let Ok(event) = paperwork_rx.recv() {
+                    if tx.send(Event::Paperwork(event)).is_err() { break; }
+                }
+            });
+            paperwork_import::run(folder, root, language, paperwork_tx, cancel);
+            let _ = relay.join();
+        });
+    }
+
+    pub fn cancel_paperwork_import(&mut self) {
+        if let Some(cancel) = &self.paperwork_cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.notify("Annulation demandée, fin du document en cours…", false);
+        }
+    }
+
+    pub fn start_ocr_reread(&mut self, paperwork_only: bool) {
+        if self.ocr_reread_progress.is_some() {
+            self.notify("Une relecture OCR est déjà en cours.", true);
+            self.ocr_reread_modal = true;
+            return;
+        }
+        let documents = if paperwork_only {
+            match self.store.paperwork_documents() {
+                Ok(ids) => self.documents.iter().filter(|document| ids.contains(&document.id)).cloned().collect::<Vec<_>>(),
+                Err(error) => {
+                    self.notify(format!("Impossible de retrouver les documents Paperwork : {error}"), true);
+                    return;
+                }
+            }
+        } else {
+            self.selected_doc().cloned().into_iter().collect::<Vec<_>>()
+        };
+        let total = documents.iter().map(|document| document.pages.len()).sum::<usize>();
+        if total == 0 {
+            let message = if paperwork_only {
+                "Aucune page importée de Paperwork à relire."
+            } else {
+                "Ce document ne contient aucune page à relire."
+            };
+            self.notify(message, false);
+            if paperwork_only {
+                self.ocr_reread_summary = Some(message.to_string());
+            }
+            return;
+        }
+        self.ocr_reread_summary = None;
+        self.ocr_reread_current = None;
+        self.ocr_reread_progress = Some((0, total));
+        self.ocr_reread_modal = true;
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.ocr_reread_cancel = Some(cancel.clone());
+        let tx = self.events_tx.clone();
+        let root = self.store.root.clone();
+        let language = self.ocr_language;
+        let context = self.egui_context.clone();
+        std::thread::spawn(move || {
+            let (reread_tx, reread_rx) = std::sync::mpsc::channel::<ocr_reread::Event>();
+            let relay = std::thread::spawn(move || {
+                while let Ok(event) = reread_rx.recv() {
+                    if tx.send(Event::OcrReread(event)).is_err() {
+                        break;
+                    }
+                    // Wake egui for every page, rather than waiting for the batch.
+                    context.request_repaint();
+                }
+            });
+            ocr_reread::run(documents, root, language, reread_tx, cancel);
+            let _ = relay.join();
+        });
+    }
+
+    pub fn regenerate_paperwork_titles(&mut self) {
+        let mut updated = 0;
+        let mut errors = Vec::new();
+        for document in &mut self.documents {
+            match self.store.regenerate_paperwork_title(document) {
+                Ok(Some(title)) => {
+                    document.title = title;
+                    document.modified_at = chrono::Utc::now();
+                    updated += 1;
+                }
+                Ok(None) => {}
+                Err(error) => errors.push(error.to_string()),
+            }
+        }
+        self.notify(
+            if errors.is_empty() {
+                format!("{updated} titre(s) régénéré(s). Les titres personnalisés sont conservés.")
+            } else {
+                format!("{updated} titre(s) régénéré(s), {} erreur(s) : {}", errors.len(), errors[0])
+            },
+            !errors.is_empty(),
+        );
+    }
+
+    pub fn cancel_ocr_reread(&mut self) {
+        if let Some(cancel) = &self.ocr_reread_cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.notify("Annulation demandée, fin de la page en cours…", false);
+        }
+    }
+
+    pub fn selected_doc(&self) -> Option<&Document> {
+        self.selected
+            .as_ref()
+            .and_then(|id| self.documents.iter().find(|d| &d.id == id))
+    }
+    pub fn selected_doc_mut(&mut self) -> Option<&mut Document> {
+        let id = self.selected.clone()?;
+        self.documents.iter_mut().find(|d| d.id == id)
+    }
+    pub fn root(&self) -> &Path {
+        &self.store.root
+    }
+    /// Contrôle discret, en arrière-plan : sans réseau, rien ne s'affiche.
+    pub fn start_update_check(&self) {
+        let tx = self.events_tx.clone();
+        let ctx = self.egui_context.clone();
+        std::thread::spawn(move || match update::check() {
+            Ok(Some(found)) => {
+                let _ = tx.send(Event::UpdateAvailable(found));
+                ctx.request_repaint();
+            }
+            Ok(None) => {}
+            Err(error) => eprintln!("Contrôle des mises à jour : {error:#}"),
+        });
+    }
+
+    /// Installe la version proposée, ou ouvre la page de téléchargement quand
+    /// Papier ne peut pas se remplacer lui-même (.deb, compilation locale).
+    pub fn install_update(&mut self) {
+        let Some(found) = self.update_available.clone() else {
+            return;
+        };
+        if !found.can_install() {
+            let _ = open::that(update::RELEASES_PAGE);
+            self.update_available = None;
+            return;
+        }
+        if !matches!(self.work, Work::Idle)
+            || self.paperwork_progress.is_some()
+            || self.ocr_reread_progress.is_some()
+            || self.storage_progress.is_some()
+        {
+            self.notify("Un travail est en cours : installez la mise à jour quand il sera terminé.", true);
+            return;
+        }
+        self.persist_preferences();
+        self.update_installing = true;
+        let tx = self.events_tx.clone();
+        let ctx = self.egui_context.clone();
+        std::thread::spawn(move || {
+            // Sous Windows, l'installeur démarre et Papier se ferme ici.
+            let result = found
+                .install()
+                .map(|()| format!("Papier {} est installé : relancez Papier pour l’utiliser.", found.version))
+                .map_err(|error| format!("{error:#}"));
+            let _ = tx.send(Event::UpdateFinished(result));
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn skip_update(&mut self) {
+        if let Some(found) = self.update_available.take() {
+            self.skipped_version = Some(found.version);
+            self.persist_preferences();
+        }
+    }
+
+    pub fn toggle_check_updates(&mut self) {
+        self.check_updates = !self.check_updates;
+        self.persist_preferences();
+    }
+
+    pub fn notify(&mut self, message: impl Into<String>, error: bool) {
+        self.toast = Some((message.into(), error, std::time::Instant::now()));
+    }
+    /// Transforme en textures les vignettes terminées par les fils d'arrière-plan.
+    fn thumb_results(&mut self, ctx: &egui::Context) {
+        for thumb in self.thumbnailer.finished() {
+            self.thumb_pending.remove(&thumb.key);
+            match thumb.image {
+                Some(image) => {
+                    let size = [image.width() as usize, image.height() as usize];
+                    let texture = ctx.load_texture(
+                        thumb.key.clone(),
+                        egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
+                        egui::TextureOptions::LINEAR,
+                    );
+                    self.textures.insert(thumb.key, texture);
+                }
+                None => {
+                    self.thumb_failed.insert(thumb.key);
+                }
+            }
+        }
+    }
+    pub fn invalidate(&mut self, id: &str) {
+        self.textures.retain(|key, _| !key.starts_with(id));
+    }
+    pub fn persist_selected(&mut self) {
+        if let Some(doc) = self.selected_doc() {
+            let result = self.store.save_document(doc).map_err(|e| e.to_string());
+            if let Err(e) = result {
+                self.notify(e, true);
+            }
+        }
+    }
+
+    pub fn spawn_import(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.work = Work::Importing;
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let language = self.ocr_language;
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Imported(
+                pages::import_files(&paths, &root, None, language).map_err(|e| e.to_string()),
+            ));
+        });
+    }
+
+    pub fn append_import(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let Some(mut document) = self.selected_doc().cloned() else {
+            self.spawn_import(paths);
+            return;
+        };
+        self.work = Work::Importing;
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let language = self.ocr_language;
+        std::thread::spawn(move || {
+            let result = pages::append_files(&paths, &root, &mut document, language)
+                .map_err(|e| e.to_string());
+            let _ = tx.send(Event::Appended {
+                document: document.id,
+                result,
+            });
+        });
+    }
+
+    /// Fichiers lâchés sur la fenêtre. Avec un document ouvert, on demande s'il
+    /// faut créer de nouveaux documents ou ajouter des pages ; sinon chaque
+    /// fichier devient un nouveau document. Dans les deux cas les fichiers sont
+    /// copiés dans la base (pages, texte et fichier d'origine) ; les fichiers
+    /// déposés ne sont ni déplacés ni modifiés.
+    pub fn receive_dropped(&mut self, paths: Vec<PathBuf>) {
+        if self.storage_progress.is_some() {
+            self.notify("Déplacement de la base en cours : réessayez une fois terminé.", true);
+            return;
+        }
+        let (files, ignored) = pages::importable_files(&paths);
+        if files.is_empty() {
+            self.notify(
+                "Aucun fichier pris en charge (PDF, images, Word, OpenDocument, texte).",
+                true,
+            );
+            return;
+        }
+        if ignored > 0 {
+            self.notify(format!("{ignored} fichier(s) ignoré(s) : format non pris en charge."), false);
+        }
+        if self.selected_doc().is_some() {
+            self.more_menu = false;
+            self.drop_choice = Some(files);
+        } else {
+            self.spawn_import(files);
+        }
+    }
+
+    fn storage_busy(&self) -> Option<&'static str> {
+        if storage::forced_by_environment() {
+            Some("L'emplacement est imposé par la variable PAPIER_DATA_DIR.")
+        } else if !matches!(self.work, Work::Idle)
+            || self.paperwork_progress.is_some()
+            || self.ocr_reread_progress.is_some()
+        {
+            Some("Attendez la fin de l'opération en cours (import, OCR…).")
+        } else {
+            None
+        }
+    }
+
+    /// « Déplacer vers… » : choix du dossier de destination (confirmé ensuite).
+    pub fn choose_storage_move(&mut self) {
+        self.storage_error = None;
+        self.storage_switch_target = None;
+        if let Some(reason) = self.storage_busy() {
+            self.storage_error = Some(reason.to_string());
+            return;
+        }
+        let Some(chosen) = rfd::FileDialog::new()
+            .set_title("Nouveau dossier de stockage de Papier")
+            .pick_folder()
+        else {
+            return;
+        };
+        match storage::move_target(&self.store.root, &chosen) {
+            Ok(target) => self.storage_move_target = Some(target),
+            Err(error) => self.storage_error = Some(error.to_string()),
+        }
+    }
+
+    /// Copie la base vers le dossier confirmé, la vérifie, bascule dessus puis
+    /// redémarre Papier. L'ancien dossier n'est ni modifié ni supprimé.
+    pub fn start_storage_move(&mut self) {
+        let Some(target) = self.storage_move_target.take() else {
+            return;
+        };
+        if let Some(reason) = self.storage_busy() {
+            self.storage_error = Some(reason.to_string());
+            return;
+        }
+        // Plus aucune écriture dans l'ancienne base pendant la copie.
+        let _ = self.watch_commands.send(watch_import::WatchCommand::Stop);
+        let watch_thread = self.watch_thread.take();
+        self.settings_modal = false;
+        self.storage_error = None;
+        self.storage_progress = Some((0, 0));
+        let from = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let repaint = self.egui_context.clone();
+        std::thread::spawn(move || {
+            if let Some(thread) = watch_thread {
+                let _ = thread.join();
+            }
+            let progress_tx = tx.clone();
+            let progress_repaint = repaint.clone();
+            let result = storage::copy_library(&from, &target, |done, total| {
+                let _ = progress_tx.send(Event::StorageProgress(done, total));
+                progress_repaint.request_repaint();
+            })
+            .and_then(|()| storage::set_root(&target))
+            .map(|()| target)
+            .map_err(|error| format!("{error:#}"));
+            let _ = tx.send(Event::StorageMoved { from, result });
+            repaint.request_repaint();
+        });
+    }
+
+    /// « Ouvrir une autre base… » : choisir un dossier contenant déjà une base Papier.
+    pub fn choose_existing_library(&mut self) {
+        self.storage_error = None;
+        self.storage_move_target = None;
+        if let Some(reason) = self.storage_busy() {
+            self.storage_error = Some(reason.to_string());
+            return;
+        }
+        let Some(chosen) = rfd::FileDialog::new()
+            .set_title("Dossier d'une base Papier existante")
+            .pick_folder()
+        else {
+            return;
+        };
+        let chosen = if storage::contains_database(&chosen) {
+            chosen
+        } else if storage::contains_database(&chosen.join("Papier")) {
+            chosen.join("Papier")
+        } else {
+            self.storage_error = Some(format!(
+                "Aucune base Papier (papier.sqlite3) dans {}. Pour installer la base dans un nouveau dossier, utilisez « Déplacer vers… ».",
+                chosen.display()
+            ));
+            return;
+        };
+        if chosen == self.store.root {
+            self.storage_error = Some("C'est déjà la base utilisée.".into());
+            return;
+        }
+        self.storage_switch_target = Some(chosen);
+    }
+
+    pub fn switch_library(&mut self) {
+        let Some(target) = self.storage_switch_target.take() else {
+            return;
+        };
+        match storage::set_root(&target) {
+            Ok(()) => self.restart(None),
+            Err(error) => self.storage_error = Some(format!("{error:#}")),
+        }
+    }
+
+    pub fn open_storage_folder(&mut self) {
+        if let Err(error) = open::that_detached(&self.store.root) {
+            self.notify(format!("Ouverture du dossier impossible : {error}"), true);
+        }
+    }
+
+    /// Relance Papier (nouvel emplacement de base) et ferme cette fenêtre.
+    fn restart(&mut self, moved_from: Option<&Path>) {
+        let mut command = match std::env::current_exe() {
+            Ok(exe) => std::process::Command::new(exe),
+            Err(error) => {
+                self.notify(format!("Redémarrage impossible ({error}) : relancez Papier."), true);
+                return;
+            }
+        };
+        if let Some(old) = moved_from {
+            command.arg("--moved-from").arg(old);
+        }
+        if let Err(error) = command.spawn() {
+            self.notify(format!("Redémarrage impossible ({error}) : relancez Papier."), true);
+            return;
+        }
+        self.egui_context.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    pub fn spawn_ocr(&mut self, only_page: bool) {
+        let Some(doc) = self.selected_doc().cloned() else {
+            return;
+        };
+        if doc.pages.is_empty() {
+            self.notify(
+                "Ajoutez une image ou une page avant de lancer la reconnaissance.",
+                true,
+            );
+            return;
+        }
+        let pages = if only_page {
+            doc.pages
+                .get(self.page_index)
+                .cloned()
+                .into_iter()
+                .collect()
+        } else {
+            doc.pages.clone()
+        };
+        self.work = Work::Ocr {
+            document: doc.id.clone(),
+            page: 0,
+            total: pages.len(),
+        };
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let lang = self.ocr_language;
+        std::thread::spawn(move || {
+            let mut engine = "Windows OCR".to_string();
+            if only_page {
+                let page = &pages[0];
+                let result = platform::ocr(&root.join("pages").join(&page.image), lang)
+                    .map(|(text, name)| {
+                        engine = name;
+                        text
+                    })
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(Event::OcrOneDone {
+                    document: doc.id,
+                    page: page.id.clone(),
+                    result,
+                    engine,
+                });
+            } else {
+                let results = pages
+                    .iter()
+                    .enumerate()
+                    .map(|(index, page)| {
+                        let _ = tx.send(Event::OcrProgress {
+                            document: doc.id.clone(),
+                            page: index,
+                        });
+                        let result = platform::ocr(&root.join("pages").join(&page.image), lang)
+                            .map(|(text, name)| {
+                                engine = name.clone();
+                                text
+                            })
+                            .map_err(|e| e.to_string());
+                        (page.id.clone(), result)
+                    })
+                    .collect();
+                let _ = tx.send(Event::OcrDone {
+                    document: doc.id,
+                    results,
+                    engine,
+                });
+            }
+        });
+    }
+
+    /// Ouvre la fenêtre de numérisation. Si un document est actif, la fenêtre propose
+    /// « Nouveau document » ou « Ajouter au document actif » ; par défaut on ajoute
+    /// quand le document actif vient lui-même d'être numérisé (scan suivant).
+    pub fn open_scan_modal(&mut self) {
+        self.scan_modal = true;
+        self.scan_append = self.selected.is_some()
+            && self.selected_doc().is_some()
+            && self.selected == self.last_scanned_doc;
+        self.discover_scanners();
+    }
+
+    /// Resélectionne le scanner choisi pendant la session, s'il est toujours présent.
+    fn restore_preferred_scanner(&mut self) {
+        let by_id = self
+            .preferred_scanner
+            .as_ref()
+            .and_then(|id| self.scanners.iter().position(|d| &d.id == id));
+        let by_name = || {
+            self.preferred_scanner_name
+                .as_ref()
+                .and_then(|name| self.scanners.iter().position(|d| &d.name == name))
+        };
+        if let Some(index) = by_id.or_else(by_name) {
+            self.selected_scanner = index;
+        }
+        if self.selected_scanner >= self.scanners.len() {
+            self.selected_scanner = 0;
+        }
+        if let Some(device) = self.scanners.get(self.selected_scanner) {
+            if !device.feeder && self.scan_source == ScanSource::Feeder {
+                self.scan_source = ScanSource::Flatbed;
+            }
+            if !device.flatbed && device.feeder && self.scan_source == ScanSource::Flatbed {
+                self.scan_source = ScanSource::Feeder;
+            }
+        }
+    }
+
+    pub fn discover_scanners(&mut self) {
+        if self.scanner_checking {
+            return;
+        }
+        self.scanner_checking = true;
+        self.scanners.clear();
+        self.selected_scanner = 0;
+        let tx = self.events_tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Scanners(
+                scanner::discover().map_err(|e| e.to_string()),
+            ));
+        });
+    }
+
+    pub fn start_scan(&mut self) {
+        let Some(device) = self.scanners.get(self.selected_scanner).cloned() else {
+            return;
+        };
+        self.remember_scanner();
+        self.work = Work::Scanning(device.name.clone());
+        let tx = self.events_tx.clone();
+        let root = self.store.root.clone();
+        let source = self.scan_source;
+        let language = self.ocr_language;
+        if self.scan_append {
+            if let Some(document) = self.selected_doc().map(|d| d.id.clone()) {
+                std::thread::spawn(move || {
+                    let result = pages::scan_pages(&root, &document, &device, source, language)
+                        .map_err(|e| e.to_string());
+                    let _ = tx.send(Event::ScannedPages { document, result });
+                });
+                return;
+            }
+        }
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Scanned(
+                pages::create_scanned(&root, &device, source, language).map_err(|e| e.to_string()),
+            ));
+        });
+    }
+
+    pub fn open_source_pdf(&self) {
+        if let Some(path) = self.selected_doc().and_then(|doc| doc.source_pdf.as_ref()) {
+            let path = self.store.root.join("pages").join(path);
+            if let Err(error) = open::that_detached(&path) {
+                eprintln!("Ouverture du PDF impossible : {error}");
+            }
+        }
+    }
+
+    pub fn export_pdf(&mut self) {
+        let Some(doc) = self.selected_doc().cloned() else {
+            return;
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name(platform::export_filename(&doc.title))
+            .add_filter("Document PDF", &["pdf"])
+            .save_file()
+        else {
+            return;
+        };
+        self.work = Work::Saving;
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let searchable = self.export_searchable;
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Exported(
+                pages::export_document(&root, &doc, &path, searchable)
+                    .map(|_| path)
+                    .map_err(|e| e.to_string()),
+            ));
+        });
+    }
+
+    fn watch_events(&mut self) {
+        while let Ok(event) = self.watch_events.try_recv() {
+            match event {
+                watch_import::WatchEvent::Imported(Ok(report)) => {
+                    let names = report
+                        .documents
+                        .iter()
+                        .map(|doc| doc.title.clone())
+                        .collect::<Vec<_>>();
+                    self.documents.splice(0..0, report.documents);
+                    if let Some(name) = names.first() {
+                        self.notify(format!("Nouveau scan importé : {name}"), false);
+                    }
+                }
+                watch_import::WatchEvent::Imported(Err(error)) => self.notify(error, true),
+                watch_import::WatchEvent::Failed(path, error) => self.notify(
+                    format!(
+                        "Import automatique impossible ({}): {error}",
+                        path.display()
+                    ),
+                    true,
+                ),
+            }
+        }
+    }
+
+    fn events(&mut self, ctx: &egui::Context) {
+        self.watch_events();
+        let mut received_event = false;
+        while let Ok(event) = self.events_rx.try_recv() {
+            received_event = true;
+            match event {
+                Event::OcrReread(event) => match event {
+                    ocr_reread::Event::Started { total } => {
+                        self.ocr_reread_progress = Some((0, total));
+                        self.ocr_reread_current = None;
+                    }
+                    ocr_reread::Event::Progress { done, total, current, document, page, previous, text } => {
+                        if let Some(doc) = self.documents.iter_mut().find(|doc| doc.id == document) {
+                            if let Some(page) = doc.pages.iter_mut().find(|item| item.id == page) {
+                                if page.ocr == previous {
+                                    if let Some(text) = text.clone() {
+                                        page.ocr = text;
+                                        doc.modified_at = chrono::Utc::now();
+                                    }
+                                }
+                                // A text edited during OCR is intentionally left untouched.
+                            }
+                            if text.is_some() {
+                                if let Ok(Some(title)) = self.store.regenerate_paperwork_title(doc) {
+                                    doc.title = title;
+                                    doc.modified_at = chrono::Utc::now();
+                                }
+                            }
+                        }
+                        self.ocr_reread_progress = Some((done, total));
+                        self.ocr_reread_current = Some(current);
+                    }
+                    ocr_reread::Event::Done(report) => {
+                        self.ocr_reread_progress = None;
+                        self.ocr_reread_current = None;
+                        self.ocr_reread_cancel = None;
+                        let summary = format!(
+                            "Relecture terminée : {} page(s) traitée(s), {} texte(s) amélioré(s), {} conservé(s), {} erreur(s).{}",
+                            report.processed,
+                            report.updated,
+                            report.kept,
+                            report.errors.len(),
+                            if report.cancelled { " Annulée : les pages enregistrées sont conservées." } else { "" }
+                        );
+                        self.ocr_reread_summary = Some(if let Some(error) = report.errors.first() {
+                            format!("{summary} {error}")
+                        } else {
+                            summary.clone()
+                        });
+                        self.notify(summary, !report.errors.is_empty());
+                    }
+                },
+                Event::Paperwork(event) => match event {
+                    paperwork_import::Event::Started { total } => {
+                        self.paperwork_progress = Some((0, total));
+                        self.paperwork_current = None;
+                    }
+                    paperwork_import::Event::Progress { done, total, current, documents } => {
+                        self.documents.splice(0..0, documents);
+                        self.paperwork_progress = Some((done, total));
+                        self.paperwork_current = Some(current);
+                    }
+                    paperwork_import::Event::Done(report) => {
+                        self.paperwork_progress = None;
+                        self.paperwork_current = None;
+                        self.paperwork_cancel = None;
+                        self.tags = self.store.all_tags().unwrap_or_default();
+                        let summary = format!("Import Paperwork terminé : {} importé(s), {} déjà importé(s), {} dossier(s) vide(s), {} nom(s) non reconnu(s), {} message(s) d'erreur (détail : import-paperwork.log).{}", report.imported, report.skipped, report.empty.len(), report.unrecognized.len(), report.errors.len(), if report.cancelled { " Annulé." } else { "" });
+                        self.paperwork_summary = Some(summary.clone());
+                        self.notify(summary, report.errors.len() > 0);
+                        let mut details = Vec::new();
+                        if !report.unrecognized.is_empty() {
+                            details.push(format!("Noms non reconnus : {}.", report.unrecognized.join(", ")));
+                        }
+                        if let Some(error) = report.errors.first() {
+                            details.push(format!("Première erreur : {error}"));
+                        }
+                        if !details.is_empty() {
+                            self.paperwork_summary = Some(format!(
+                                "{} {}",
+                                self.paperwork_summary.as_deref().unwrap_or(""),
+                                details.join(" ")
+                            ));
+                        }
+                    }
+                },
+                Event::OcrProgress { document, page } => {
+                    if let Work::Ocr {
+                        document: current,
+                        total,
+                        ..
+                    } = &self.work
+                    {
+                        if current == &document {
+                            self.work = Work::Ocr {
+                                document,
+                                page: page + 1,
+                                total: *total,
+                            };
+                        }
+                    }
+                }
+                Event::StorageProgress(done, total) => {
+                    self.storage_progress = Some((done, total));
+                }
+                Event::UpdateAvailable(found) => {
+                    if self.skipped_version.as_deref() != Some(found.version.as_str()) {
+                        self.update_available = Some(found);
+                    }
+                }
+                Event::UpdateFinished(result) => {
+                    self.update_installing = false;
+                    match result {
+                        Ok(message) => {
+                            self.update_available = None;
+                            self.notify(message, false);
+                        }
+                        Err(error) => self.notify(error, true),
+                    }
+                }
+                Event::StorageMoved { from, result } => {
+                    self.storage_progress = None;
+                    match result {
+                        Ok(_) => self.restart(Some(&from)),
+                        Err(error) => {
+                            // La base actuelle reste utilisée : on relance la surveillance.
+                            let (commands, events, thread) = start_watch(
+                                self.store.root.clone(),
+                                self.scan_folder.clone(),
+                                self.auto_import,
+                                self.ocr_language,
+                            );
+                            self.watch_commands = commands;
+                            self.watch_events = events;
+                            self.watch_thread = Some(thread);
+                            let message = format!("Déplacement annulé, la base actuelle reste utilisée : {error}");
+                            self.storage_error = Some(message.clone());
+                            self.notify(message, true);
+                        }
+                    }
+                }
+                Event::Imported(result) => {
+                    self.work = Work::Idle;
+                    match result {
+                        Ok(report) => {
+                            let done = report.ocr_done;
+                            let failed = report.ocr_failed;
+                            let docs = report.documents;
+                            let count = docs.len();
+                            if let Some(doc) = docs.first() {
+                                self.selected = Some(doc.id.clone());
+                                self.page_index = 0;
+                            }
+                            self.documents.splice(0..0, docs);
+                            self.tags = self.store.all_tags().unwrap_or_default();
+                            self.notify(
+                                format!(
+                                    "{} document(s) importé(s) · {} page(s) reconnue(s){}.",
+                                    count,
+                                    done,
+                                    if failed > 0 {
+                                        format!(", {} OCR à reprendre", failed)
+                                    } else {
+                                        String::new()
+                                    }
+                                ),
+                                false,
+                            );
+                        }
+                        Err(e) => self.notify(e, true),
+                    }
+                }
+                Event::Appended { document, result } => {
+                    self.work = Work::Idle;
+                    match result {
+                        Ok((done, failed)) => {
+                            if let Some(doc) = self.documents.iter_mut().find(|d| d.id == document)
+                            {
+                                if let Ok(updated) = self.store.documents() {
+                                    if let Some(updated) =
+                                        updated.into_iter().find(|d| d.id == document)
+                                    {
+                                        *doc = updated;
+                                    }
+                                }
+                            }
+                            self.notify(
+                                format!(
+                                    "Pages ajoutées · {} texte(s) reconnu(s), {} OCR à reprendre.",
+                                    done, failed
+                                ),
+                                failed > 0,
+                            )
+                        }
+                        Err(e) => self.notify(e, true),
+                    }
+                }
+                Event::Scanned(result) => {
+                    self.work = Work::Idle;
+                    match result {
+                        Ok(doc) => {
+                            println!("SCAN_RÉUSSI : {} page(s)", doc.pages.len());
+                            self.selected = Some(doc.id.clone());
+                            self.last_scanned_doc = Some(doc.id.clone());
+                            self.documents.insert(0, doc);
+                            self.scan_modal = false;
+                            self.notify("Document numérisé et ajouté à vos documents.", false);
+                            if std::env::args().any(|arg| arg == "--scan-test") {
+                                std::process::exit(0);
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("ÉCHEC NUMÉRISATION : {}", e);
+                            self.scanner_error = Some(e.clone());
+                            self.notify(e, true);
+                            if std::env::args().any(|arg| arg == "--scan-test") {
+                                std::process::exit(2);
+                            }
+                        }
+                    }
+                }
+                Event::ScannedPages { document, result } => {
+                    self.work = Work::Idle;
+                    match result {
+                        Ok(pages) => {
+                            let count = pages.len();
+                            let saved = match self.documents.iter_mut().find(|d| d.id == document) {
+                                Some(doc) => {
+                                    doc.pages.extend(pages);
+                                    doc.modified_at = chrono::Utc::now();
+                                    self.store.save_document(doc).map_err(|e| e.to_string())
+                                }
+                                None => Err("Le document actif n'existe plus.".to_string()),
+                            };
+                            match saved {
+                                Ok(()) => {
+                                    println!("SCAN_RÉUSSI : {} page(s) ajoutée(s)", count);
+                                    self.selected = Some(document.clone());
+                                    self.last_scanned_doc = Some(document);
+                                    self.scan_modal = false;
+                                    self.notify(
+                                        format!("{} page(s) numérisée(s) ajoutée(s) au document.", count),
+                                        false,
+                                    );
+                                }
+                                Err(e) => {
+                                    self.scanner_error = Some(e.clone());
+                                    self.notify(e, true);
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("ÉCHEC NUMÉRISATION : {}", e);
+                            self.scanner_error = Some(e.clone());
+                            self.notify(e, true);
+                        }
+                    }
+                }
+                Event::Scanners(result) => {
+                    self.scanner_checking = false;
+                    match result {
+                        Ok(scanners) => {
+                            self.scanners = scanners;
+                            self.restore_preferred_scanner();
+                            self.scanner_error = None;
+                            if self.scan_ui_test && self.scanners.is_empty() {
+                                eprintln!(
+                                    "Fenêtre scanner validée ; aucun scanner actuellement détecté."
+                                );
+                            }
+                        }
+                        Err(e) => {
+                            if self.scan_test || self.scan_ui_test {
+                                eprintln!("ÉCHEC: {}", e);
+                                std::process::exit(2);
+                            }
+                            self.scanner_error = Some(e)
+                        }
+                    }
+                }
+                Event::OcrDone {
+                    document,
+                    results,
+                    engine,
+                } => {
+                    self.work = Work::Idle;
+                    let mut success = 0;
+                    let mut failure = None;
+                    if let Some(doc) = self.documents.iter_mut().find(|d| d.id == document) {
+                        for (id, result) in results {
+                            if let Some(page) = doc.pages.iter_mut().find(|p| p.id == id) {
+                                match result {
+                                    Ok(text) => {
+                                        page.ocr = text;
+                                        success += 1
+                                    }
+                                    Err(e) => failure = Some(e),
+                                }
+                            }
+                        }
+                        doc.modified_at = chrono::Utc::now();
+                        let _ = self.store.save_document(doc);
+                    }
+                    self.notify(
+                        if let Some(ref e) = failure {
+                            format!("OCR terminé pour {} page(s). {}", success, e)
+                        } else {
+                            format!("Texte reconnu sur {} page(s) avec {}.", success, engine)
+                        },
+                        failure.is_some(),
+                    );
+                }
+                Event::OcrOneDone {
+                    document,
+                    page,
+                    result,
+                    engine,
+                } => {
+                    self.work = Work::Idle;
+                    match result {
+                        Ok(text) => {
+                            if let Some(doc) = self.documents.iter_mut().find(|d| d.id == document)
+                            {
+                                if let Some(p) = doc.pages.iter_mut().find(|p| p.id == page) {
+                                    p.ocr = text;
+                                    let _ = self.store.save_document(doc);
+                                }
+                            }
+                            self.notify(format!("Texte de la page reconnu avec {}.", engine), false)
+                        }
+                        Err(e) => self.notify(e, true),
+                    }
+                }
+                Event::Exported(result) => {
+                    self.work = Work::Idle;
+                    match result {
+                        Ok(path) => {
+                            self.notify(format!("PDF enregistré : {}", path.display()), false)
+                        }
+                        Err(e) => self.notify(e, true),
+                    }
+                }
+            }
+        }
+        if received_event {
+            ctx.request_repaint();
+        }
+    }
+}
+
+impl eframe::App for Papier {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        fit_window_to_monitor(ctx);
+        self.events(ctx);
+        self.watch_events();
+        self.thumb_results(ctx);
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        if self.paperwork_progress.is_some() || self.ocr_reread_progress.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        if ctx.input(|input| input.key_pressed(egui::Key::Escape) && self.fullscreen) {
+            self.fullscreen = false;
+        }
+        if ctx.input(|input| input.key_pressed(egui::Key::F11)) {
+            self.fullscreen = !self.fullscreen;
+        }
+        if ctx.input(|input| input.modifiers.ctrl && input.key_pressed(egui::Key::F)) {
+            self.search_focus = true;
+        }
+        if let Some((_, _, when)) = &self.toast {
+            if when.elapsed().as_secs() > 6 {
+                self.toast = None;
+            }
+        }
+        if !matches!(self.work, Work::Idle) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(150));
+        }
+        let (hovered, dropped) = ctx.input(|input| {
+            (
+                input.raw.hovered_files.len(),
+                input
+                    .raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|file| file.path.clone())
+                    .collect::<Vec<_>>(),
+            )
+        });
+        self.drop_hover = hovered;
+        if !dropped.is_empty() {
+            self.receive_dropped(dropped);
+        }
+        if self.storage_progress.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+        ui::draw(self, ctx);
+        if self.screenshot.is_some()
+            && !self.screenshot_saved
+            && self.started.elapsed() > std::time::Duration::from_millis(3500)
+        {
+            self.screenshot_saved = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+        }
+        if self.screenshot.is_some() && !self.screenshot_saved && !self.scanner_checking {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
+        if self.scan_test
+            && !self.scanner_checking
+            && !self.scanners.is_empty()
+            && matches!(self.work, Work::Idle)
+        {
+            self.scan_source = ScanSource::Flatbed;
+            self.scan_test = false;
+            self.start_scan();
+        }
+        if self.screenshot.is_some() && self.started.elapsed() > std::time::Duration::from_secs(20)
+        {
+            eprintln!("Délai dépassé pour la capture de test");
+            std::process::exit(3);
+        }
+        if self.scan_ui_test
+            && self.scanner_checking
+            && self.started.elapsed() > std::time::Duration::from_secs(15)
+        {
+            eprintln!("Délai dépassé pour la détection du scanner");
+            std::process::exit(3);
+        }
+        if self.screenshot_saved {
+            let shot = ctx.input(|i| {
+                i.events.iter().find_map(|event| {
+                    if let egui::Event::Screenshot { image, .. } = event {
+                        Some(image.clone())
+                    } else {
+                        None
+                    }
+                })
+            });
+            if let Some(image) = shot {
+                if let Some(path) = self.screenshot.clone() {
+                    let path = if path.is_relative() {
+                        dirs::data_local_dir()
+                            .unwrap_or_else(|| PathBuf::from("."))
+                            .join("Papier")
+                            .join(path)
+                    } else {
+                        path
+                    };
+                    if let Some(parent) = path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let data = image.as_raw();
+                    let size = [image.width() as u32, image.height() as u32];
+                    if let Err(error) =
+                        image::save_buffer(&path, data, size[0], size[1], image::ColorType::Rgba8)
+                    {
+                        eprintln!("Capture impossible ({}): {}", path.display(), error);
+                    }
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+}
+
+fn real_scan_test() -> eframe::Result {
+    let result = (|| -> anyhow::Result<()> {
+        let root = std::env::var_os("PAPIER_DATA_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                dirs::data_local_dir()
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join("Papier")
+            });
+        let store = Store::open(root.clone())?;
+        let devices = scanner::discover()?;
+        let device = devices
+            .iter()
+            .find(|device| device.name.to_ascii_lowercase().contains("epson"))
+            .context("Scanner EPSON non détecté")?;
+        eprintln!("TEST RÉEL: acquisition depuis {}", device.name);
+        let document = pages::create_scanned(
+            &root,
+            device,
+            ScanSource::Flatbed,
+            OcrLanguage::FrenchAndEnglish,
+        )?;
+        let page = document
+            .pages
+            .first()
+            .context("Aucune page dans le document numérisé")?;
+        let image = store.page_path(page);
+        anyhow::ensure!(
+            image.is_file() && std::fs::metadata(&image)?.len() > 0,
+            "Image numérisée absente ou vide : {}",
+            image.display()
+        );
+        let (title, count): (String, i64) = store.conn.query_row(
+            "SELECT title, COUNT(pages.id) FROM documents LEFT JOIN pages ON pages.document_id=documents.id WHERE documents.id=? GROUP BY documents.id",
+            [&document.id], |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        anyhow::ensure!(count > 0, "Aucune page enregistrée en base");
+        println!("SCAN_RÉUSSI: {title} ({}), {count} page(s)", document.id);
+        println!(
+            "IMAGE_ENREGISTRÉE: {} ({} octets)",
+            image.display(),
+            std::fs::metadata(&image)?.len()
+        );
+        println!("OCR: {} caractère(s)", page.ocr.len());
+        Ok(())
+    })();
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            eprintln!("ÉCHEC NUMÉRISATION : {error:#}");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn run_self_test() -> eframe::Result {
+    let folder = std::env::temp_dir().join(format!("papier-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("Création du dossier de test");
+    let sample = folder.join("exemple.png");
+    pdf::sample_page(1).save(&sample).expect("Image de test");
+    let text = platform::ocr(&sample, OcrLanguage::FrenchAndEnglish).expect("OCR Windows");
+    assert!(
+        text.0.contains("PAPIER") && text.0.contains("CLASSEMENT"),
+        "Le texte essentiel de l'image doit être reconnu"
+    );
+    println!("OCR: {} caractères reconnus avec {}", text.0.len(), text.1);
+    // Aucune détection de matériel au lancement ni dans le test local : l'appareil
+    // est recherché seulement à l'ouverture de la fenêtre Numériser.
+    let source = folder.join("test.pdf");
+    let image = image::DynamicImage::ImageRgb8(pdf::sample_page(1));
+    let spec = pdf::page_spec(&image).expect("Page PDF");
+    pdf::write_pdf(&source, &[spec.clone(), spec], "Test Papier", None).expect("Création du PDF");
+    let report = pages::import_files(
+        &[source],
+        &folder.join("store"),
+        None,
+        OcrLanguage::FrenchAndEnglish,
+    )
+    .expect("Import du PDF");
+    println!(
+        "PDF_IMPORT: {} document(s), {} page(s)",
+        report.documents.len(),
+        report.documents.first().map(|d| d.pages.len()).unwrap_or(0)
+    );
+    let output = folder.join("export.pdf");
+    pages::export_document(&folder.join("store"), &report.documents[0], &output, true)
+        .expect("Export du PDF");
+    let reopened = pages::render_pdf_pages(&output).expect("Réouverture du PDF exporté");
+    println!(
+        "PDF_ROUNDTRIP: {} page(s), {} octets",
+        reopened.len(),
+        std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0)
+    );
+    println!("SELF_TEST_DATA: {}", folder.display());
+    Ok(())
+}
+
+fn panic_log_path() -> PathBuf {
+    dirs::data_local_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Papier")
+        .join("crash.log")
+}
+
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let path = panic_log_path();
+        let Some(folder) = path.parent() else { return };
+        if std::fs::create_dir_all(folder).is_err() {
+            return;
+        }
+        let log = format!(
+            "\n--- {} ---\n{}\n{:?}\n",
+            chrono::Local::now().to_rfc3339(),
+            info,
+            std::backtrace::Backtrace::force_capture()
+        );
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = file.write_all(log.as_bytes());
+        }
+        eprintln!("{}", log);
+    }));
+}
+
+impl Drop for Papier {
+    fn drop(&mut self) {
+        let _ = self.watch_commands.send(watch_import::WatchCommand::Stop);
+        if let Some(thread) = self.watch_thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Icône de la fenêtre et de la barre des tâches (la même que celle de l'exe).
+fn window_icon() -> egui::IconData {
+    let decoded = image::load_from_memory(include_bytes!("../assets/papier.png"))
+        .map(|image| image.to_rgba8());
+    match decoded {
+        Ok(image) => egui::IconData {
+            width: image.width(),
+            height: image.height(),
+            rgba: image.into_raw(),
+        },
+        Err(_) => egui::IconData::default(),
+    }
+}
+
+fn main() -> eframe::Result {
+    install_panic_hook();
+    let arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    if matches!(arguments.first().map(String::as_str), Some("--render-pdf") | Some("--ocr-page")) {
+        let error_output = arguments.get(2).map(PathBuf::from);
+        let result = (|| -> anyhow::Result<()> {
+            let source = PathBuf::from(arguments.get(1).context("Fichier source manquant")?);
+            let output = PathBuf::from(arguments.get(2).context("Dossier temporaire manquant")?);
+            let language = OcrLanguage::from_windows(arguments.get(3).map(String::as_str).unwrap_or("fr-FR"));
+            if arguments[0] == "--render-pdf" {
+                paperwork_worker::run_pdf(&source, &output, language)
+            } else {
+                paperwork_worker::run_ocr_page(&source, &output, language)
+            }
+        })();
+        return match result {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                eprintln!("{error:#}");
+                if let Some(folder) = error_output {
+                    let _ = std::fs::write(folder.join("error.txt"), format!("{error:#}"));
+                }
+                std::process::exit(2);
+            }
+        };
+    }
+    let mut args = arguments.into_iter();
+    let mut screenshot = None;
+    let mut self_test = false;
+    let mut scan_test = false;
+    let mut scan_ui_test = false;
+    let mut moved_from: Option<PathBuf> = None;
+    while let Some(arg) = args.next() {
+        if arg == "--moved-from" {
+            moved_from = args.next().map(PathBuf::from);
+            continue;
+        }
+        if arg == "--screenshot" {
+            screenshot = args.next().map(PathBuf::from);
+        } else if arg == "--self-test" {
+            self_test = true;
+        } else if arg == "--scan-ui-test" {
+            scan_ui_test = true;
+        } else if arg == "--scan-test" {
+            scan_test = true;
+        }
+    }
+    if self_test {
+        return run_self_test();
+    }
+    if scan_test {
+        return real_scan_test();
+    }
+    let automatic = screenshot.is_some() || scan_ui_test;
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("Papier — Mes documents")
+        // Taille « restaurée » modeste : avec la mise à l'échelle Windows (125–175 %),
+        // 1440×960 dépassait un écran 1920×1080 et cachait la barre de titre.
+        .with_inner_size([1200.0, 760.0])
+        .with_min_inner_size([760.0, 480.0])
+        // Ouverture maximisée sur l'écran où Windows place la fenêtre.
+        .with_maximized(!automatic)
+        .with_active(!automatic)
+        .with_icon(window_icon());
+    #[cfg(target_os = "windows")]
+    let viewport = if automatic {
+        viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom)
+    } else {
+        viewport
+    };
+    let options = eframe::NativeOptions {
+        viewport,
+        renderer: eframe::Renderer::Glow,
+        run_and_return: true,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Papier",
+        options,
+        Box::new(move |cc| {
+            let mut app = Papier::new(cc, screenshot.clone());
+            if let Some(old) = &moved_from {
+                if app.storage_error.is_none() {
+                    app.notify(
+                        format!(
+                            "Base déplacée dans {}. L'ancien dossier {} est conservé : supprimez-le quand vous aurez vérifié vos documents.",
+                            app.root().display(),
+                            old.display()
+                        ),
+                        false,
+                    );
+                }
+            }
+            if scan_ui_test {
+                app.scan_modal = true;
+                app.discover_scanners();
+                app.scan_ui_test = true;
+                app.screenshot = Some(PathBuf::from("shots/scan-test.png"));
+            }
+            Ok(Box::new(app))
+        }),
+    )
+}
+
+
+/// Si la fenêtre (non maximisée) est plus grande que l'écran qui la contient,
+/// la ramène à 92 % de cet écran pour que la barre de titre reste accessible.
+fn fit_window_to_monitor(ctx: &egui::Context) {
+    let (monitor, outer, inner, maximized, fullscreen) = ctx.input(|input| {
+        let vp = input.viewport();
+        (
+            vp.monitor_size,
+            vp.outer_rect,
+            vp.inner_rect,
+            vp.maximized.unwrap_or(false),
+            vp.fullscreen.unwrap_or(false),
+        )
+    });
+    if maximized || fullscreen {
+        return;
+    }
+    let (Some(monitor), Some(outer), Some(inner)) = (monitor, outer, inner) else {
+        return;
+    };
+    // Marge pour la barre des tâches.
+    let usable = egui::vec2(monitor.x, monitor.y - 48.0);
+    if outer.width() <= usable.x + 1.0 && outer.height() <= usable.y + 1.0 {
+        return;
+    }
+    let chrome = outer.size() - inner.size();
+    let target = egui::vec2(
+        (usable.x * 0.92 - chrome.x).max(400.0),
+        (usable.y * 0.92 - chrome.y).max(300.0),
+    );
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(target));
+}

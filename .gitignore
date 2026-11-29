@@ -1,0 +1,28 @@
+# Compilation
+/target/
+/dist/
+compilation.log
+installeur.log
+
+# Sauvegardes et scripts de diagnostic personnels
+/_sauvegardes/
+/tools/
+/shots/
+
+# Fichiers de l'outil Craft Anything (historique de construction)
+craft.json
+feed.json
+transcript.json
+usage.json
+build-activity.log
+/inbox/
+/pinned/
+/capture/
+/reference/
+/investigation.cany/
+
+# Données et secrets : jamais dans le dépôt
+*.db
+.env
+publier.log
+*.key
