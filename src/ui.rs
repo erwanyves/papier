@@ -1,7 +1,7 @@
 use crate::model::{
     french_date, month_key, month_title, Document, ScanSource, SideTab, Work, PALETTE,
 };
-use crate::{pages, Papier};
+use crate::{pages, AdvancedSearch, Papier};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Margin, Rect, Sense, Stroke, StrokeKind, Vec2,
     Widget,
@@ -552,9 +552,11 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     if response.changed() {
         app.page_index = 0;
     }
-    if response.has_focus() {
-        app.search_focus = true;
-    }
+    // `search_focus` est une demande ponctuelle (raccourci clavier) : la recopier
+    // à chaque image faisait reprendre le clavier par la recherche, même quand on
+    // tapait dans une fenêtre (nom d'étiquette, titre…).
+    space(ui, 6.0);
+    advanced_search(app, ui);
     space(ui, 12.0);
     if outline(ui, "Scanner depuis…")
         .on_hover_text("Choisir un scanner Windows et la source")
@@ -614,10 +616,14 @@ fn sidebar_footer_height(available_height: f32) -> f32 {
 
 fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
     let tag_filter = app.tag_filter.clone();
+    let query = crate::query::parse(&app.search);
     let filtered = app
         .documents
         .iter()
-        .filter(|doc| crate::model::matches_search(doc, &app.search, tag_filter.as_deref()))
+        .filter(|doc| {
+            tag_filter.as_ref().is_none_or(|id| doc.tags.iter().any(|t| &t.id == id))
+                && (query.is_empty() || query.matches(doc))
+        })
         .cloned()
         .collect::<Vec<_>>();
     ui.horizontal(|ui| {
@@ -783,7 +789,7 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
         label(ui, "ÉTIQUETTES", 10.0, colors::MUTED);
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             if subtle(ui, "+ Nouveau").clicked() {
-                app.tag_modal = true;
+                app.tag_management = true;
             }
         });
     });
@@ -2233,36 +2239,11 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     }
     if app.tag_management {
         let mut open = true;
-        dialog(ctx, "Gérer les étiquettes", &mut open, |ui| {
-            let tags = app.tags.clone();
-            for tag in tags {
-                ui.horizontal(|ui| {
-                    ui.painter()
-                        .circle(ui.cursor().center(), 5.0, tag_color(&tag), Stroke::NONE);
-                    label(ui, &tag.name, 13.0, colors::TEXT);
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        if subtle(ui, "Retirer").clicked() {
-                            let _ = app
-                                .store
-                                .conn
-                                .execute("DELETE FROM tags WHERE id=?", [&tag.id]);
-                            for doc in &mut app.documents {
-                                doc.tags.retain(|t| t.id != tag.id);
-                            }
-                            app.tags = app.store.all_tags().unwrap_or_default();
-                            if app.tag_filter.as_ref() == Some(&tag.id) {
-                                app.tag_filter = None;
-                            }
-                        }
-                    });
-                });
-                line(ui);
-            }
-            space(ui, 18.0);
-            muted(ui, "Retirer une étiquette ne supprime aucun document.");
-        });
+        dialog(ctx, "Gérer les étiquettes", &mut open, |ui| tag_management(app, ui));
         if !open {
             app.tag_management = false;
+            app.tag_edit = None;
+            app.tag_delete = None;
         }
     }
     if app.delete_modal {
@@ -2803,4 +2784,234 @@ fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], u
             ui.painter().rect_stroke(rect, 2.0, Stroke::new(2.0_f32, colors::SEARCH_HIT), StrokeKind::Outside);
         }
     }
+}
+
+/// Formulaire « Recherche avancée » : il écrit la recherche dans la barre,
+/// où elle reste lisible et modifiable à la main.
+fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
+    let text = if app.advanced.open { "Masquer la recherche avancée" } else { "Recherche avancée…" };
+    if subtle(ui, text).clicked() {
+        app.advanced.open = !app.advanced.open;
+    }
+    if !app.advanced.open {
+        return;
+    }
+    let field = |ui: &mut egui::Ui, value: &mut String, hint: &str| {
+        ui.add(
+            egui::TextEdit::singleline(value)
+                .hint_text(hint)
+                .desired_width(f32::INFINITY)
+                .margin(Vec2::new(8.0, 6.0)),
+        )
+    };
+    Frame::NONE
+        .fill(colors::SIDEBAR)
+        .corner_radius(8.0)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            label(ui, "ÉTIQUETTES", 10.0, colors::MUTED);
+            space(ui, 4.0);
+            if app.tags.is_empty() {
+                muted(ui, "Aucune étiquette pour l’instant.");
+            }
+            ui.horizontal_wrapped(|ui| {
+                for tag in app.tags.clone() {
+                    let chosen = app.advanced.tags.contains(&tag.name);
+                    if ui.add(egui::Button::selectable(chosen, egui::RichText::new(&tag.name).color(tag_color(&tag)))).clicked() {
+                        if chosen {
+                            app.advanced.tags.retain(|name| name != &tag.name);
+                        } else {
+                            app.advanced.tags.push(tag.name.clone());
+                        }
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut app.advanced.all_tags, true, "toutes");
+                ui.radio_value(&mut app.advanced.all_tags, false, "au moins une");
+            });
+            space(ui, 8.0);
+            label(ui, "MOTS-CLÉS", 10.0, colors::MUTED);
+            space(ui, 4.0);
+            field(ui, &mut app.advanced.words, "contrat emploi \"mode d’emploi\"");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut app.advanced.all_words, true, "tous (ET)");
+                ui.radio_value(&mut app.advanced.all_words, false, "au moins un (OU)");
+            });
+            space(ui, 8.0);
+            label(ui, "EXCLURE", 10.0, colors::MUTED);
+            space(ui, 4.0);
+            let exclude = field(ui, &mut app.advanced.exclude, "brouillon");
+            space(ui, 10.0);
+            ui.horizontal(|ui| {
+                let enter = exclude.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if primary(ui, "Rechercher", true).clicked() || enter {
+                    app.search = crate::query::compose(
+                        &app.advanced.tags,
+                        app.advanced.all_tags,
+                        &app.advanced.words,
+                        app.advanced.all_words,
+                        &app.advanced.exclude,
+                    );
+                    app.page_index = 0;
+                    // Le formulaire se replie pour laisser voir les documents trouvés.
+                    app.advanced.open = false;
+                }
+                if outline(ui, "Effacer").clicked() {
+                    app.advanced = AdvancedSearch { open: true, ..AdvancedSearch::default() };
+                    app.search.clear();
+                }
+            });
+            space(ui, 8.0);
+            muted(ui, "Dans la barre : mots = ET · OU · \"expression\" · #étiquette · -exclure · ( )");
+        });
+}
+
+/// Pastilles de couleur ; `current` reste proposée si elle n'est pas dans la palette.
+fn color_picker(ui: &mut egui::Ui, selected: &mut String) {
+    ui.horizontal_wrapped(|ui| {
+        let mut colors: Vec<String> = PALETTE.iter().map(|c| c.to_string()).collect();
+        if !colors.iter().any(|c| c.eq_ignore_ascii_case(selected)) {
+            colors.insert(0, selected.clone());
+        }
+        for color in colors {
+            let chosen = color.eq_ignore_ascii_case(selected);
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(27.0, 27.0), Sense::click());
+            ui.painter().circle(
+                rect.center(),
+                if chosen { 10.0 } else { 8.0 },
+                hex(&color),
+                if chosen { Stroke::new(2.0_f32, colors::TEXT) } else { Stroke::NONE },
+            );
+            if response.clicked() {
+                *selected = color;
+            }
+        }
+    });
+}
+
+/// Fenêtre « Gérer les étiquettes » : créer, modifier (nom, couleur), supprimer.
+fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
+    label(ui, "NOUVELLE ÉTIQUETTE", 10.0, colors::MUTED);
+    space(ui, 8.0);
+    let mut new_color = PALETTE[app.tag_color % PALETTE.len()].to_string();
+    let name = ui.add(
+        egui::TextEdit::singleline(&mut app.tag_draft)
+            .hint_text("Nom de l’étiquette")
+            .desired_width(f32::INFINITY),
+    );
+    space(ui, 8.0);
+    color_picker(ui, &mut new_color);
+    if let Some(index) = PALETTE.iter().position(|c| c.eq_ignore_ascii_case(&new_color)) {
+        app.tag_color = index;
+    }
+    space(ui, 10.0);
+    let enter = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    if (primary(ui, "Créer l’étiquette", !app.tag_draft.trim().is_empty()).clicked() || enter)
+        && !app.tag_draft.trim().is_empty()
+    {
+        let draft = app.tag_draft.trim().to_string();
+        match app.store.create_tag(&draft, &new_color) {
+            Ok(tag) if tag.name.eq_ignore_ascii_case(&draft) && app.tags.iter().any(|t| t.id == tag.id) => {
+                app.notify(format!("L’étiquette « {} » existe déjà.", tag.name), true);
+            }
+            Ok(tag) => {
+                app.notify(format!("Étiquette « {} » créée.", tag.name), false);
+                app.tag_draft.clear();
+                app.reload_tags();
+            }
+            Err(error) => app.notify(format!("Création impossible : {error}"), true),
+        }
+    }
+    space(ui, 18.0);
+    line(ui);
+    space(ui, 14.0);
+    label(ui, "ÉTIQUETTES EXISTANTES", 10.0, colors::MUTED);
+    space(ui, 6.0);
+    if app.tags.is_empty() {
+        muted(ui, "Aucune étiquette pour l’instant.");
+    }
+    for tag in app.tags.clone() {
+        let count = app.documents.iter().filter(|d| d.tags.iter().any(|t| t.id == tag.id)).count();
+        let editing = app.tag_edit.as_ref().is_some_and(|(id, _, _)| id == &tag.id);
+        let confirming = app.tag_delete.as_deref() == Some(tag.id.as_str());
+        space(ui, 6.0);
+        if editing {
+            let Some((_, name, color)) = app.tag_edit.as_mut() else { continue };
+            let field = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+            space(ui, 6.0);
+            color_picker(ui, color);
+            space(ui, 8.0);
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let mut save = enter;
+            let mut cancel = false;
+            ui.horizontal(|ui| {
+                save |= primary(ui, "Enregistrer", true).clicked();
+                cancel = outline(ui, "Annuler").clicked();
+            });
+            if save {
+                if let Some((id, name, color)) = app.tag_edit.take() {
+                    let merging = app.tags.iter().any(|t| t.id != id && t.name.eq_ignore_ascii_case(name.trim()));
+                    match app.store.update_tag(&id, &name, &color) {
+                        Ok(_) => {
+                            app.notify(
+                                if merging {
+                                    format!("Étiquette fusionnée avec « {} » existante.", name.trim())
+                                } else {
+                                    format!("Étiquette « {} » modifiée.", name.trim())
+                                },
+                                false,
+                            );
+                            app.reload_tags();
+                        }
+                        Err(error) => {
+                            app.notify(format!("Modification impossible : {error}"), true);
+                            app.tag_edit = Some((id, name, color));
+                        }
+                    }
+                }
+            } else if cancel {
+                app.tag_edit = None;
+            }
+        } else if confirming {
+            muted(ui, format!("Supprimer « {} » ? {count} document(s) la perdront ; les documents eux-mêmes sont conservés.", tag.name));
+            space(ui, 6.0);
+            ui.horizontal(|ui| {
+                if primary(ui, "Supprimer", true).clicked() {
+                    match app.store.delete_tag(&tag.id) {
+                        Ok(()) => {
+                            app.notify(format!("Étiquette « {} » supprimée.", tag.name), false);
+                            app.reload_tags();
+                        }
+                        Err(error) => app.notify(format!("Suppression impossible : {error}"), true),
+                    }
+                    app.tag_delete = None;
+                }
+                if outline(ui, "Annuler").clicked() {
+                    app.tag_delete = None;
+                }
+            });
+        } else {
+            ui.horizontal(|ui| {
+                let (dot, _) = ui.allocate_exact_size(Vec2::new(14.0, 20.0), Sense::hover());
+                ui.painter().circle(dot.center(), 5.0, tag_color(&tag), Stroke::NONE);
+                label(ui, &tag.name, 13.0, colors::TEXT);
+                muted(ui, format!("· {count}"));
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if subtle(ui, "Supprimer").clicked() {
+                        app.tag_delete = Some(tag.id.clone());
+                        app.tag_edit = None;
+                    }
+                    if subtle(ui, "Modifier").clicked() {
+                        app.tag_edit = Some((tag.id.clone(), tag.name.clone(), tag.color.clone()));
+                        app.tag_delete = None;
+                    }
+                });
+            });
+        }
+        space(ui, 6.0);
+        line(ui);
+    }
+    space(ui, 14.0);
+    muted(ui, "Supprimer une étiquette ne supprime aucun document. Donner à une étiquette le nom d’une autre les fusionne.");
 }

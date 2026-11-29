@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, storage, store, thumbs, update, watch_import, words};
+pub use papier::{model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -72,6 +72,25 @@ fn start_watch(root: PathBuf, folder: PathBuf, enabled: bool, language: OcrLangu
     (commands, events, thread)
 }
 
+
+/// État du formulaire « Recherche avancée ».
+#[derive(Clone)]
+pub struct AdvancedSearch {
+    pub open: bool,
+    /// Noms des étiquettes choisies.
+    pub tags: Vec<String>,
+    pub all_tags: bool,
+    pub words: String,
+    pub all_words: bool,
+    pub exclude: String,
+}
+
+impl Default for AdvancedSearch {
+    fn default() -> Self {
+        Self { open: false, tags: Vec::new(), all_tags: true, words: String::new(), all_words: true, exclude: String::new() }
+    }
+}
+
 pub struct Papier {
     pub store: Store,
     pub documents: Vec<Document>,
@@ -84,6 +103,8 @@ pub struct Papier {
     pub search: String,
     pub search_focus: bool,
     pub tag_filter: Option<String>,
+    /// Formulaire « Recherche avancée ».
+    pub advanced: AdvancedSearch,
     pub side_tab: SideTab,
     pub sidebar_open: bool,
     pub more_menu: bool,
@@ -94,6 +115,10 @@ pub struct Papier {
     pub tag_modal: bool,
     pub tag_draft: String,
     pub tag_color: usize,
+    /// Étiquette en cours de modification : (id, nom, couleur).
+    pub tag_edit: Option<(String, String, String)>,
+    /// Étiquette dont la suppression attend confirmation.
+    pub tag_delete: Option<String>,
     pub tag_management: bool,
     pub scan_modal: bool,
     pub scan_test: bool,
@@ -170,6 +195,9 @@ pub struct Papier {
     /// Nouvelle version proposée dans le bandeau.
     pub update_available: Option<update::Available>,
     pub update_installing: bool,
+    /// Écran de la fenêtre au dernier affichage (Windows).
+    #[cfg(windows)]
+    last_monitor: Option<isize>,
     /// Positions des mots par page, pour encadrer les résultats de recherche.
     pub page_words: HashMap<String, Arc<Vec<words::WordBox>>>,
     words_pending: HashSet<String>,
@@ -201,6 +229,8 @@ impl Papier {
                 )),
             ),
         };
+        // Étiquettes Paperwork mal nommées par les anciennes versions (« nom,rgb(… »).
+        let repaired_tags = store.repair_tag_names().unwrap_or(0);
         let mut documents = store.documents().unwrap_or_default();
         if documents.is_empty() {
             for (title, tag_name, color, pages) in [
@@ -258,6 +288,7 @@ impl Papier {
             search: String::new(),
             search_focus: false,
             tag_filter: None,
+            advanced: AdvancedSearch::default(),
             side_tab: SideTab::Documents,
             sidebar_open: true,
             more_menu: false,
@@ -268,6 +299,8 @@ impl Papier {
             tag_modal: false,
             tag_draft: String::new(),
             tag_color: 0,
+            tag_edit: None,
+            tag_delete: None,
             tag_management: false,
             scan_modal: false,
             scan_test: false,
@@ -334,6 +367,8 @@ impl Papier {
             skipped_version: settings.skipped_version.clone(),
             update_available: None,
             update_installing: false,
+            #[cfg(windows)]
+            last_monitor: None,
             page_words: HashMap::new(),
             words_pending: HashSet::new(),
             search_jump: None,
@@ -343,6 +378,9 @@ impl Papier {
         }
         if app.check_updates && screenshot.is_none() {
             app.start_update_check();
+        }
+        if repaired_tags > 0 {
+            app.notify(format!("{repaired_tags} étiquette(s) Paperwork mal nommée(s) corrigée(s) (« ,rgb(… » retiré)."), false);
         }
         if let Some(error) = startup_error {
             app.storage_error = Some(error.clone());
@@ -594,6 +632,46 @@ impl Papier {
     /// Repérage en cours pour cette page ?
     pub fn words_pending(&self, page_id: &str) -> bool {
         self.words_pending.contains(page_id)
+    }
+
+    /// Fenêtre déplacée sur un autre écran : une fois le déplacement terminé
+    /// (bouton de la souris relâché), elle s'agrandit sur ce nouvel écran.
+    #[cfg(windows)]
+    fn follow_monitor(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = frame.window_handle() else { return };
+        let RawWindowHandle::Win32(win32) = handle.as_raw() else { return };
+        let (monitor, maximized, minimized) = platform::window_monitor_state(win32.hwnd.get());
+        if minimized || self.fullscreen {
+            return;
+        }
+        match self.last_monitor {
+            Some(previous) if previous != monitor => {
+                if platform::left_button_down() {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                    return; // déplacement en cours : on attend qu'il se termine
+                }
+                if !maximized {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+                }
+                self.last_monitor = Some(monitor);
+            }
+            None => self.last_monitor = Some(monitor),
+            _ => {}
+        }
+    }
+
+    /// Après une modification des étiquettes : listes et documents relus.
+    pub fn reload_tags(&mut self) {
+        self.tags = self.store.all_tags().unwrap_or_default();
+        if let Ok(documents) = self.store.documents() {
+            self.documents = documents;
+        }
+        if let Some(filter) = &self.tag_filter {
+            if !self.tags.iter().any(|t| &t.id == filter) {
+                self.tag_filter = None;
+            }
+        }
     }
 
     /// Contrôle discret, en arrière-plan : sans réseau, rien ne s'affiche.
@@ -1478,6 +1556,8 @@ impl Papier {
 impl eframe::App for Papier {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         fit_window_to_monitor(ctx);
+        #[cfg(windows)]
+        self.follow_monitor(ctx, _frame);
         self.events(ctx);
         self.watch_events();
         self.thumb_results(ctx);
@@ -1807,6 +1887,11 @@ fn main() -> eframe::Result {
         .with_maximized(!automatic)
         .with_active(!automatic)
         .with_icon(window_icon());
+    // Ouverture sur l'écran où se trouve la souris.
+    let viewport = match platform::cursor_monitor_origin() {
+        Some((x, y)) if !automatic => viewport.with_position([x, y]),
+        _ => viewport,
+    };
     #[cfg(target_os = "windows")]
     let viewport = if automatic {
         viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom)

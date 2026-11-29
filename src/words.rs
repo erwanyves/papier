@@ -46,9 +46,9 @@ pub fn save(root: &Path, page: &Page, words: &[WordBox]) -> std::io::Result<()> 
     std::fs::write(path(root, page), json)
 }
 
-/// Termes de recherche, comme pour le filtre des documents (minuscules).
+/// Mots à encadrer pour une recherche (voir `query::Query::highlight_terms`).
 pub fn terms(search: &str) -> Vec<String> {
-    search.split_whitespace().map(str::to_lowercase).collect()
+    crate::query::parse(search).highlight_terms()
 }
 
 /// Vrai si le texte reconnu de la page contient l'un des termes.
@@ -56,7 +56,7 @@ pub fn page_matches(page: &Page, terms: &[String]) -> bool {
     if terms.is_empty() {
         return false;
     }
-    let text = page.ocr.to_lowercase();
+    let text = crate::query::normalize(&page.ocr);
     terms.iter().any(|term| text.contains(term.as_str()))
 }
 
@@ -64,7 +64,7 @@ pub fn page_matches(page: &Page, terms: &[String]) -> bool {
 pub fn matching<'a>(words: &'a [WordBox], terms: &[String]) -> impl Iterator<Item = &'a WordBox> + 'a {
     let terms = terms.to_vec();
     words.iter().filter(move |word| {
-        let text = word.text.to_lowercase();
+        let text = crate::query::normalize(&word.text);
         terms.iter().any(|term| text.contains(term.as_str()))
     })
 }

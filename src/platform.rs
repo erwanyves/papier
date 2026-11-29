@@ -833,3 +833,53 @@ $bitmap.Dispose()
         assert_eq!(std::fs::read(source).unwrap(), before);
     }
 }
+
+// ------------------------------------------------------------------ écrans
+
+/// Coin de la zone utile de l'écran où se trouve la souris, en points : Papier s'y
+/// ouvre (puis s'agrandit) au lieu de l'écran choisi par Windows.
+#[cfg(windows)]
+pub fn cursor_monitor_origin() -> Option<(f32, f32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::HiDpi::GetDpiForSystem;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    unsafe {
+        let mut point = POINT::default();
+        GetCursorPos(&mut point).ok()?;
+        let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        // La position initiale est convertie par la mise à l'échelle du système.
+        let scale = (GetDpiForSystem().max(96) as f32) / 96.0;
+        let work = info.rcWork;
+        Some(((work.left + 40) as f32 / scale, (work.top + 40) as f32 / scale))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn cursor_monitor_origin() -> Option<(f32, f32)> {
+    None
+}
+
+/// État de la fenêtre pour le suivi d'écran : (écran, agrandie, réduite).
+#[cfg(windows)]
+pub fn window_monitor_state(hwnd: isize) -> (isize, bool, bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsZoomed};
+    unsafe {
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        (monitor.0 as isize, IsZoomed(hwnd).as_bool(), IsIconic(hwnd).as_bool())
+    }
+}
+
+/// Bouton gauche de la souris enfoncé (déplacement de fenêtre en cours) ?
+#[cfg(windows)]
+pub fn left_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 }
+}

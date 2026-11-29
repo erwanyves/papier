@@ -1,0 +1,377 @@
+//! Recherche avancée : mots, "expressions exactes", #étiquettes, -exclusions,
+//! opérateurs ET / OU et parenthèses.
+//!
+//! - `contrat emploi` : les deux mots (ET implicite, comme avant) ;
+//! - `contrat OU emploi` : l'un ou l'autre (`OU`, `OR` ou `|`) ;
+//! - `"mode d'emploi"` : l'expression exacte ;
+//! - `#justin3d` ou `#"Justin 3D"` : étiquette (espaces, majuscules ignorés) ;
+//! - `-brouillon`, `-#archive` : exclusion ;
+//! - `#justin3d (contrat OU emploi)` : parenthèses pour grouper.
+use crate::model::{Document, Tag};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Node {
+    Text(String),
+    Tag(String),
+    Not(Box<Node>),
+    And(Vec<Node>),
+    Or(Vec<Node>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Token {
+    Text(String),
+    Tag(String),
+    Not,
+    Or,
+    And,
+    Open,
+    Close,
+}
+
+/// Minuscules, apostrophes typographiques unifiées, espaces regroupés.
+pub fn normalize(text: &str) -> String {
+    let lower = text.to_lowercase().replace(['’', '‘', '`'], "'");
+    lower.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Nom d'étiquette comparable : minuscules, sans espaces ni ponctuation.
+pub fn tag_key(name: &str) -> String {
+    name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+fn is_quote(c: char) -> bool {
+    matches!(c, '"' | '“' | '”' | '«' | '»')
+}
+
+fn tokens(input: &str) -> Vec<Token> {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    let read_quoted = |i: &mut usize| {
+        *i += 1; // guillemet ouvrant
+        let start = *i;
+        while *i < chars.len() && !is_quote(chars[*i]) {
+            *i += 1;
+        }
+        let text: String = chars[start..*i].iter().collect();
+        *i += 1; // guillemet fermant (ou fin)
+        text
+    };
+    let read_word = |i: &mut usize| {
+        let start = *i;
+        while *i < chars.len() && !chars[*i].is_whitespace() && !matches!(chars[*i], '(' | ')') && !is_quote(chars[*i]) {
+            *i += 1;
+        }
+        chars[start..*i].iter().collect::<String>()
+    };
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_whitespace() {
+            i += 1;
+        } else if c == '(' {
+            out.push(Token::Open);
+            i += 1;
+        } else if c == ')' {
+            out.push(Token::Close);
+            i += 1;
+        } else if c == '|' {
+            out.push(Token::Or);
+            i += 1;
+        } else if c == '-' && i + 1 < chars.len() && !chars[i + 1].is_whitespace() && (i == 0 || chars[i - 1].is_whitespace() || chars[i - 1] == '(') {
+            out.push(Token::Not);
+            i += 1;
+        } else if c == '#' {
+            i += 1;
+            let name = if i < chars.len() && is_quote(chars[i]) { read_quoted(&mut i) } else { read_word(&mut i) };
+            if !tag_key(&name).is_empty() {
+                out.push(Token::Tag(name));
+            }
+        } else if is_quote(c) {
+            let text = read_quoted(&mut i);
+            if !normalize(&text).is_empty() {
+                out.push(Token::Text(text));
+            }
+        } else {
+            let word = read_word(&mut i);
+            match word.to_uppercase().as_str() {
+                "OU" | "OR" => out.push(Token::Or),
+                "ET" | "AND" => out.push(Token::And),
+                _ if !word.is_empty() => out.push(Token::Text(word)),
+                _ => i += 1,
+            }
+        }
+    }
+    out
+}
+
+struct Parser {
+    tokens: Vec<Token>,
+    pos: usize,
+}
+
+impl Parser {
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.pos)
+    }
+    // expr := and (OU and)*
+    fn expr(&mut self) -> Option<Node> {
+        let mut parts = Vec::new();
+        parts.extend(self.and());
+        while self.peek() == Some(&Token::Or) {
+            self.pos += 1;
+            parts.extend(self.and());
+        }
+        match parts.len() {
+            0 => None,
+            1 => parts.pop(),
+            _ => Some(Node::Or(parts)),
+        }
+    }
+    // and := unary ((ET)? unary)*
+    fn and(&mut self) -> Option<Node> {
+        let mut parts = Vec::new();
+        loop {
+            match self.peek() {
+                None | Some(Token::Or) | Some(Token::Close) => break,
+                Some(Token::And) => self.pos += 1,
+                _ => parts.extend(self.unary()),
+            }
+        }
+        match parts.len() {
+            0 => None,
+            1 => parts.pop(),
+            _ => Some(Node::And(parts)),
+        }
+    }
+    fn unary(&mut self) -> Option<Node> {
+        match self.peek()?.clone() {
+            Token::Not => {
+                self.pos += 1;
+                self.unary().map(|node| Node::Not(Box::new(node)))
+            }
+            Token::Open => {
+                self.pos += 1;
+                let inner = self.expr();
+                if self.peek() == Some(&Token::Close) {
+                    self.pos += 1;
+                }
+                inner
+            }
+            Token::Text(text) => {
+                self.pos += 1;
+                Some(Node::Text(text))
+            }
+            Token::Tag(name) => {
+                self.pos += 1;
+                Some(Node::Tag(name))
+            }
+            Token::Close | Token::Or | Token::And => {
+                self.pos += 1;
+                None
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Query {
+    pub root: Option<Node>,
+}
+
+pub fn parse(input: &str) -> Query {
+    let mut parser = Parser { tokens: tokens(input), pos: 0 };
+    let mut parts = Vec::new();
+    while parser.pos < parser.tokens.len() {
+        // Une parenthèse fermante en trop ne doit pas arrêter la lecture.
+        match parser.expr() {
+            Some(node) => parts.push(node),
+            None => parser.pos += 1,
+        }
+    }
+    Query {
+        root: match parts.len() {
+            0 => None,
+            1 => parts.pop(),
+            _ => Some(Node::And(parts)),
+        },
+    }
+}
+
+/// Texte d'un document tel que la recherche le voit.
+pub fn document_text(doc: &Document) -> String {
+    normalize(&format!(
+        "{}\n{}\n{}",
+        doc.title,
+        doc.ocr_text(),
+        doc.tags.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join("\n")
+    ))
+}
+
+fn tag_matches(tags: &[Tag], name: &str) -> bool {
+    let key = tag_key(name);
+    tags.iter().any(|tag| tag_key(&tag.name).contains(&key))
+}
+
+impl Node {
+    fn eval(&self, text: &str, tags: &[Tag]) -> bool {
+        match self {
+            Node::Text(word) => text.contains(&normalize(word)),
+            Node::Tag(name) => tag_matches(tags, name),
+            Node::Not(inner) => !inner.eval(text, tags),
+            Node::And(parts) => parts.iter().all(|p| p.eval(text, tags)),
+            Node::Or(parts) => parts.iter().any(|p| p.eval(text, tags)),
+        }
+    }
+
+    fn positive_terms(&self, out: &mut Vec<String>) {
+        match self {
+            Node::Text(text) => out.extend(normalize(text).split(' ').filter(|w| !w.is_empty()).map(str::to_string)),
+            Node::And(parts) | Node::Or(parts) => parts.iter().for_each(|p| p.positive_terms(out)),
+            Node::Tag(_) | Node::Not(_) => {}
+        }
+    }
+}
+
+impl Query {
+    pub fn is_empty(&self) -> bool {
+        self.root.is_none()
+    }
+
+    pub fn matches(&self, doc: &Document) -> bool {
+        self.matches_text(doc, &document_text(doc))
+    }
+
+    /// Comme `matches`, avec le texte déjà préparé par `document_text`.
+    pub fn matches_text(&self, doc: &Document, text: &str) -> bool {
+        self.root.as_ref().is_none_or(|node| node.eval(text, &doc.tags))
+    }
+
+    /// Mots à encadrer sur les pages : mots et expressions cherchés, sans les
+    /// étiquettes ni les exclusions.
+    pub fn highlight_terms(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(root) = &self.root {
+            root.positive_terms(&mut out);
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+}
+
+/// Étiquette écrite pour la barre de recherche (`#nom` ou `#"nom composé"`).
+pub fn tag_token(name: &str) -> String {
+    if name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') && !name.starts_with('-') {
+        format!("#{name}")
+    } else {
+        format!("#\"{}\"", name.replace('"', ""))
+    }
+}
+
+/// Mots et "expressions" d'un champ du formulaire.
+pub fn split_terms(input: &str) -> Vec<String> {
+    tokens(input)
+        .into_iter()
+        .filter_map(|t| match t {
+            Token::Text(text) if text.contains(' ') => Some(format!("\"{text}\"")),
+            Token::Text(text) => Some(text),
+            Token::Tag(name) => Some(tag_token(&name)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn group(items: Vec<String>, all: bool) -> Option<String> {
+    match items.len() {
+        0 => None,
+        1 => items.into_iter().next(),
+        _ if all => Some(items.join(" ")),
+        _ => Some(format!("({})", items.join(" OU "))),
+    }
+}
+
+/// Recherche composée par le formulaire « Recherche avancée ».
+pub fn compose(tags: &[String], all_tags: bool, words: &str, all_words: bool, excluded: &str) -> String {
+    let mut parts = Vec::new();
+    parts.extend(group(tags.iter().map(|t| tag_token(t)).collect(), all_tags));
+    parts.extend(group(split_terms(words), all_words));
+    parts.extend(split_terms(excluded).into_iter().map(|t| format!("-{t}")));
+    parts.join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Document, Page, Tag};
+
+    fn doc(text: &str, tags: &[&str]) -> Document {
+        let mut doc = Document::new("Titre");
+        doc.pages.push(Page {
+            id: "p".into(),
+            image: "x.png".into(),
+            ocr: text.into(),
+            rotation: 0,
+            crop: [0.0, 0.0, 1.0, 1.0],
+            width: 1,
+            height: 1,
+        });
+        doc.tags = tags.iter().map(|n| Tag { id: n.to_string(), name: n.to_string(), color: "#000".into() }).collect();
+        doc
+    }
+
+    #[test]
+    fn plain_words_keep_the_old_behaviour() {
+        let d = doc("Contrat d'emploi signé", &[]);
+        assert!(parse("contrat EMPLOI").matches(&d));
+        assert!(!parse("contrat absent").matches(&d));
+        assert!(parse("").matches(&d));
+    }
+
+    #[test]
+    fn or_tags_phrases_and_exclusions() {
+        let contract = doc("Contrat de location", &["Justin 3D"]);
+        let job = doc("Mode d’emploi de la pompe", &["Justin 3D", "Manuels"]);
+        let other = doc("Contrat de travail", &["Banque"]);
+        let q = parse("#justin3d (contrat OU emploi)");
+        assert!(q.matches(&contract) && q.matches(&job) && !q.matches(&other));
+        assert!(parse("\"mode d'emploi\"").matches(&job), "apostrophe typographique");
+        assert!(!parse("\"pompe de mode\"").matches(&job));
+        assert!(parse("contrat -location").matches(&other));
+        assert!(!parse("contrat -location").matches(&contract));
+        assert!(!parse("-#manuels").matches(&job));
+        assert!(parse("#\"Justin 3D\" ET #manuels").matches(&job));
+        assert!(parse("location | travail").matches(&other));
+    }
+
+    #[test]
+    fn hyphenated_words_are_not_exclusions() {
+        let d = doc("Pompe duo-mix connect", &[]);
+        assert!(parse("duo-mix").matches(&d));
+        assert!(parse("pompe -absent").matches(&d));
+    }
+
+    #[test]
+    fn broken_queries_do_not_hide_everything() {
+        let d = doc("Contrat", &[]);
+        assert!(parse("contrat )").matches(&d));
+        assert!(parse("(contrat").matches(&d));
+        assert!(parse("OU contrat").matches(&d));
+        assert!(parse("\"contrat").matches(&d));
+    }
+
+    #[test]
+    fn highlight_terms_skip_tags_and_exclusions() {
+        let q = parse("#justin3d (contrat OU \"mode d'emploi\") -brouillon");
+        assert_eq!(q.highlight_terms(), ["contrat", "d'emploi", "mode"]);
+    }
+
+    #[test]
+    fn the_form_composes_a_readable_query() {
+        let tags = vec!["Justin 3D".to_string(), "Banque".to_string()];
+        assert_eq!(compose(&tags, true, "contrat emploi", false, "brouillon"), "#\"Justin 3D\" #Banque (contrat OU emploi) -brouillon");
+        assert_eq!(compose(&tags, false, "\"mode d'emploi\"", true, ""), "(#\"Justin 3D\" OU #Banque) \"mode d'emploi\"");
+        let q = parse(&compose(&tags[..1], true, "contrat emploi", false, ""));
+        assert!(q.matches(&doc("Contrat", &["Justin 3D"])));
+    }
+}

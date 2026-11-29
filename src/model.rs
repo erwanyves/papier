@@ -64,22 +64,9 @@ pub enum SideTab {
     Tags,
 }
 
+/// Recherche (voir `query` : ET, OU, "expressions", #étiquettes, -exclusions).
 pub fn matches_search(doc: &Document, search: &str, tag_filter: Option<&str>) -> bool {
-    let terms = search
-        .split_whitespace()
-        .map(|word| word.to_lowercase())
-        .collect::<Vec<_>>();
-    let text = format!(
-        "{}\n{}\n{}",
-        doc.title.to_lowercase(),
-        doc.ocr_text().to_lowercase(),
-        doc.tags
-            .iter()
-            .map(|t| t.name.to_lowercase())
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    terms.iter().all(|word| text.contains(word))
+    crate::query::parse(search).matches(doc)
         && tag_filter
             .map(|id| doc.tags.iter().any(|t| t.id == id))
             .unwrap_or(true)

@@ -3283,7 +3283,7 @@ dependencies = [
 
 [[package]]
 name = "papier"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -3301,6 +3301,7 @@ dependencies = [
  "open",
  "pdf-extract",
  "quick-xml",
+ "raw-window-handle",
  "rfd",
  "rusqlite",
  "serde",

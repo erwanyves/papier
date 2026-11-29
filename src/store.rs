@@ -217,6 +217,65 @@ impl Store {
         Ok(changed > 0)
     }
 
+    /// Renomme ou recolore une étiquette. Si une autre étiquette porte déjà ce nom,
+    /// les deux sont fusionnées : ses documents rejoignent l'étiquette existante.
+    /// Renvoie l'identifiant de l'étiquette conservée.
+    pub fn update_tag(&self, id: &str, name: &str, color: &str) -> Result<String> {
+        let name = name.trim();
+        if name.is_empty() {
+            anyhow::bail!("Le nom de l’étiquette est vide.");
+        }
+        let other: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM tags WHERE name=?1 COLLATE NOCASE AND id<>?2",
+                params![name, id],
+                |row| row.get(0),
+            )
+            .ok();
+        match other {
+            Some(target) => {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO document_tags(document_id,tag_id) SELECT document_id,?1 FROM document_tags WHERE tag_id=?2",
+                    params![target, id],
+                )?;
+                self.conn.execute("DELETE FROM tags WHERE id=?", [id])?;
+                Ok(target)
+            }
+            None => {
+                self.conn.execute(
+                    "UPDATE tags SET name=?1, color=?2 WHERE id=?3",
+                    params![name, color.trim_start_matches('#'), id],
+                )?;
+                Ok(id.to_string())
+            }
+        }
+    }
+
+    /// Supprime une étiquette ; ses documents sont conservés.
+    pub fn delete_tag(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM document_tags WHERE tag_id=?", [id])?;
+        self.conn.execute("DELETE FROM tags WHERE id=?", [id])?;
+        Ok(())
+    }
+
+    /// Étiquettes Paperwork mal importées (« diplome,rgb(30,144 ») : le nom est
+    /// nettoyé et, si l'étiquette propre existe déjà, les deux sont fusionnées.
+    pub fn repair_tag_names(&self) -> Result<usize> {
+        let mut repaired = 0;
+        for tag in self.all_tags()? {
+            let lower = tag.name.to_lowercase();
+            let Some(position) = lower.rfind(",rgb") else { continue };
+            let clean = tag.name[..position].trim().to_string();
+            if clean.is_empty() {
+                continue;
+            }
+            self.update_tag(&tag.id, &clean, &tag.color)?;
+            repaired += 1;
+        }
+        Ok(repaired)
+    }
+
     pub fn paperwork_documents(&self) -> Result<Vec<String>> {
         let mut statement = self
             .conn
@@ -353,6 +412,34 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn tags_are_renamed_merged_deleted_and_repaired() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path().to_path_buf()).unwrap();
+        let clean = store.create_tag("diplome", "112233").unwrap();
+        let broken = store.create_tag("diplome,rgb(30,144", "6B7C93").unwrap();
+        let other = store.create_tag("MATMUT,rgb(0,0", "6B7C93").unwrap();
+        let mut a = Document::new("A");
+        a.tags = vec![broken.clone()];
+        store.save_document(&a).unwrap();
+        let mut b = Document::new("B");
+        b.tags = vec![clean.clone(), broken.clone()];
+        store.save_document(&b).unwrap();
+        assert_eq!(store.repair_tag_names().unwrap(), 2);
+        let names: Vec<String> = store.all_tags().unwrap().into_iter().map(|t| t.name).collect();
+        assert_eq!(names, ["diplome", "MATMUT"]);
+        let docs = store.documents().unwrap();
+        assert!(docs.iter().all(|d| d.tags.iter().any(|t| t.id == clean.id)), "fusion");
+        assert_eq!(store.update_tag(&other.id, "Assurance", "#ABCDEF").unwrap(), other.id);
+        let renamed = store.all_tags().unwrap().into_iter().find(|t| t.id == other.id).unwrap();
+        assert_eq!((renamed.name.as_str(), renamed.color.as_str()), ("Assurance", "ABCDEF"));
+        store.delete_tag(&clean.id).unwrap();
+        assert_eq!(store.documents().unwrap().len(), 2, "les documents restent");
+        assert!(store.documents().unwrap().iter().all(|d| d.tags.is_empty()));
+        assert!(store.update_tag(&other.id, "  ", "000000").is_err());
+    }
+
     use super::*;
     use crate::model::matches_search;
 

@@ -292,6 +292,36 @@ fn supplied_text(folder: &Path, number: u32) -> Result<String> {
     Ok(String::new())
 }
 
+/// Ligne du fichier `labels` de Paperwork : `nom,#rrrrggggbbbb` ou `nom,rgb(r,g,b)`.
+/// Renvoie le nom et la couleur en hexadécimal (`rrggbb`).
+fn label_line(line: &str) -> Option<(&str, String)> {
+    let lower = line.to_lowercase();
+    if let Some(position) = lower.rfind(",rgb") {
+        let values: Vec<u8> = line[position..]
+            .split(|c: char| !c.is_ascii_digit())
+            .filter_map(|v| v.parse().ok())
+            .take(3)
+            .collect();
+        let color = if values.len() == 3 {
+            format!("{:02x}{:02x}{:02x}", values[0], values[1], values[2])
+        } else {
+            "6B7C93".to_string()
+        };
+        return Some((&line[..position], color));
+    }
+    let (name, color) = line.rsplit_once(',')?;
+    let color = color.trim().trim_start_matches('#');
+    let valid = color.len() == 12 && color.bytes().all(|b| b.is_ascii_hexdigit());
+    let color = if valid {
+        color[..2].to_string() + &color[4..6] + &color[8..10]
+    } else if color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()) {
+        color.to_string()
+    } else {
+        "6B7C93".to_string()
+    };
+    Some((name, color))
+}
+
 fn labels(folder: &Path, store: &Store) -> Result<Vec<crate::model::Tag>> {
     let path = folder.join("labels");
     if !path.is_file() { return Ok(Vec::new()); }
@@ -299,12 +329,9 @@ fn labels(folder: &Path, store: &Store) -> Result<Vec<crate::model::Tag>> {
     for line in std::fs::read_to_string(path)?.lines() {
         let line = line.trim();
         if line.is_empty() { continue; }
-        let Some((name, color)) = line.rsplit_once(',') else { continue };
+        let Some((name, color)) = label_line(line) else { continue };
         let name = name.trim();
         if name.is_empty() { continue; }
-        let color = color.trim().trim_start_matches('#');
-        let valid = color.len() == 12 && color.bytes().all(|b| b.is_ascii_hexdigit());
-        let color = if valid { color[..2].to_string() + &color[4..6] + &color[8..10] } else { "6B7C93".to_string() };
         tags.push(store.create_tag(name, &color)?);
     }
     Ok(tags)
@@ -530,6 +557,15 @@ pub fn run(folder: PathBuf, root: PathBuf, language: OcrLanguage, sender: Sender
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn paperwork_label_colors_in_both_formats() {
+        assert_eq!(label_line("diplome,rgb(30,144,255)"), Some(("diplome", "1e90ff".to_string())));
+        assert_eq!(label_line("Justin 3D,rgba(193,126,94,1)"), Some(("Justin 3D", "c17e5e".to_string())));
+        assert_eq!(label_line("Factures,#ffff00000000"), Some(("Factures", "ff0000".to_string())));
+        assert_eq!(label_line("A, B,#aabbccddeeff"), Some(("A, B", "aaccee".to_string())));
+    }
+
     use super::*;
 
     fn page(folder: &Path, name: &str) {
