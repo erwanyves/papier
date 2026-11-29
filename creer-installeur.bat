@@ -4,11 +4,11 @@ chcp 65001 > nul
 cd /d "%~dp0"
 echo Construction de linstalleur Papier, patientez (5 a 10 minutes la premiere fois)...
 echo ===== %date% %time% ===== > installeur.log
-where cargo-packager > nul 2>&1
+cargo packager --version 2>nul | findstr /c:"0.11.8" > nul
 if errorlevel 1 (
-  echo Installation de cargo-packager...
+  echo Installation de cargo-packager 0.11.8...
   echo --- cargo install cargo-packager >> installeur.log
-  cargo install cargo-packager --locked >> installeur.log 2>&1
+  cargo install cargo-packager --version 0.11.8 --locked --force >> installeur.log 2>&1
   if errorlevel 1 goto echec
 )
 echo --- cargo packager >> installeur.log

@@ -26,3 +26,6 @@ build-activity.log
 .env
 publier.log
 *.key
+/outils/publier/target/
+/Publier Papier.exe
+compilation-publier.log

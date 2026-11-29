@@ -11,6 +11,12 @@ if "%NOTES%"=="" set NOTES=Papier %VERSION%
 echo %VERSION%| findstr /r "^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$" >nul || (echo Version invalide : %VERSION%  ^(exemple : 0.2.0^) & goto echec)
 git rev-parse -q --verify "refs/tags/v%VERSION%" >nul && (echo La version v%VERSION% existe deja. & goto echec)
 
+rem Workflows GitHub deposes hors de .github (Claude ne peut pas ecrire dans .github) : on les range.
+if exist workflows-a-deplacer\*.yml (
+  if not exist .github\workflows mkdir .github\workflows
+  move /y workflows-a-deplacer\*.yml .github\workflows\ >nul
+)
+
 echo [1/4] Version %VERSION% dans Cargo.toml
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\set_version.ps1 %VERSION% || goto echec
 

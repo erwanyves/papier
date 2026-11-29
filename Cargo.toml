@@ -1,6 +1,6 @@
 [package]
 name = "papier"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Classement local de documents numérisés"
 license = "MIT"
@@ -63,6 +63,11 @@ icons = ["assets/papier-512.png", "assets/papier.png", "assets/papier.ico"]
 before-packaging-command = "cargo build --release"
 out-dir = "dist"
 binaries = [{ path = "papier", main = true }]
+
+[package.metadata.packager.nsis]
+# Modèle adapté : programme dans %LOCALAPPDATA%\Programs\Papier, séparé des données.
+template = "packaging/installer.nsi"
+languages = ["French", "English"]
 
 [package.metadata.packager.deb]
 depends = ["libgtk-3-0", "libxkbcommon0"]
