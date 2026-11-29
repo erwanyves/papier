@@ -598,6 +598,12 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn windows_ocr_keeps_french_accents() {
+        // OCR Windows réel : dépend des langues installées et du binaire papier.exe
+        // déjà compilé ; vérifié sur le PC de développement, pas sur GitHub Actions.
+        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+            eprintln!("Test ignoré sur GitHub Actions.");
+            return;
+        }
         let folder = tempfile::tempdir().unwrap();
         let image = folder.path().join("accents.png");
         let script = script_file(

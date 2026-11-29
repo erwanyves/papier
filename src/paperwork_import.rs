@@ -484,6 +484,12 @@ mod tests {
     #[test]
     #[cfg_attr(not(windows), ignore = "OCR Windows requis")]
     fn imports_three_examples_without_changing_sources() {
+        // OCR Windows réel : dépend des langues installées et du binaire papier.exe
+        // déjà compilé ; vérifié sur le PC de développement, pas sur GitHub Actions.
+        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+            eprintln!("Test ignoré sur GitHub Actions.");
+            return;
+        }
         let temporary = tempfile::tempdir().unwrap();
         let library = temporary.path().join("library");
         let root = temporary.path().join("store");
