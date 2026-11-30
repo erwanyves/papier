@@ -112,23 +112,70 @@ pub fn subtle(ui: &mut egui::Ui, text: &str) -> egui::Response {
 pub fn tag_color(tag: &crate::model::Tag) -> Color32 {
     hex(&tag.color)
 }
+/// Luminance relative (WCAG) d'une couleur.
+fn luminance(color: Color32) -> f32 {
+    let channel = |c: u8| {
+        let c = c as f32 / 255.0;
+        if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+}
+
+/// Rapport de contraste (WCAG) entre deux couleurs : de 1 à 21.
+pub fn contrast(a: Color32, b: Color32) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// Mélange `color` avec du blanc (`amount` = part de la couleur).
+fn tint(color: Color32, amount: f32) -> Color32 {
+    let mix = |c: u8| (255.0 - (255.0 - c as f32) * amount).round() as u8;
+    Color32::from_rgb(mix(color.r()), mix(color.g()), mix(color.b()))
+}
+
+/// La couleur assombrie juste assez pour être lisible sur `background`
+/// (contraste d'au moins 4,5, le seuil WCAG pour du petit texte).
+pub fn readable_on(color: Color32, background: Color32) -> Color32 {
+    let mut shade = color;
+    for step in 0..=20 {
+        if contrast(shade, background) >= 4.5 {
+            return shade;
+        }
+        let keep = 1.0 - step as f32 * 0.05;
+        shade = Color32::from_rgb(
+            (color.r() as f32 * keep) as u8,
+            (color.g() as f32 * keep) as u8,
+            (color.b() as f32 * keep) as u8,
+        );
+    }
+    colors::TEXT
+}
+
+/// Fond et texte d'une gélule d'étiquette.
+pub fn tag_colors(color: Color32) -> (Color32, Color32) {
+    let background = tint(color, 0.18);
+    (background, readable_on(color, background))
+}
+
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32, small: bool) {
-    let font = FontId::proportional(if small { 10.5 } else { 11.5 });
-    let galley = ui.painter().layout_no_wrap(text.to_string(), font, color);
-    let width = galley.size().x + 18.0;
+    let (background, foreground) = tag_colors(color);
+    let font = FontId::proportional(if small { 11.0 } else { 12.0 });
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, foreground);
+    let width = galley.size().x + 20.0;
     let (rect, _) = ui.allocate_exact_size(
         Vec2::new(width, if small { 23.0 } else { 27.0 }),
         Sense::hover(),
     );
     ui.painter().rect(
         rect,
-        12.0,
-        color.gamma_multiply(0.12),
-        Stroke::NONE,
+        rect.height() / 2.0,
+        background,
+        Stroke::new(1.0_f32, tint(color, 0.45)),
         StrokeKind::Inside,
     );
-    ui.painter()
-        .galley(rect.left_center() + Vec2::new(9.0, 0.0), galley, color);
+    // Texte centré verticalement (le galley se place par son coin haut-gauche).
+    let position = egui::Pos2::new(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(position, galley, foreground);
 }
 pub fn line(ui: &mut egui::Ui) {
     let rect = ui.available_rect_before_wrap();
@@ -2817,7 +2864,7 @@ fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
             ui.horizontal_wrapped(|ui| {
                 for tag in app.tags.clone() {
                     let chosen = app.advanced.tags.contains(&tag.name);
-                    if ui.add(egui::Button::selectable(chosen, egui::RichText::new(&tag.name).color(tag_color(&tag)))).clicked() {
+                    if ui.add(egui::Button::selectable(chosen, egui::RichText::new(&tag.name).color(readable_on(tag_color(&tag), colors::SURFACE)))).clicked() {
                         if chosen {
                             app.advanced.tags.retain(|name| name != &tag.name);
                         } else {
@@ -3014,4 +3061,17 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
     }
     space(ui, 14.0);
     muted(ui, "Supprimer une étiquette ne supprime aucun document. Donner à une étiquette le nom d’une autre les fusionne.");
+}
+
+#[cfg(test)]
+mod pill_tests {
+    use super::*;
+
+    #[test]
+    fn tag_text_is_readable_on_its_pill() {
+        for color in ["f0e10c", "0ec552", "33d17a", "C17E5E", "ef9c11", "6B7C93", "000000", "ffffff"] {
+            let (background, text) = tag_colors(hex(color));
+            assert!(contrast(text, background) >= 4.5, "{color} : {}", contrast(text, background));
+        }
+    }
 }
