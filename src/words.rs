@@ -60,13 +60,60 @@ pub fn page_matches(page: &Page, terms: &[String]) -> bool {
     terms.iter().any(|term| text.contains(term.as_str()))
 }
 
-/// Mots de la page qui contiennent l'un des termes.
-pub fn matching<'a>(words: &'a [WordBox], terms: &[String]) -> impl Iterator<Item = &'a WordBox> + 'a {
-    let terms = terms.to_vec();
-    words.iter().filter(move |word| {
-        let text = crate::query::normalize(&word.text);
+/// Texte comparable, sans aucun espace (« SEI NE » → « seine »).
+fn compact(text: &str) -> String {
+    crate::query::normalize(text).chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// Deux mots qui se suivent sur la même ligne (l'OCR coupe parfois un mot en deux).
+fn same_line(a: &WordBox, b: &WordBox) -> bool {
+    let overlap = (a.y + a.h).min(b.y + b.h) - a.y.max(b.y);
+    let gap = b.x - (a.x + a.w);
+    overlap > 0.5 * a.h.min(b.h) && gap > -0.5 * a.w && gap < a.w.max(b.w)
+}
+
+/// Rectangle englobant plusieurs mots.
+fn union(words: &[WordBox]) -> WordBox {
+    let x0 = words.iter().map(|w| w.x).fold(f32::MAX, f32::min);
+    let y0 = words.iter().map(|w| w.y).fold(f32::MAX, f32::min);
+    let x1 = words.iter().map(|w| w.x + w.w).fold(f32::MIN, f32::max);
+    let y1 = words.iter().map(|w| w.y + w.h).fold(f32::MIN, f32::max);
+    let text = words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
+    WordBox { text, x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+/// Cadres à dessiner : les mots qui contiennent l'un des termes, et les groupes
+/// de 2 ou 3 mots voisins sur une même ligne quand l'OCR a coupé le mot cherché
+/// (« SEI NE ») ; un groupe n'est retenu que si aucun de ses mots ne suffit seul.
+pub fn matching(words: &[WordBox], terms: &[String]) -> Vec<WordBox> {
+    let terms: Vec<String> = terms.iter().map(|t| compact(t)).filter(|t| !t.is_empty()).collect();
+    let hit = |text: &str| {
+        let text = compact(text);
         terms.iter().any(|term| text.contains(term.as_str()))
-    })
+    };
+    let single: Vec<bool> = words.iter().map(|w| hit(&w.text)).collect();
+    let mut out: Vec<WordBox> = words.iter().zip(&single).filter(|(_, s)| **s).map(|(w, _)| w.clone()).collect();
+    for i in 0..words.len() {
+        if single[i] {
+            continue;
+        }
+        let mut joined = words[i].text.clone();
+        for j in i + 1..(i + 3).min(words.len()) {
+            if single[j] || !same_line(&words[j - 1], &words[j]) {
+                break;
+            }
+            joined.push_str(&words[j].text);
+            if hit(&joined) {
+                // Le premier mot doit servir : sinon le groupe suivant suffit (« 75 SEI NE »).
+                let rest: String = words[i + 1..=j].iter().map(|w| w.text.as_str()).collect();
+                if !hit(&rest) {
+                    out.push(union(&words[i..=j]));
+                }
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// Rectangle (x0, y0, x1, y1), relatif à la page affichée (après rotation puis
@@ -194,8 +241,27 @@ mod tests {
     #[test]
     fn matching_ignores_case_and_finds_parts_of_words() {
         let words = vec![word(0.0, 0.0, 0.1, 0.1), WordBox { text: "Total".into(), ..word(0.0, 0.0, 0.1, 0.1) }];
-        let found: Vec<_> = matching(&words, &terms("FACT")).map(|w| w.text.as_str()).collect();
+        let found: Vec<_> = matching(&words, &terms("FACT")).into_iter().map(|w| w.text).collect();
         assert_eq!(found, ["Facture"]);
+    }
+
+    #[test]
+    fn a_word_split_by_the_ocr_is_framed_whole() {
+        let piece = |text: &str, x: f32| WordBox { text: text.into(), x, y: 0.5, w: 0.04, h: 0.02 };
+        // « SEI NE » sur une ligne, « SEINE » ailleurs, « SEI » seul sur une autre ligne.
+        let words = vec![
+            piece("75", 0.10),
+            piece("SEI", 0.15),
+            piece("NE", 0.20),
+            WordBox { y: 0.8, ..piece("SEINE", 0.1) },
+            WordBox { y: 0.9, ..piece("SEI", 0.1) },
+            WordBox { y: 0.95, ..piece("NE", 0.1) },
+        ];
+        let found = matching(&words, &terms("seine"));
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0].text, "SEINE");
+        assert_eq!(found[1].text, "SEI NE");
+        assert!((found[1].x - 0.15).abs() < 1e-6 && (found[1].w - 0.09).abs() < 1e-6);
     }
 
     #[test]

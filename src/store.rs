@@ -161,6 +161,15 @@ impl Store {
                 ON CONFLICT(id) DO UPDATE SET position=excluded.position,image=excluded.image,ocr=excluded.ocr,rotation=excluded.rotation,crop=excluded.crop,width=excluded.width,height=excluded.height",
                 params![page.id,doc.id,i,page.image,page.ocr,page.rotation,serde_json::to_string(&page.crop)?,page.width,page.height])?;
         }
+        // Pages retirées du document (suppression en mode édition) : effacées de la base.
+        let stored: Vec<String> = self
+            .conn
+            .prepare("SELECT id FROM pages WHERE document_id=?1")?
+            .query_map([&doc.id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in stored.iter().filter(|id| !doc.pages.iter().any(|p| &p.id == *id)) {
+            self.conn.execute("DELETE FROM pages WHERE id=?1", [id])?;
+        }
         self.conn
             .execute("DELETE FROM document_tags WHERE document_id=?", [&doc.id])?;
         for tag in &doc.tags {
@@ -442,6 +451,29 @@ mod tests {
 
     use super::*;
     use crate::model::matches_search;
+
+    #[test]
+    fn a_deleted_page_stays_deleted_after_reopening() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path().to_path_buf()).unwrap();
+        let page = |id: &str| Page {
+            id: id.into(),
+            image: format!("{id}.jpg"),
+            ocr: String::new(),
+            rotation: 0,
+            crop: [0.0, 0.0, 1.0, 1.0],
+            width: 100,
+            height: 100,
+        };
+        let mut document = Document::new("Carte");
+        document.pages = vec![page("p1"), page("p2"), page("p3")];
+        store.save_document(&document).unwrap();
+        document.pages.remove(1);
+        store.save_document(&document).unwrap();
+        let loaded = Store::open(folder.path().to_path_buf()).unwrap().documents().unwrap();
+        let ids: Vec<&str> = loaded[0].pages.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["p1", "p3"]);
+    }
 
     #[test]
     fn regenerated_titles_keep_significant_words_and_manual_names() {

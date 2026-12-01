@@ -201,6 +201,8 @@ pub struct Papier {
     /// Positions des mots par page, pour encadrer les résultats de recherche.
     pub page_words: HashMap<String, Arc<Vec<words::WordBox>>>,
     words_pending: HashSet<String>,
+    /// Pages dont le repérage a déjà été refait une fois pendant cette session.
+    words_retried: HashSet<String>,
     /// (document, recherche) pour lesquels on a déjà sauté à la première page trouvée.
     pub search_jump: Option<(String, String)>,
 }
@@ -371,6 +373,7 @@ impl Papier {
             last_monitor: None,
             page_words: HashMap::new(),
             words_pending: HashSet::new(),
+            words_retried: HashSet::new(),
             search_jump: None,
         };
         if screenshot.is_some() {
@@ -627,6 +630,25 @@ impl Papier {
             });
         }
         None
+    }
+
+    /// Oublie les positions des mots d'une page (son texte vient d'être relu) :
+    /// elles seront repérées à nouveau à partir de l'image au prochain affichage.
+    pub fn forget_words(&mut self, page: &model::Page) {
+        let _ = std::fs::remove_file(words::path(&self.store.root, page));
+        self.page_words.remove(&page.id);
+    }
+
+    /// Le texte de la page contient un mot cherché que les positions ne contiennent
+    /// pas (positions anciennes ou issues d'une autre lecture) : on refait le
+    /// repérage, une seule fois par page et par session. Vrai si relancé.
+    pub fn retry_words(&mut self, page: &model::Page) -> bool {
+        if self.words_pending.contains(&page.id) || !self.words_retried.insert(page.id.clone()) {
+            return false;
+        }
+        self.forget_words(page);
+        self.page_words(page);
+        true
     }
 
     /// Repérage en cours pour cette page ?
@@ -1185,6 +1207,8 @@ impl Papier {
     fn events(&mut self, ctx: &egui::Context) {
         self.watch_events();
         let mut received_event = false;
+        // Pages dont le texte a été relu : leurs positions de mots sont à refaire.
+        let mut stale_words: Vec<model::Page> = Vec::new();
         while let Ok(event) = self.events_rx.try_recv() {
             received_event = true;
             match event {
@@ -1200,6 +1224,7 @@ impl Papier {
                                     if let Some(text) = text.clone() {
                                         page.ocr = text;
                                         doc.modified_at = chrono::Utc::now();
+                                        stale_words.push(page.clone());
                                     }
                                 }
                                 // A text edited during OCR is intentionally left untouched.
@@ -1497,6 +1522,7 @@ impl Papier {
                                 match result {
                                     Ok(text) => {
                                         page.ocr = text;
+                                        stale_words.push(page.clone());
                                         success += 1
                                     }
                                     Err(e) => failure = Some(e),
@@ -1528,6 +1554,7 @@ impl Papier {
                             {
                                 if let Some(p) = doc.pages.iter_mut().find(|p| p.id == page) {
                                     p.ocr = text;
+                                    stale_words.push(p.clone());
                                     let _ = self.store.save_document(doc);
                                 }
                             }
@@ -1546,6 +1573,9 @@ impl Papier {
                     }
                 }
             }
+        }
+        for page in stale_words {
+            self.forget_words(&page);
         }
         if received_event {
             ctx.request_repaint();

@@ -1354,6 +1354,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 .on_hover_text("Supprimer le document")
                 .clicked()
             {
+                app.delete_page_modal = false;
                 app.delete_modal = true;
             }
             if primary(ui, "Édition  Éditer la page", true).clicked() {
@@ -1551,6 +1552,7 @@ fn editor(app: &mut Papier, ui: &mut egui::Ui) {
             space(ui, 18.0);
             if outline(ui, "Supprimer cette page").clicked() {
                 app.delete_page_modal = true;
+                app.delete_modal = true;
             }
             space(ui, 10.0);
             muted(
@@ -2317,6 +2319,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 ui.horizontal(|ui| {
                     if outline(ui, "Annuler").clicked() {
                         app.delete_modal = false;
+                        app.delete_page_modal = false;
                     }
                     if primary(ui, "Supprimer", true).clicked() {
                         if page_mode {
@@ -2347,12 +2350,14 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                             app.page_index = 0;
                         }
                         app.delete_modal = false;
+                        app.delete_page_modal = false;
                     }
                 });
             },
         );
         if !open {
             app.delete_modal = false;
+            app.delete_page_modal = false;
         }
     }
 }
@@ -2407,6 +2412,7 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
         }
         space(ui, 8.0);
         if outline(ui, "Supprimer le document").clicked() {
+            app.delete_page_modal = false;
             app.delete_modal = true;
             app.more_menu = false;
         }
@@ -2821,7 +2827,25 @@ fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], u
         }
         return;
     };
-    for word in crate::words::matching(&found, terms) {
+    let boxes = crate::words::matching(&found, terms);
+    if boxes.is_empty() {
+        // Mot présent dans le texte mais pas dans les positions : on refait le
+        // repérage une fois ; s'il ne le localise toujours pas, on le signale.
+        let message = if app.retry_words(page) || app.words_pending(&page.id) {
+            "Repérage des mots…"
+        } else {
+            "Mot trouvé dans le texte, mais pas localisé sur l'image"
+        };
+        ui.painter().text(
+            page_rect.right_top() + Vec2::new(-8.0, 8.0),
+            Align2::RIGHT_TOP,
+            message,
+            FontId::proportional(11.0),
+            colors::MUTED,
+        );
+        return;
+    }
+    for word in &boxes {
         if let Some([x0, y0, x1, y1]) = crate::words::displayed(word, page.rotation, page.crop) {
             let rect = Rect::from_min_max(
                 page_rect.min + Vec2::new(x0 * page_rect.width(), y0 * page_rect.height()),
