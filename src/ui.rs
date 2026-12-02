@@ -558,11 +558,48 @@ fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
                 app.help_modal = true;
             }
             ui.add_space(8.0);
-            label(ui, "Stocké sur cet appareil", 11.5, colors::MUTED);
-            ui.add_space(4.0);
-            label(ui, "•", 10.0, colors::GREEN);
+            if matches!(app.reference_status, crate::reference::Status::Off) {
+                label(ui, "Stocké sur cet appareil", 11.5, colors::MUTED);
+                ui.add_space(4.0);
+                label(ui, "•", 10.0, colors::GREEN);
+            } else {
+                // État du lieu de référence ; un clic ouvre les Préférences.
+                let color = reference_color(&app.reference_status);
+                let response = ui
+                    .add(
+                        egui::Label::new(
+                            egui::RichText::new(app.reference_status.text()).size(11.5).color(colors::MUTED),
+                        )
+                        .sense(Sense::click()),
+                    )
+                    .on_hover_text(match &app.reference_folder {
+                        Some(folder) => format!("Lieu de référence : {}", folder.display()),
+                        None => String::new(),
+                    });
+                if response.clicked() {
+                    app.settings_modal = true;
+                }
+                ui.add_space(4.0);
+                label(ui, "•", 10.0, color);
+            }
         });
     });
+}
+
+/// Couleur de l'état du lieu de référence.
+fn reference_color(status: &crate::reference::Status) -> Color32 {
+    use crate::reference::Status;
+    match status {
+        Status::Off | Status::UpToDate { .. } => colors::GREEN,
+        Status::Checking | Status::Pending | Status::Sending { .. } => colors::PRIMARY,
+        Status::Offline { pending: false } => colors::MUTED,
+        Status::Offline { pending: true } => Color32::from_rgb(190, 120, 40),
+        Status::NewerOnReference
+        | Status::NeedsConfirmation { .. }
+        | Status::Foreign
+        | Status::Unrecognized
+        | Status::Error(_) => Color32::from_rgb(170, 60, 60),
+    }
 }
 
 fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
@@ -2061,6 +2098,10 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
+            reference_settings(app, ui, &mut storage_action);
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 16.0);
             heading(ui, "Reconnaissance de texte", 17.0);
             space(ui, 12.0);
             muted(ui, "Langues utilisées pour les nouvelles reconnaissances.");
@@ -2210,7 +2251,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 }
                 if outline(ui, "Vérifier maintenant").clicked() {
                     app.skipped_version = None;
-                    app.start_update_check();
+                    app.start_update_check(true);
                     app.notify("Recherche d’une nouvelle version…", false);
                 }
             });
@@ -2234,6 +2275,26 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             Some("annuler") => {
                 app.storage_move_target = None;
                 app.storage_switch_target = None;
+                app.reference_recover_confirm = None;
+            }
+            Some("ref-choisir") => app.choose_reference(),
+            Some("ref-sync") => {
+                app.reference_error = None;
+                app.reference_command(crate::reference::Command::Now);
+            }
+            Some("ref-retirer") => app.disable_reference(),
+            Some("ref-forcer") => app.reference_command(crate::reference::Command::ForcePush),
+            Some("ref-recuperer") => app.recover_reference(false),
+            Some("ref-demande") => {
+                let other = matches!(
+                    app.reference_status,
+                    crate::reference::Status::Foreign | crate::reference::Status::Error(_)
+                );
+                app.reference_recover_confirm = Some(other);
+            }
+            Some("ref-confirmer") => {
+                let other = app.reference_recover_confirm.unwrap_or(false);
+                app.recover_reference(other);
             }
             _ => {}
         }
@@ -2248,6 +2309,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             app.settings_modal = false;
             app.storage_move_target = None;
             app.storage_switch_target = None;
+            app.reference_recover_confirm = None;
         }
     }
     if app.help_modal {
@@ -2359,6 +2421,103 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             app.delete_modal = false;
             app.delete_page_modal = false;
         }
+    }
+}
+
+/// Préférences : lieu de référence (NAS, disque externe).
+fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&'static str>) {
+    use crate::reference::Status;
+    heading(ui, "Lieu de référence", 17.0);
+    space(ui, 10.0);
+    muted(ui, "Une copie maîtresse de la base sur un NAS ou un disque externe. Papier travaille toujours sur la base locale : dès que le lieu de référence est joignable, vos modifications y sont recopiées. Hors réseau, elles sont envoyées à la connexion suivante.");
+    space(ui, 10.0);
+    let Some(folder) = app.reference_folder.clone() else {
+        if outline(ui, "Choisir un lieu de référence…").clicked() {
+            *action = Some("ref-choisir");
+        }
+        if let Some(error) = &app.reference_error {
+            space(ui, 10.0);
+            label(ui, error.clone(), 12.0, Color32::from_rgb(160, 60, 60));
+        }
+        return;
+    };
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(folder.to_string_lossy()).size(13.0).color(colors::TEXT).monospace(),
+        )
+        .selectable(true)
+        .wrap(),
+    );
+    space(ui, 6.0);
+    ui.horizontal(|ui| {
+        label(ui, "•", 10.0, reference_color(&app.reference_status));
+        label(ui, app.reference_status.text(), 12.5, colors::TEXT);
+    });
+    space(ui, 10.0);
+    ui.horizontal(|ui| {
+        if outline(ui, "Synchroniser maintenant").clicked() {
+            *action = Some("ref-sync");
+        }
+        if outline(ui, "Changer…").clicked() {
+            *action = Some("ref-choisir");
+        }
+        if outline(ui, "Ne plus utiliser")
+            .on_hover_text("Arrête la synchronisation. Le dossier de référence est laissé tel quel.")
+            .clicked()
+        {
+            *action = Some("ref-retirer");
+        }
+    });
+    match &app.reference_status {
+        Status::NewerOnReference => {
+            space(ui, 12.0);
+            muted(ui, "Le lieu de référence contient une version plus récente de la base. Papier va redémarrer pour la récupérer ; la base locale actuelle est conservée dans le dossier « _avant-recuperation » de la base.");
+            space(ui, 8.0);
+            if primary(ui, "Récupérer et redémarrer", true).clicked() {
+                *action = Some("ref-recuperer");
+            }
+        }
+        Status::NeedsConfirmation { .. } => {
+            space(ui, 12.0);
+            muted(ui, "Par prudence, l'envoi automatique est suspendu : la base locale contient beaucoup moins de documents que la référence. Si c'est voulu, envoyez-la ; la version actuelle de la référence sera conservée dans son dossier « _conflits ».");
+            space(ui, 8.0);
+            if outline(ui, "Envoyer quand même").clicked() {
+                *action = Some("ref-forcer");
+            }
+        }
+        Status::Foreign => {
+            space(ui, 12.0);
+            muted(ui, "Ce dossier contient la référence d'une autre base Papier : rien n'y est envoyé. Après une réinstallation, vous pouvez remplacer la base locale par celle de la référence.");
+        }
+        Status::Unrecognized => {
+            space(ui, 12.0);
+            muted(ui, "Ce dossier contient une base Papier qui n'est pas un lieu de référence : Papier n'y touche pas. Choisissez un autre dossier.");
+        }
+        _ => {}
+    }
+    space(ui, 12.0);
+    match app.reference_recover_confirm {
+        None => {
+            if subtle(ui, "Remplacer ma base locale par celle de la référence…").clicked() {
+                *action = Some("ref-demande");
+            }
+        }
+        Some(_) => {
+            muted(ui, "Papier va redémarrer et remplacer la base locale par celle du lieu de référence. La base locale actuelle n'est pas effacée : elle est conservée dans le dossier « _avant-recuperation » de la base.");
+            space(ui, 8.0);
+            ui.horizontal(|ui| {
+                if primary(ui, "Remplacer et redémarrer", true).clicked() {
+                    *action = Some("ref-confirmer");
+                }
+                if outline(ui, "Annuler").clicked() {
+                    *action = Some("annuler");
+                }
+            });
+        }
+    }
+    if let Some(error) = &app.reference_error {
+        space(ui, 10.0);
+        label(ui, error.clone(), 12.0, Color32::from_rgb(160, 60, 60));
     }
 }
 

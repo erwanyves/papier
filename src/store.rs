@@ -47,6 +47,8 @@ impl Store {
         if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='source_pdf'", [], |row| row.get::<_, usize>(0))? == 0 {
             conn.execute("ALTER TABLE documents ADD COLUMN source_pdf TEXT NOT NULL DEFAULT ''", [])?;
         }
+        // Identité de la base et compteur de modifications (lieu de référence).
+        crate::reference::prepare_database(&conn)?;
         Ok(Self { conn, root })
     }
 

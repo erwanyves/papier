@@ -6,6 +6,7 @@ pub mod paperwork_import;
 pub mod paperwork_worker;
 pub mod pdf;
 pub mod query;
+pub mod reference;
 pub mod platform;
 #[cfg(windows)]
 pub mod scanner;

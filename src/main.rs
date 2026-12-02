@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, storage, store, thumbs, update, watch_import, words};
+pub use papier::{model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -8,7 +8,7 @@ use crate::model::{Document, OcrLanguage, ScanDevice, ScanSource, SideTab, Tag, 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use store::Store;
 enum Event {
     OcrProgress {
@@ -47,6 +47,8 @@ enum Event {
         result: Result<PathBuf, String>,
     },
     UpdateAvailable(update::Available),
+    /// Résultat d'une vérification demandée à la main : à jour, ou erreur.
+    UpdateChecked(Result<(), String>),
     PdfTextsRepaired(Result<(usize, usize, usize), String>),
     /// Positions des mots d'une page (vide si le repérage a échoué).
     Words {
@@ -190,6 +192,14 @@ pub struct Papier {
     pub storage_switch_target: Option<PathBuf>,
     pub storage_progress: Option<(usize, usize)>,
     pub storage_error: Option<String>,
+    /// Lieu de référence (NAS, disque externe) : fil de synchronisation et état.
+    reference_worker: Option<reference::Worker>,
+    pub reference_folder: Option<PathBuf>,
+    pub reference_status: reference::Status,
+    pub reference_error: Option<String>,
+    /// Remplacement de la base locale par la référence en attente de
+    /// confirmation (`true` : la référence appartient à une autre base).
+    pub reference_recover_confirm: Option<bool>,
     pub check_updates: bool,
     pub skipped_version: Option<String>,
     /// Nouvelle version proposée dans le bandeau.
@@ -279,6 +289,22 @@ impl Papier {
             settings.auto_import,
             settings.ocr_language,
         );
+        // Lieu de référence : pas de synchronisation d'une base temporaire.
+        let reference_settings = reference::Settings::load(&reference::settings_file());
+        let reference_worker = (startup_error.is_none()
+            && screenshot.is_none()
+            && !storage::forced_by_environment())
+        .then(|| {
+            let repaint = cc.egui_ctx.clone();
+            reference::start(store.root.clone(), reference::settings_file(), move || {
+                repaint.request_repaint()
+            })
+        });
+        let reference_status = match (&reference_settings.dossier, &reference_worker) {
+            (None, _) => reference::Status::Off,
+            (Some(_), Some(_)) => reference::Status::Checking,
+            (Some(_), None) => reference::Status::Error("base temporaire, synchronisation suspendue".into()),
+        };
         let mut app = Self {
             store,
             documents,
@@ -365,6 +391,11 @@ impl Papier {
             storage_switch_target: None,
             storage_progress: None,
             storage_error: None,
+            reference_worker,
+            reference_folder: reference_settings.dossier,
+            reference_status,
+            reference_error: None,
+            reference_recover_confirm: None,
             check_updates: settings.check_updates,
             skipped_version: settings.skipped_version.clone(),
             update_available: None,
@@ -380,7 +411,7 @@ impl Papier {
             app.search_focus = false;
         }
         if app.check_updates && screenshot.is_none() {
-            app.start_update_check();
+            app.start_update_check(false);
         }
         if repaired_tags > 0 {
             app.notify(format!("{repaired_tags} étiquette(s) Paperwork mal nommée(s) corrigée(s) (« ,rgb(… » retiré)."), false);
@@ -696,17 +727,29 @@ impl Papier {
         }
     }
 
-    /// Contrôle discret, en arrière-plan : sans réseau, rien ne s'affiche.
-    pub fn start_update_check(&self) {
+    /// Contrôle en arrière-plan. Au démarrage (`manual` faux) il est discret :
+    /// sans réseau, rien ne s'affiche. Demandé à la main, il dit toujours ce
+    /// qu'il a trouvé : nouvelle version, « à jour » ou la raison de l'échec.
+    pub fn start_update_check(&self, manual: bool) {
         let tx = self.events_tx.clone();
         let ctx = self.egui_context.clone();
-        std::thread::spawn(move || match update::check() {
-            Ok(Some(found)) => {
-                let _ = tx.send(Event::UpdateAvailable(found));
-                ctx.request_repaint();
+        std::thread::spawn(move || {
+            match update::check() {
+                Ok(Some(found)) => {
+                    let _ = tx.send(Event::UpdateAvailable(found));
+                }
+                Ok(None) if manual => {
+                    let _ = tx.send(Event::UpdateChecked(Ok(())));
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    eprintln!("Contrôle des mises à jour : {error:#}");
+                    if manual {
+                        let _ = tx.send(Event::UpdateChecked(Err(format!("{error:#}"))));
+                    }
+                }
             }
-            Ok(None) => {}
-            Err(error) => eprintln!("Contrôle des mises à jour : {error:#}"),
+            ctx.request_repaint();
         });
     }
 
@@ -975,8 +1018,108 @@ impl Papier {
         }
     }
 
+    /// Nouvel état du fil de synchronisation avec le lieu de référence.
+    fn reference_events(&mut self) {
+        let mut latest = None;
+        if let Some(worker) = &self.reference_worker {
+            while let Ok(status) = worker.statuses.try_recv() {
+                latest = Some(status);
+            }
+        }
+        let Some(status) = latest else {
+            return;
+        };
+        if status != self.reference_status {
+            match &status {
+                reference::Status::NewerOnReference => self.notify(
+                    "Le lieu de référence contient une version plus récente de la base : récupérez-la depuis les Préférences.",
+                    false,
+                ),
+                reference::Status::NeedsConfirmation { .. }
+                | reference::Status::Foreign
+                | reference::Status::Unrecognized => self.notify(status.text(), true),
+                _ => {}
+            }
+        }
+        self.reference_status = status;
+    }
+
+    pub fn reference_command(&self, command: reference::Command) {
+        if let Some(worker) = &self.reference_worker {
+            let _ = worker.commands.send(command);
+        }
+    }
+
+    /// « Choisir un lieu de référence… » / « Changer… ».
+    pub fn choose_reference(&mut self) {
+        self.reference_error = None;
+        self.reference_recover_confirm = None;
+        let Some(chosen) = rfd::FileDialog::new()
+            .set_title("Lieu de référence de Papier (NAS, disque externe)")
+            .pick_folder()
+        else {
+            return;
+        };
+        let root = self.store.root.clone();
+        let result = reference::local_identity(&root)
+            .and_then(|identity| reference::reference_target(&root, &chosen, &identity))
+            .and_then(|target| {
+                reference::configure(&reference::settings_file(), Some(&target)).map(|()| target)
+            });
+        match result {
+            Ok(target) => {
+                self.notify(format!("Lieu de référence : {}", target.display()), false);
+                self.reference_folder = Some(target);
+                self.reference_status = reference::Status::Checking;
+                self.reference_command(reference::Command::Reload);
+            }
+            Err(error) => self.reference_error = Some(format!("{error:#}")),
+        }
+    }
+
+    /// « Ne plus utiliser » : le dossier de référence est laissé tel quel.
+    pub fn disable_reference(&mut self) {
+        self.reference_error = None;
+        self.reference_recover_confirm = None;
+        match reference::configure(&reference::settings_file(), None) {
+            Ok(()) => {
+                self.reference_folder = None;
+                self.reference_status = reference::Status::Off;
+                self.reference_command(reference::Command::Reload);
+            }
+            Err(error) => self.reference_error = Some(format!("{error:#}")),
+        }
+    }
+
+    /// Remplace la base locale par celle du lieu de référence : Papier
+    /// redémarre et fait la copie avant d'ouvrir la base.
+    pub fn recover_reference(&mut self, other_library: bool) {
+        self.reference_recover_confirm = None;
+        if let Some(reason) = self.storage_busy() {
+            self.reference_error = Some(reason.to_string());
+            return;
+        }
+        let _ = self.watch_commands.send(watch_import::WatchCommand::Stop);
+        self.reference_command(reference::Command::Stop);
+        let mut arguments = vec![std::ffi::OsString::from("--recuperer-reference")];
+        if other_library {
+            arguments.push("--autre-base".into());
+        }
+        self.restart_with(arguments);
+    }
+
     /// Relance Papier (nouvel emplacement de base) et ferme cette fenêtre.
     fn restart(&mut self, moved_from: Option<&Path>) {
+        let mut arguments = Vec::new();
+        if let Some(old) = moved_from {
+            arguments.push(std::ffi::OsString::from("--moved-from"));
+            arguments.push(old.as_os_str().to_os_string());
+        }
+        self.restart_with(arguments);
+    }
+
+    /// Relance Papier avec `arguments` et ferme cette fenêtre.
+    fn restart_with(&mut self, arguments: Vec<std::ffi::OsString>) {
         let mut command = match std::env::current_exe() {
             Ok(exe) => std::process::Command::new(exe),
             Err(error) => {
@@ -984,9 +1127,7 @@ impl Papier {
                 return;
             }
         };
-        if let Some(old) = moved_from {
-            command.arg("--moved-from").arg(old);
-        }
+        command.args(arguments);
         if let Err(error) = command.spawn() {
             self.notify(format!("Redémarrage impossible ({error}) : relancez Papier."), true);
             return;
@@ -1317,6 +1458,13 @@ impl Papier {
                         self.update_available = Some(found);
                     }
                 }
+                Event::UpdateChecked(result) => match result {
+                    Ok(()) => self.notify(
+                        format!("Papier {} est la version la plus récente.", update::current_version()),
+                        false,
+                    ),
+                    Err(error) => self.notify(format!("Vérification des mises à jour impossible : {error}"), true),
+                },
                 Event::PdfTextsRepaired(result) => {
                     self.work = Work::Idle;
                     match result {
@@ -1590,6 +1738,7 @@ impl eframe::App for Papier {
         self.follow_monitor(ctx, _frame);
         self.events(ctx);
         self.watch_events();
+        self.reference_events();
         self.thumb_results(ctx);
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
         if self.paperwork_progress.is_some() || self.ocr_reread_progress.is_some() {
@@ -1885,10 +2034,17 @@ fn main() -> eframe::Result {
     let mut scan_test = false;
     let mut scan_ui_test = false;
     let mut moved_from: Option<PathBuf> = None;
+    let mut recover = false;
+    let mut other_library = false;
     while let Some(arg) = args.next() {
         if arg == "--moved-from" {
             moved_from = args.next().map(PathBuf::from);
             continue;
+        }
+        if arg == "--recuperer-reference" {
+            recover = true;
+        } else if arg == "--autre-base" {
+            other_library = true;
         }
         if arg == "--screenshot" {
             screenshot = args.next().map(PathBuf::from);
@@ -1906,6 +2062,8 @@ fn main() -> eframe::Result {
     if scan_test {
         return real_scan_test();
     }
+    // Récupération depuis le lieu de référence : avant toute ouverture de la base.
+    let recovery = recover.then(|| recover_from_reference(other_library));
     let automatic = screenshot.is_some() || scan_ui_test;
     let viewport = egui::ViewportBuilder::default()
         .with_title("Papier — Mes documents")
@@ -1939,6 +2097,14 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let mut app = Papier::new(cc, screenshot.clone());
+            match &recovery {
+                Some(Ok(message)) => app.notify(message.clone(), false),
+                Some(Err(error)) => {
+                    app.reference_error = Some(error.clone());
+                    app.notify(error.clone(), true);
+                }
+                None => {}
+            }
             if let Some(old) = &moved_from {
                 if app.storage_error.is_none() {
                     app.notify(
@@ -1962,6 +2128,97 @@ fn main() -> eframe::Result {
     )
 }
 
+
+/// Progression partagée de la récupération : fait, total, résultat final.
+type RecoveryProgress = Arc<Mutex<(usize, usize, Option<Result<String, String>>)>>;
+
+/// Petite fenêtre affichée pendant la récupération depuis le lieu de référence.
+struct RecoveryWindow {
+    progress: RecoveryProgress,
+}
+
+impl eframe::App for RecoveryWindow {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let (done, total, finished) = self
+            .progress
+            .lock()
+            .map(|p| (p.0, p.1, p.2.is_some()))
+            .unwrap_or((0, 0, true));
+        if finished {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_space(8.0);
+            ui.heading("Récupération de la base");
+            ui.add_space(10.0);
+            if total > 0 {
+                ui.add(
+                    egui::ProgressBar::new(done as f32 / total as f32)
+                        .text(format!("{done} / {total} fichiers")),
+                );
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Copie de la base depuis le lieu de référence…");
+                });
+            }
+            ui.add_space(10.0);
+            ui.label("Papier s'ouvrira une fois la copie vérifiée.");
+        });
+        ctx.request_repaint_after(std::time::Duration::from_millis(150));
+    }
+}
+
+/// Remplace la base locale par celle du lieu de référence (base locale fermée),
+/// avec une fenêtre de progression. Renvoie le message à afficher ensuite.
+fn recover_from_reference(other_library: bool) -> Result<String, String> {
+    let settings_path = reference::settings_file();
+    let Some(folder) = reference::Settings::load(&settings_path).dossier else {
+        return Err("Récupération impossible : aucun lieu de référence n'est configuré.".into());
+    };
+    let root = storage::resolve_root();
+    let progress: RecoveryProgress = Arc::new(Mutex::new((0, 0, None)));
+    let shared = progress.clone();
+    let worker = std::thread::spawn(move || {
+        let result = reference::pull(&root, &folder, &settings_path, other_library, &mut |done, total| {
+            if let Ok(mut p) = shared.lock() {
+                p.0 = done;
+                p.1 = total;
+            }
+        })
+        .map(|report| match report.kept {
+            Some(kept) => format!(
+                "Base récupérée depuis le lieu de référence. L'ancienne base locale est conservée dans {}.",
+                kept.display()
+            ),
+            None => "Base récupérée depuis le lieu de référence.".to_string(),
+        })
+        .map_err(|error| format!("Récupération impossible : {error:#}. La base locale n'a pas été remplacée."));
+        if let Ok(mut p) = shared.lock() {
+            p.2 = Some(result);
+        }
+    });
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Papier — Récupération")
+            .with_inner_size([480.0, 170.0])
+            .with_resizable(false)
+            .with_icon(window_icon()),
+        renderer: eframe::Renderer::Glow,
+        run_and_return: true,
+        ..Default::default()
+    };
+    let window_progress = progress.clone();
+    let _ = eframe::run_native(
+        "Papier — récupération",
+        options,
+        Box::new(move |_| Ok(Box::new(RecoveryWindow { progress: window_progress }))),
+    );
+    // Fenêtre fermée avant la fin : on attend tout de même la copie.
+    let _ = worker.join();
+    let result = progress.lock().ok().and_then(|p| p.2.clone());
+    result.unwrap_or_else(|| Err("Récupération interrompue.".into()))
+}
 
 /// Si la fenêtre (non maximisée) est plus grande que l'écran qui la contient,
 /// la ramène à 92 % de cet écran pour que la barre de titre reste accessible.
