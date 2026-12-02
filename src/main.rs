@@ -75,6 +75,15 @@ fn start_watch(root: PathBuf, folder: PathBuf, enabled: bool, language: OcrLangu
 }
 
 
+/// Fermeture de Papier avec un lieu de référence : la fenêtre reste ouverte le
+/// temps d'envoyer les derniers changements.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Closing {
+    Open,
+    Finishing(std::time::Instant),
+    Done,
+}
+
 /// État du formulaire « Recherche avancée ».
 #[derive(Clone)]
 pub struct AdvancedSearch {
@@ -200,6 +209,12 @@ pub struct Papier {
     /// Remplacement de la base locale par la référence en attente de
     /// confirmation (`true` : la référence appartient à une autre base).
     pub reference_recover_confirm: Option<bool>,
+    /// Papier est aussi ouvert sur un autre PC relié à la même référence.
+    pub reference_elsewhere: Option<reference::Presence>,
+    /// Ouvert en lecture seule parce que Papier est ouvert sur cet autre PC.
+    pub read_only: Option<reference::Presence>,
+    /// Fermeture : dernier envoi vers la référence avant de fermer la fenêtre.
+    pub closing: Closing,
     pub check_updates: bool,
     pub skipped_version: Option<String>,
     /// Nouvelle version proposée dans le bandeau.
@@ -218,7 +233,11 @@ pub struct Papier {
 }
 
 impl Papier {
-    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        screenshot: Option<PathBuf>,
+        read_only: Option<reference::Presence>,
+    ) -> Self {
         ui::setup(&cc.egui_ctx);
         let root = storage::resolve_root();
         // Une base choisie par l'utilisateur doit exister : si le disque ou le
@@ -242,9 +261,13 @@ impl Papier {
             ),
         };
         // Étiquettes Paperwork mal nommées par les anciennes versions (« nom,rgb(… »).
-        let repaired_tags = store.repair_tag_names().unwrap_or(0);
+        let repaired_tags = if read_only.is_some() { 0 } else { store.repair_tag_names().unwrap_or(0) };
+        if read_only.is_some() {
+            // Lecture seule : SQLite refuse toute écriture dans la base.
+            let _ = store.conn.execute_batch("PRAGMA query_only=ON;");
+        }
         let mut documents = store.documents().unwrap_or_default();
-        if documents.is_empty() {
+        if documents.is_empty() && read_only.is_none() {
             for (title, tag_name, color, pages) in [
                 ("Reçu de classement", "Administratif", "6B7C93", 3u32),
                 ("Notes de rangement", "Personnel", "4C8B78", 1u32),
@@ -286,12 +309,13 @@ impl Papier {
         let (watch_commands, watch_events, watch_thread) = start_watch(
             store.root.clone(),
             settings.scan_folder.clone(),
-            settings.auto_import,
+            settings.auto_import && read_only.is_none(),
             settings.ocr_language,
         );
         // Lieu de référence : pas de synchronisation d'une base temporaire.
         let reference_settings = reference::Settings::load(&reference::settings_file());
         let reference_worker = (startup_error.is_none()
+            && read_only.is_none()
             && screenshot.is_none()
             && !storage::forced_by_environment())
         .then(|| {
@@ -302,6 +326,7 @@ impl Papier {
         });
         let reference_status = match (&reference_settings.dossier, &reference_worker) {
             (None, _) => reference::Status::Off,
+            (Some(_), None) if read_only.is_some() => reference::Status::Off,
             (Some(_), Some(_)) => reference::Status::Checking,
             (Some(_), None) => reference::Status::Error("base temporaire, synchronisation suspendue".into()),
         };
@@ -396,6 +421,9 @@ impl Papier {
             reference_status,
             reference_error: None,
             reference_recover_confirm: None,
+            reference_elsewhere: None,
+            read_only,
+            closing: Closing::Open,
             check_updates: settings.check_updates,
             skipped_version: settings.skipped_version.clone(),
             update_available: None,
@@ -441,6 +469,9 @@ impl Papier {
     }
 
     fn persist_preferences(&self) {
+        if self.read_only.is_some() {
+            return;
+        }
         model::AppSettings {
             data_dir: self.store.root.clone(),
             ocr_language: self.ocr_language,
@@ -478,6 +509,9 @@ impl Papier {
     }
 
     pub fn start_paperwork_import(&mut self) {
+        if self.refuse_in_read_only() {
+            return;
+        }
         if self.paperwork_progress.is_some() {
             self.notify("L’import Paperwork est déjà en cours.", true);
             return;
@@ -516,6 +550,9 @@ impl Papier {
     }
 
     pub fn start_ocr_reread(&mut self, paperwork_only: bool) {
+        if self.refuse_in_read_only() {
+            return;
+        }
         if self.ocr_reread_progress.is_some() {
             self.notify("Une relecture OCR est déjà en cours.", true);
             self.ocr_reread_modal = true;
@@ -800,7 +837,22 @@ impl Papier {
     }
 
     pub fn notify(&mut self, message: impl Into<String>, error: bool) {
-        self.toast = Some((message.into(), error, std::time::Instant::now()));
+        let mut message = message.into();
+        if error && self.read_only.is_some() && message.contains("readonly") {
+            message = "Lecture seule : cette modification n'est pas enregistrée.".into();
+        }
+        self.toast = Some((message, error, std::time::Instant::now()));
+    }
+
+    /// Lecture seule : refuse une action qui ajouterait des pages ou du texte.
+    fn refuse_in_read_only(&mut self) -> bool {
+        let Some(other) = &self.read_only else { return false };
+        let message = format!(
+            "Lecture seule : Papier est ouvert sur {}. Fermez-le là-bas, puis « Rouvrir normalement ».",
+            other.poste
+        );
+        self.notify(message, true);
+        true
     }
     /// Transforme en textures les vignettes terminées par les fils d'arrière-plan.
     fn thumb_results(&mut self, ctx: &egui::Context) {
@@ -838,6 +890,9 @@ impl Papier {
         if paths.is_empty() {
             return;
         }
+        if self.refuse_in_read_only() {
+            return;
+        }
         self.work = Work::Importing;
         let root = self.store.root.clone();
         let tx = self.events_tx.clone();
@@ -851,6 +906,9 @@ impl Papier {
 
     pub fn append_import(&mut self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
+            return;
+        }
+        if self.refuse_in_read_only() {
             return;
         }
         let Some(mut document) = self.selected_doc().cloned() else {
@@ -877,6 +935,9 @@ impl Papier {
     /// copiés dans la base (pages, texte et fichier d'origine) ; les fichiers
     /// déposés ne sont ni déplacés ni modifiés.
     pub fn receive_dropped(&mut self, paths: Vec<PathBuf>) {
+        if self.refuse_in_read_only() {
+            return;
+        }
         if self.storage_progress.is_some() {
             self.notify("Déplacement de la base en cours : réessayez une fois terminé.", true);
             return;
@@ -1021,10 +1082,30 @@ impl Papier {
     /// Nouvel état du fil de synchronisation avec le lieu de référence.
     fn reference_events(&mut self) {
         let mut latest = None;
+        let mut finished = false;
+        let mut elsewhere = None;
         if let Some(worker) = &self.reference_worker {
-            while let Ok(status) = worker.statuses.try_recv() {
-                latest = Some(status);
+            loop {
+                match worker.statuses.try_recv() {
+                    Ok(reference::Status::Finished) => finished = true,
+                    Ok(status) => latest = Some(status),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        finished = true;
+                        break;
+                    }
+                }
             }
+            elsewhere = worker.elsewhere.lock().ok().and_then(|shared| shared.clone());
+        }
+        if elsewhere.is_some() && self.reference_elsewhere.is_none() {
+            if let Some(other) = &elsewhere {
+                self.notify(format!("Papier est aussi ouvert sur {}.", other.poste), true);
+            }
+        }
+        self.reference_elsewhere = elsewhere;
+        if finished && matches!(self.closing, Closing::Finishing(_)) {
+            self.close_now();
         }
         let Some(status) = latest else {
             return;
@@ -1032,7 +1113,7 @@ impl Papier {
         if status != self.reference_status {
             match &status {
                 reference::Status::NewerOnReference => self.notify(
-                    "Le lieu de référence contient une version plus récente de la base : récupérez-la depuis les Préférences.",
+                    "Le lieu de référence contient une version plus récente de la base : fermez puis rouvrez Papier pour la récupérer.",
                     false,
                 ),
                 reference::Status::NeedsConfirmation { .. }
@@ -1108,6 +1189,41 @@ impl Papier {
         self.restart_with(arguments);
     }
 
+    /// Demande de fermeture de la fenêtre. Avec un lieu de référence, Papier
+    /// envoie d'abord les derniers changements : renvoie `true` si la fermeture
+    /// doit attendre.
+    fn begin_closing(&mut self) -> bool {
+        match self.closing {
+            Closing::Done => false,
+            Closing::Finishing(_) => true,
+            Closing::Open => {
+                if self.reference_worker.is_none() || self.reference_folder.is_none() {
+                    self.closing = Closing::Done;
+                    return false;
+                }
+                // Plus d'import automatique pendant le dernier envoi.
+                let _ = self.watch_commands.send(watch_import::WatchCommand::Stop);
+                self.reference_command(reference::Command::Finish);
+                self.closing = Closing::Finishing(std::time::Instant::now());
+                true
+            }
+        }
+    }
+
+    /// Ferme la fenêtre sans attendre (ou une fois l'envoi terminé).
+    pub fn close_now(&mut self) {
+        if matches!(self.closing, Closing::Finishing(_)) {
+            self.reference_command(reference::Command::Stop);
+        }
+        self.closing = Closing::Done;
+        self.egui_context.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    /// Lecture seule : relance Papier, qui vérifie à nouveau si l'autre PC l'a fermé.
+    pub fn reopen(&mut self) {
+        self.restart_with(Vec::new());
+    }
+
     /// Relance Papier (nouvel emplacement de base) et ferme cette fenêtre.
     fn restart(&mut self, moved_from: Option<&Path>) {
         let mut arguments = Vec::new();
@@ -1132,10 +1248,15 @@ impl Papier {
             self.notify(format!("Redémarrage impossible ({error}) : relancez Papier."), true);
             return;
         }
+        self.reference_command(reference::Command::Stop);
+        self.closing = Closing::Done;
         self.egui_context.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     pub fn spawn_ocr(&mut self, only_page: bool) {
+        if self.refuse_in_read_only() {
+            return;
+        }
         let Some(doc) = self.selected_doc().cloned() else {
             return;
         };
@@ -1260,6 +1381,9 @@ impl Papier {
     }
 
     pub fn start_scan(&mut self) {
+        if self.refuse_in_read_only() {
+            return;
+        }
         let Some(device) = self.scanners.get(self.selected_scanner).cloned() else {
             return;
         };
@@ -1739,6 +1863,12 @@ impl eframe::App for Papier {
         self.events(ctx);
         self.watch_events();
         self.reference_events();
+        if ctx.input(|input| input.viewport().close_requested()) && self.begin_closing() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if matches!(self.closing, Closing::Finishing(_)) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
         self.thumb_results(ctx);
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
         if self.paperwork_progress.is_some() || self.ocr_reread_progress.is_some() {
@@ -2062,9 +2192,24 @@ fn main() -> eframe::Result {
     if scan_test {
         return real_scan_test();
     }
-    // Récupération depuis le lieu de référence : avant toute ouverture de la base.
-    let recovery = recover.then(|| recover_from_reference(other_library));
     let automatic = screenshot.is_some() || scan_ui_test;
+    // Lieu de référence : avant toute ouverture de la base, récupération
+    // (demandée, ou automatique si la référence est plus récente) et
+    // vérification qu'aucun autre PC n'utilise Papier.
+    let mut read_only = None;
+    let recovery = if recover {
+        Some(recover_from_reference(other_library, None))
+    } else if !automatic && !storage::forced_by_environment() {
+        match startup_with_reference() {
+            Some(Startup { recovery, read_only: presence }) => {
+                read_only = presence;
+                recovery
+            }
+            None => return Ok(()),
+        }
+    } else {
+        None
+    };
     let viewport = egui::ViewportBuilder::default()
         .with_title("Papier — Mes documents")
         // Taille « restaurée » modeste : avec la mise à l'échelle Windows (125–175 %),
@@ -2096,7 +2241,7 @@ fn main() -> eframe::Result {
         "Papier",
         options,
         Box::new(move |cc| {
-            let mut app = Papier::new(cc, screenshot.clone());
+            let mut app = Papier::new(cc, screenshot.clone(), read_only.clone());
             match &recovery {
                 Some(Ok(message)) => app.notify(message.clone(), false),
                 Some(Err(error)) => {
@@ -2129,12 +2274,118 @@ fn main() -> eframe::Result {
 }
 
 
+/// Ce qui précède l'ouverture de Papier quand un lieu de référence est configuré.
+struct Startup {
+    recovery: Option<Result<String, String>>,
+    read_only: Option<reference::Presence>,
+}
+
+/// Vérifie le lieu de référence avant d'ouvrir la base locale. `None` :
+/// l'utilisateur a choisi de quitter.
+fn startup_with_reference() -> Option<Startup> {
+    let nothing = Startup { recovery: None, read_only: None };
+    let root = storage::resolve_root();
+    if !storage::contains_database(&root) {
+        return Some(nothing);
+    }
+    let Some(check) = reference::startup_check(&root, &reference::settings_file()) else {
+        return Some(nothing);
+    };
+    let mut read_only = None;
+    if let Some(other) = &check.elsewhere {
+        match ask_open_elsewhere(other) {
+            ElsewhereChoice::Quit => return None,
+            ElsewhereChoice::ReadOnly => read_only = Some(other.clone()),
+            ElsewhereChoice::OpenAnyway => {
+                let _ = reference::claim_presence(&check.reference);
+            }
+        }
+    }
+    let recovery = check.pull.map(|conflict| recover_from_reference(false, Some(conflict)));
+    Some(Startup { recovery, read_only })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ElsewhereChoice {
+    ReadOnly,
+    OpenAnyway,
+    Quit,
+}
+
+/// Petite fenêtre « Papier est ouvert sur un autre PC ».
+struct ElsewhereWindow {
+    presence: reference::Presence,
+    choice: Arc<Mutex<Option<ElsewhereChoice>>>,
+}
+
+impl eframe::App for ElsewhereWindow {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let mut chosen = None;
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_space(8.0);
+            ui.heading(format!("Papier est ouvert sur {}", self.presence.poste));
+            ui.add_space(10.0);
+            ui.label(format!(
+                "Papier est ouvert sur {} depuis {}. Un seul PC doit utiliser la base à la fois : sinon, les modifications de l'un remplaceront celles de l'autre.",
+                self.presence.poste,
+                self.presence.since_text()
+            ));
+            ui.add_space(6.0);
+            ui.label("En lecture seule, vous consultez vos documents sans rien modifier. « Ouvrir quand même » sert si Papier a été mal fermé sur l'autre PC (plantage, coupure).");
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                if ui.button("Ouvrir en lecture seule").clicked() {
+                    chosen = Some(ElsewhereChoice::ReadOnly);
+                }
+                if ui.button("Ouvrir quand même").clicked() {
+                    chosen = Some(ElsewhereChoice::OpenAnyway);
+                }
+                if ui.button("Quitter").clicked() {
+                    chosen = Some(ElsewhereChoice::Quit);
+                }
+            });
+        });
+        if let Some(choice) = chosen {
+            if let Ok(mut shared) = self.choice.lock() {
+                *shared = Some(choice);
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+}
+
+/// Demande quoi faire quand Papier est ouvert sur un autre PC (fenêtre
+/// fermée sans choisir : on quitte).
+fn ask_open_elsewhere(presence: &reference::Presence) -> ElsewhereChoice {
+    let choice = Arc::new(Mutex::new(None));
+    let shared = choice.clone();
+    let presence = presence.clone();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Papier — Base en cours d'utilisation")
+            .with_inner_size([560.0, 230.0])
+            .with_resizable(false)
+            .with_icon(window_icon()),
+        renderer: eframe::Renderer::Glow,
+        run_and_return: true,
+        ..Default::default()
+    };
+    let _ = eframe::run_native(
+        "Papier — base en cours d'utilisation",
+        options,
+        Box::new(move |_| Ok(Box::new(ElsewhereWindow { presence, choice: shared }))),
+    );
+    let result = choice.lock().ok().and_then(|c| *c);
+    result.unwrap_or(ElsewhereChoice::Quit)
+}
+
 /// Progression partagée de la récupération : fait, total, résultat final.
 type RecoveryProgress = Arc<Mutex<(usize, usize, Option<Result<String, String>>)>>;
 
 /// Petite fenêtre affichée pendant la récupération depuis le lieu de référence.
 struct RecoveryWindow {
     progress: RecoveryProgress,
+    title: &'static str,
 }
 
 impl eframe::App for RecoveryWindow {
@@ -2149,7 +2400,7 @@ impl eframe::App for RecoveryWindow {
         }
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(8.0);
-            ui.heading("Récupération de la base");
+            ui.heading(self.title);
             ui.add_space(10.0);
             if total > 0 {
                 ui.add(
@@ -2171,7 +2422,9 @@ impl eframe::App for RecoveryWindow {
 
 /// Remplace la base locale par celle du lieu de référence (base locale fermée),
 /// avec une fenêtre de progression. Renvoie le message à afficher ensuite.
-fn recover_from_reference(other_library: bool) -> Result<String, String> {
+/// `automatic` : mise à jour faite à l'ouverture parce que la référence est
+/// plus récente (`Some(true)` : la base locale avait aussi changé).
+fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Result<String, String> {
     let settings_path = reference::settings_file();
     let Some(folder) = reference::Settings::load(&settings_path).dossier else {
         return Err("Récupération impossible : aucun lieu de référence n'est configuré.".into());
@@ -2186,21 +2439,29 @@ fn recover_from_reference(other_library: bool) -> Result<String, String> {
                 p.1 = total;
             }
         })
-        .map(|report| match report.kept {
-            Some(kept) => format!(
+        .map(|report| match (automatic, report.kept) {
+            (Some(true), Some(kept)) => format!(
+                "Base mise à jour depuis le lieu de référence, plus récente. Les modifications faites ici sans connexion sont conservées dans {}.",
+                kept.display()
+            ),
+            (Some(_), _) => "Base mise à jour depuis le lieu de référence.".to_string(),
+            (None, Some(kept)) => format!(
                 "Base récupérée depuis le lieu de référence. L'ancienne base locale est conservée dans {}.",
                 kept.display()
             ),
-            None => "Base récupérée depuis le lieu de référence.".to_string(),
+            (None, None) => "Base récupérée depuis le lieu de référence.".to_string(),
         })
-        .map_err(|error| format!("Récupération impossible : {error:#}. La base locale n'a pas été remplacée."));
+        .map_err(|error| match automatic {
+            Some(_) => format!("Mise à jour depuis le lieu de référence impossible : {error:#}. Papier s'ouvre sur la base locale."),
+            None => format!("Récupération impossible : {error:#}. La base locale n'a pas été remplacée."),
+        });
         if let Ok(mut p) = shared.lock() {
             p.2 = Some(result);
         }
     });
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Papier — Récupération")
+            .with_title(if automatic.is_some() { "Papier — Mise à jour" } else { "Papier — Récupération" })
             .with_inner_size([480.0, 170.0])
             .with_resizable(false)
             .with_icon(window_icon()),
@@ -2209,10 +2470,11 @@ fn recover_from_reference(other_library: bool) -> Result<String, String> {
         ..Default::default()
     };
     let window_progress = progress.clone();
+    let title = if automatic.is_some() { "Mise à jour de la base" } else { "Récupération de la base" };
     let _ = eframe::run_native(
         "Papier — récupération",
         options,
-        Box::new(move |_| Ok(Box::new(RecoveryWindow { progress: window_progress }))),
+        Box::new(move |_| Ok(Box::new(RecoveryWindow { progress: window_progress, title }))),
     );
     // Fenêtre fermée avant la fin : on attend tout de même la copie.
     let _ = worker.join();

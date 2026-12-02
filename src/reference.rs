@@ -15,6 +15,11 @@
 //!
 //! Rien n'est jamais effacé : les fichiers retirés d'un côté sont déplacés
 //! dans un dossier `_corbeille` daté.
+//!
+//! Plusieurs PC peuvent être reliés à la même référence, mais un seul utilise
+//! Papier à la fois : chacun pose un témoin « en cours d'utilisation » sur la
+//! référence pendant qu'il travaille, récupère la référence à l'ouverture si
+//! elle est plus récente et envoie ses derniers changements à la fermeture.
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OpenFlags};
@@ -22,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Fichier posé à la racine du lieu de référence : identité de la base et
@@ -33,6 +39,13 @@ const DATABASE: &str = "papier.sqlite3";
 const PAGES: &str = "pages";
 const PREFERENCES: &str = "preferences.json";
 const LOCK: &str = ".papier-verrou";
+/// Témoin « Papier est ouvert sur tel PC » (voir [`Presence`]).
+const PRESENCE: &str = "papier-en-cours.json";
+/// Un témoin qui n'a pas été rafraîchi depuis ce délai est abandonné
+/// (plantage, coupure de courant ou de réseau).
+pub const STALE_PRESENCE: Duration = Duration::from_secs(5 * 60);
+/// Rafraîchissement du témoin pendant un long envoi.
+const PRESENCE_REFRESH: Duration = Duration::from_secs(60);
 const TEMPORARY: &str = ".papier-tmp";
 /// Un verrou plus ancien est celui d'une synchronisation interrompue
 /// (une synchronisation en cours le rafraîchit toutes les 30 secondes).
@@ -446,6 +459,117 @@ impl Drop for Lock {
 }
 
 // ---------------------------------------------------------------------------
+// Témoin « en cours d'utilisation »
+// ---------------------------------------------------------------------------
+
+/// Témoin posé sur la référence par le PC qui utilise Papier : nom du PC,
+/// heure d'ouverture et dernier signe de vie (rafraîchi à chaque vérification).
+/// Retiré à la fermeture ; s'il n'est plus rafraîchi (plantage, coupure), il
+/// est considéré comme abandonné au bout de [`STALE_PRESENCE`].
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Presence {
+    pub poste: String,
+    pub depuis: String,
+    pub vu_le: String,
+}
+
+impl Presence {
+    fn new(depuis: &str) -> Self {
+        Self { poste: computer_name(), depuis: depuis.to_string(), vu_le: now_text() }
+    }
+
+    /// Témoin de ce PC (une instance précédente qui a planté, ou celle-ci).
+    pub fn is_mine(&self) -> bool {
+        self.poste.eq_ignore_ascii_case(&computer_name())
+    }
+
+    /// Rafraîchi depuis moins de [`STALE_PRESENCE`].
+    pub fn is_fresh(&self) -> bool {
+        let Some(seen) = parse_time(&self.vu_le) else { return false };
+        Utc::now().signed_duration_since(seen).to_std().map(|age| age < STALE_PRESENCE).unwrap_or(true)
+    }
+
+    /// « 14 h 32 », ou « le 01/12 à 14 h 32 » si ce n'est pas aujourd'hui.
+    pub fn since_text(&self) -> String {
+        let Some(time) = parse_time(&self.depuis) else { return "un moment".into() };
+        let local = time.with_timezone(&chrono::Local);
+        if local.date_naive() == chrono::Local::now().date_naive() {
+            local.format("%H h %M").to_string()
+        } else {
+            local.format("le %d/%m à %H h %M").to_string()
+        }
+    }
+}
+
+pub fn read_presence(reference: &Path) -> Option<Presence> {
+    let text = std::fs::read_to_string(reference.join(PRESENCE)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Témoin actif d'un autre PC, s'il y en a un.
+pub fn presence_elsewhere(reference: &Path) -> Option<Presence> {
+    read_presence(reference).filter(|presence| !presence.is_mine() && presence.is_fresh())
+}
+
+/// Pose le témoin de ce PC, en remplaçant celui d'un autre PC (« Ouvrir quand même »).
+pub fn claim_presence(reference: &Path) -> Result<()> {
+    let presence = Presence::new(&now_text());
+    write_atomic(&reference.join(PRESENCE), serde_json::to_string_pretty(&presence)?.as_bytes())
+}
+
+/// Rafraîchit le témoin de ce PC. Le témoin actif d'un autre PC n'est pas
+/// écrasé : il est renvoyé pour prévenir l'utilisateur.
+fn refresh_presence(reference: &Path, since: &str) -> Option<Presence> {
+    let current = read_presence(reference);
+    if let Some(other) = current.as_ref().filter(|p| !p.is_mine() && p.is_fresh()) {
+        return Some(other.clone());
+    }
+    let depuis = current.filter(Presence::is_mine).map(|p| p.depuis).unwrap_or_else(|| since.to_string());
+    if let Ok(text) = serde_json::to_string_pretty(&Presence::new(&depuis)) {
+        let _ = write_atomic(&reference.join(PRESENCE), text.as_bytes());
+    }
+    None
+}
+
+/// Retire le témoin de ce PC (fermeture de Papier).
+pub fn release_presence(reference: &Path) {
+    if read_presence(reference).is_some_and(|presence| presence.is_mine()) {
+        let _ = std::fs::remove_file(reference.join(PRESENCE));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Vérification à l'ouverture de Papier
+// ---------------------------------------------------------------------------
+
+/// Ce que Papier doit faire avant d'ouvrir la base locale.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StartupCheck {
+    pub reference: PathBuf,
+    /// Papier est ouvert sur un autre PC.
+    pub elsewhere: Option<Presence>,
+    /// La référence est plus récente : à récupérer (`true` : la base locale
+    /// avait aussi changé, elle sera conservée dans `_avant-recuperation`).
+    pub pull: Option<bool>,
+}
+
+/// Diagnostic d'ouverture (aucune écriture). `None` : pas de lieu de
+/// référence, référence injoignable ou base locale illisible.
+pub fn startup_check(root: &Path, settings_path: &Path) -> Option<StartupCheck> {
+    let settings = Settings::load(settings_path);
+    let reference = settings.dossier?;
+    if !reference.is_dir() {
+        return None;
+    }
+    let inspection = inspect(root, &reference, settings.etat.as_ref()).ok()?;
+    let pull = match inspection.plan {
+        Plan::Pull { conflict } => Some(conflict),
+        _ => None,
+    };
+    Some(StartupCheck { elsewhere: presence_elsewhere(&reference), pull, reference })
+}
+
+// ---------------------------------------------------------------------------
 // Choix du dossier de référence
 // ---------------------------------------------------------------------------
 
@@ -843,6 +967,8 @@ pub enum Status {
     Foreign,
     Unrecognized,
     Error(String),
+    /// Dernier envoi terminé (ou impossible) : Papier peut se fermer.
+    Finished,
 }
 
 impl Status {
@@ -870,6 +996,7 @@ impl Status {
             Status::Foreign => "La référence contient une autre base".into(),
             Status::Unrecognized => "Dossier de référence non reconnu".into(),
             Status::Error(error) => format!("Synchronisation impossible : {error}"),
+            Status::Finished => "Synchronisation terminée".into(),
         }
     }
 }
@@ -881,6 +1008,8 @@ pub enum Command {
     ForcePush,
     /// Le réglage a changé (nouveau dossier ou désactivation).
     Reload,
+    /// Papier se ferme : dernier envoi, retrait du témoin, puis `Status::Finished`.
+    Finish,
     Stop,
 }
 
@@ -893,6 +1022,8 @@ const MAX_DELAY: Duration = Duration::from_secs(5 * 60);
 pub struct Worker {
     pub commands: Sender<Command>,
     pub statuses: Receiver<Status>,
+    /// Papier est aussi ouvert sur cet autre PC (témoin actif).
+    pub elsewhere: Arc<Mutex<Option<Presence>>>,
 }
 
 /// Lance le fil de synchronisation de la base `root`. `notify` réveille
@@ -900,8 +1031,10 @@ pub struct Worker {
 pub fn start(root: PathBuf, settings_path: PathBuf, notify: impl Fn() + Send + 'static) -> Worker {
     let (commands, command_rx) = std::sync::mpsc::channel();
     let (status_tx, statuses) = std::sync::mpsc::channel();
-    std::thread::spawn(move || run(root, settings_path, command_rx, status_tx, notify));
-    Worker { commands, statuses }
+    let elsewhere = Arc::new(Mutex::new(None));
+    let shared = elsewhere.clone();
+    std::thread::spawn(move || run(root, settings_path, command_rx, status_tx, shared, notify));
+    Worker { commands, statuses, elsewhere }
 }
 
 fn run(
@@ -909,12 +1042,17 @@ fn run(
     settings_path: PathBuf,
     commands: Receiver<Command>,
     status: Sender<Status>,
+    elsewhere: Arc<Mutex<Option<Presence>>>,
     notify: impl Fn(),
 ) {
     let send = |value: Status| {
         let _ = status.send(value);
         notify();
     };
+    let since = now_text();
+    let mut finishing = false;
+    // Dernière référence où ce PC a posé son témoin (à retirer à la fin).
+    let mut present_on: Option<PathBuf> = None;
     // Compteur local vu à la vérification précédente, et début de l'attente.
     let mut last_seen: Option<i64> = None;
     let mut pending_since: Option<Instant> = None;
@@ -922,6 +1060,11 @@ fn run(
     let mut immediate = true;
     loop {
         let settings = Settings::load(&settings_path);
+        // Lieu de référence retiré ou changé : le témoin laissé sur l'ancien est retiré.
+        if let Some(old) = present_on.as_ref().filter(|old| settings.dossier.as_ref() != Some(*old)) {
+            release_presence(old);
+            present_on = None;
+        }
         match settings.dossier.clone() {
             None => send(Status::Off),
             Some(reference) => {
@@ -936,6 +1079,15 @@ fn run(
                             Plan::PushNeedsConfirmation { .. } if force => Plan::Push { conflict: true },
                             plan => plan,
                         };
+                        if !matches!(plan, Plan::Unreachable { .. } | Plan::Foreign | Plan::Unrecognized) {
+                            let other = refresh_presence(&reference, &since);
+                            if other.is_none() {
+                                present_on = Some(reference.clone());
+                            }
+                            if let Ok(mut shared) = elsewhere.lock() {
+                                *shared = other;
+                            }
+                        }
                         match plan {
                             Plan::Unreachable { pending } => send(Status::Offline { pending }),
                             Plan::UpToDate => {
@@ -961,7 +1113,12 @@ fn run(
                                     let conflict = matches!(plan, Plan::Push { conflict: true });
                                     send(Status::Sending { done: 0, total: 0 });
                                     let mut last_report = Instant::now();
+                                    let mut last_presence = Instant::now();
                                     let result = push(&root, &reference, &settings_path, conflict, &mut |done, total| {
+                                        if last_presence.elapsed() > PRESENCE_REFRESH {
+                                            last_presence = Instant::now();
+                                            let _ = refresh_presence(&reference, &since);
+                                        }
                                         if last_report.elapsed() > Duration::from_millis(500) || done == total {
                                             last_report = Instant::now();
                                             let _ = status.send(Status::Sending { done, total });
@@ -999,6 +1156,13 @@ fn run(
             }
         }
         immediate = false;
+        if finishing {
+            if let Some(reference) = present_on.take() {
+                release_presence(&reference);
+            }
+            send(Status::Finished);
+            return;
+        }
         match commands.recv_timeout(INTERVAL) {
             Ok(Command::Now) | Ok(Command::Reload) => {
                 immediate = true;
@@ -1009,7 +1173,16 @@ fn run(
                 force = true;
                 send(Status::Checking);
             }
-            Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Command::Finish) => {
+                immediate = true;
+                finishing = true;
+            }
+            Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => {
+                if let Some(reference) = present_on.take() {
+                    release_presence(&reference);
+                }
+                return;
+            }
             Err(RecvTimeoutError::Timeout) => {}
         }
     }
@@ -1219,6 +1392,76 @@ mod tests {
             plan(&root, &reference, &settings_path),
             Plan::PushNeedsConfirmation { local: 3, remote: 12 }
         ));
+    }
+
+    fn write_presence(reference: &Path, presence: &Presence) {
+        std::fs::write(reference.join(PRESENCE), serde_json::to_string(presence).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn presence_of_another_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        let reference = dir.path();
+        assert!(presence_elsewhere(reference).is_none());
+
+        // Papier ouvert sur un autre PC : signalé, jamais écrasé ni retiré par ce PC.
+        let other = Presence { poste: "AUTRE-PC".into(), depuis: now_text(), vu_le: now_text() };
+        write_presence(reference, &other);
+        assert_eq!(presence_elsewhere(reference), Some(other.clone()));
+        assert_eq!(refresh_presence(reference, &now_text()), Some(other.clone()));
+        release_presence(reference);
+        assert_eq!(read_presence(reference), Some(other.clone()));
+
+        // Témoin abandonné (plus rafraîchi) : ignoré et remplacé.
+        let old = (Utc::now() - chrono::Duration::minutes(10)).to_rfc3339();
+        write_presence(reference, &Presence { vu_le: old, ..other.clone() });
+        assert!(presence_elsewhere(reference).is_none());
+        assert!(refresh_presence(reference, &now_text()).is_none());
+        assert!(read_presence(reference).unwrap().is_mine());
+        release_presence(reference);
+        assert!(read_presence(reference).is_none());
+
+        // « Ouvrir quand même » : ce PC prend la place de l'autre.
+        write_presence(reference, &other);
+        claim_presence(reference).unwrap();
+        assert!(presence_elsewhere(reference).is_none());
+        assert!(read_presence(reference).unwrap().is_mine());
+    }
+
+    #[test]
+    fn second_computer_takes_newer_reference_at_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        let reference = dir.path().join("nas");
+        std::fs::create_dir_all(&reference).unwrap();
+        // PC fixe : envoie sa base.
+        let fixe = dir.path().join("fixe");
+        let fixe_settings = dir.path().join("fixe.json");
+        let conn = library(&fixe);
+        add_document(&fixe, &conn, "a");
+        Settings { dossier: Some(reference.clone()), etat: None }.save(&fixe_settings).unwrap();
+        push(&fixe, &reference, &fixe_settings, false, &mut |_, _| {}).unwrap();
+        // Portable : installé depuis la référence.
+        let portable = dir.path().join("portable");
+        let portable_settings = dir.path().join("portable.json");
+        Settings { dossier: Some(reference.clone()), etat: None }.save(&portable_settings).unwrap();
+        pull(&portable, &reference, &portable_settings, true, &mut |_, _| {}).unwrap();
+        let check = startup_check(&portable, &portable_settings).unwrap();
+        assert_eq!(check.pull, None);
+
+        // Le fixe travaille puis envoie : à l'ouverture, le portable récupère.
+        add_document(&fixe, &conn, "b");
+        push(&fixe, &reference, &fixe_settings, false, &mut |_, _| {}).unwrap();
+        let check = startup_check(&portable, &portable_settings).unwrap();
+        assert_eq!(check.pull, Some(false));
+        pull(&portable, &reference, &portable_settings, false, &mut |_, _| {}).unwrap();
+        assert_eq!(titles(&portable.join(DATABASE)), ["a", "b"]);
+        assert_eq!(startup_check(&portable, &portable_settings).unwrap().pull, None);
+        // Et le fixe, lui, est à jour.
+        assert_eq!(startup_check(&fixe, &fixe_settings).unwrap().pull, None);
+
+        // Référence injoignable : rien à faire avant l'ouverture.
+        Settings { dossier: Some(dir.path().join("absent")), etat: None }.save(&portable_settings).unwrap();
+        assert!(startup_check(&portable, &portable_settings).is_none());
     }
 
     #[test]

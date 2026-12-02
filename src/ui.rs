@@ -309,6 +309,7 @@ pub fn dialog_with_footer(
 pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     background_progress(app, ctx);
     update_banner(app, ctx);
+    elsewhere_banner(app, ctx);
     // Mode lecture (plein écran) : le document occupe toute la fenêtre.
     let focus = app.fullscreen && !app.editor && !app.ocr_view;
     if !focus {
@@ -354,6 +355,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     ocr_reread_window(app, ctx);
     drop_choice(app, ctx);
     storage_progress_window(app, ctx);
+    closing_window(app, ctx);
     drop_overlay(app, ctx);
     toast(app, ctx);
 }
@@ -474,6 +476,120 @@ fn drop_choice(app: &mut Papier, ctx: &egui::Context) {
     }
 }
 
+/// Bandeau : lecture seule, ou Papier ouvert en même temps sur un autre PC.
+fn elsewhere_banner(app: &mut Papier, ctx: &egui::Context) {
+    let (text, read_only) = match (&app.read_only, &app.reference_elsewhere) {
+        (Some(other), _) => (
+            format!(
+                "Lecture seule : Papier est ouvert sur {} depuis {}. Vos modifications ne sont pas enregistrées.",
+                other.poste,
+                other.since_text()
+            ),
+            true,
+        ),
+        (None, Some(other)) => (
+            format!(
+                "Papier est aussi ouvert sur {} depuis {}. Fermez-le sur l'un des deux PC : sinon, les modifications de l'un remplaceront celles de l'autre.",
+                other.poste,
+                other.since_text()
+            ),
+            false,
+        ),
+        (None, None) => return,
+    };
+    let mut reopen = false;
+    egui::TopBottomPanel::top("elsewhere_banner")
+        .frame(
+            Frame::NONE
+                .fill(Color32::from_rgb(252, 241, 222))
+                .inner_margin(Margin::symmetric(26, 8)),
+        )
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                label(ui, text, 13.0, colors::TEXT);
+                if read_only {
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        if outline(ui, "Rouvrir normalement")
+                            .on_hover_text("Relance Papier : s'il a été fermé sur l'autre PC, la base s'ouvre normalement.")
+                            .clicked()
+                        {
+                            reopen = true;
+                        }
+                    });
+                }
+            });
+        });
+    if reopen {
+        app.reopen();
+    }
+}
+
+/// Fenêtre bloquante pendant le dernier envoi vers la référence, à la fermeture.
+fn closing_window(app: &mut Papier, ctx: &egui::Context) {
+    use crate::reference::Status;
+    if !matches!(app.closing, crate::Closing::Finishing(_)) {
+        return;
+    }
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("fermeture-voile"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .interactable(true)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+            ui.painter()
+                .rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(24, 31, 43, 170));
+        });
+    let mut close = false;
+    egui::Area::new(egui::Id::new("fermeture-fenetre"))
+        .order(egui::Order::Tooltip)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+            Frame::NONE
+                .fill(Color32::WHITE)
+                .corner_radius(14)
+                .inner_margin(Margin::same(26))
+                .show(ui, |ui| {
+                    ui.set_width(520.0);
+                    heading(ui, "Fermeture de Papier", 20.0);
+                    space(ui, 14.0);
+                    match app.reference_status {
+                        Status::Sending { done, total } if total > 0 => {
+                            muted(ui, "Envoi des derniers changements vers le lieu de référence…");
+                            space(ui, 8.0);
+                            progress_bar(ui, done, total, "fichiers ");
+                        }
+                        Status::Sending { .. } => {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                muted(ui, "Envoi des derniers changements vers le lieu de référence…");
+                            });
+                        }
+                        _ => {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                muted(ui, "Vérification du lieu de référence…");
+                            });
+                        }
+                    }
+                    space(ui, 12.0);
+                    muted(ui, "Papier se fermera une fois l'envoi terminé : l'autre PC trouvera ainsi la base à jour.");
+                    space(ui, 12.0);
+                    ui.horizontal(|ui| {
+                        if outline(ui, "Fermer sans attendre")
+                            .on_hover_text("Les changements seront envoyés à la prochaine ouverture de Papier sur ce PC.")
+                            .clicked()
+                        {
+                            close = true;
+                        }
+                    });
+                });
+        });
+    if close {
+        app.close_now();
+    }
+}
+
 /// Fenêtre bloquante pendant la copie de la base vers un nouvel emplacement.
 fn storage_progress_window(app: &Papier, ctx: &egui::Context) {
     let Some((done, total)) = app.storage_progress else {
@@ -590,7 +706,7 @@ fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
 fn reference_color(status: &crate::reference::Status) -> Color32 {
     use crate::reference::Status;
     match status {
-        Status::Off | Status::UpToDate { .. } => colors::GREEN,
+        Status::Off | Status::UpToDate { .. } | Status::Finished => colors::GREEN,
         Status::Checking | Status::Pending | Status::Sending { .. } => colors::PRIMARY,
         Status::Offline { pending: false } => colors::MUTED,
         Status::Offline { pending: true } => Color32::from_rgb(190, 120, 40),
