@@ -1856,6 +1856,12 @@ impl Papier {
 }
 
 impl eframe::App for Papier {
+    /// Après un glisser vers une autre application (voir drag_out).
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let pointer = ctx.input(|i| i.pointer.latest_pos());
+        papier::drag_out::after_drag(raw_input, pointer);
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         fit_window_to_monitor(ctx);
         #[cfg(windows)]

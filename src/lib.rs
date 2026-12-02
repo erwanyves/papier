@@ -1,3 +1,4 @@
+pub mod drag_out;
 pub mod model;
 pub mod office;
 pub mod ocr_reread;

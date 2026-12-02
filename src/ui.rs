@@ -879,9 +879,12 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
     let selected = app.selected.as_ref() == Some(&doc.id);
     let width = ui.available_width();
     let height = 95.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if response.drag_started() {
+        drag_pdf_out(app, doc, None);
     }
     ui.painter().rect(
         rect,
@@ -1191,7 +1194,10 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                         for (i, _page) in doc.pages.iter().enumerate() {
                             let selected = i == index;
                             let (rect, response) =
-                                ui.allocate_exact_size(Vec2::new(128.0, 165.0), Sense::click());
+                                ui.allocate_exact_size(Vec2::new(128.0, 165.0), Sense::click_and_drag());
+                            if response.drag_started() {
+                                drag_pdf_out(app, &doc, Some(i));
+                            }
                             ui.painter().rect(
                                 rect,
                                 4.0,
@@ -1392,7 +1398,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                             .max_height(view_height)
                             .max_width(view_width)
                             .auto_shrink([true, true])
-                            .drag_to_scroll(true);
+                            .scroll_source(egui::scroll_area::ScrollSource::ALL);
                         if jump {
                             // Page choisie ailleurs (vignette, flèches, boutons) : l'amener en haut de la vue.
                             area = area.vertical_scroll_offset(tops[index]);
@@ -3372,5 +3378,16 @@ mod pill_tests {
             let (background, text) = tag_colors(hex(color));
             assert!(contrast(text, background) >= 4.5, "{color} : {}", contrast(text, background));
         }
+    }
+}
+
+/// Vignette glissée hors de Papier : le document (ou la page) devient un PDF
+/// que Windows dépose dans l'application ou le dossier visé.
+fn drag_pdf_out(app: &mut Papier, doc: &Document, page: Option<usize>) {
+    let root = app.root().to_path_buf();
+    let result = papier::drag_out::prepare(&root, doc, page, app.export_searchable)
+        .and_then(|path| papier::drag_out::start(&path));
+    if let Err(error) = result {
+        app.notify(format!("Glisser impossible : {error}"), true);
     }
 }

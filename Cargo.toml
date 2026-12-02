@@ -1,6 +1,6 @@
 [package]
 name = "papier"
-version = "0.3.5"
+version = "0.3.6"
 edition = "2021"
 description = "Classement local de documents numérisés"
 license = "MIT"
@@ -33,7 +33,7 @@ cargo-packager-updater = "0.2.3"
 # Numérisation directe WinRT/WIA : Windows uniquement.
 [target.'cfg(windows)'.dependencies]
 windows-future = "0.2.1"
-windows = { version = "0.61", features = ["Devices_Scanners", "Devices_Enumeration", "Storage", "Storage_Streams", "Storage_Search", "Foundation", "Foundation_Collections", "Win32_System_Com", "Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.61", features = ["Devices_Scanners", "Devices_Enumeration", "Storage", "Storage_Streams", "Storage_Search", "Foundation", "Foundation_Collections", "Win32_System_Com", "Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_System_Ole"] }
 # Fenêtre Windows de Papier (suivi de l'écran).
 raw-window-handle = "0.6"
 
