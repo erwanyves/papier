@@ -307,6 +307,7 @@ pub fn dialog_with_footer(
 }
 
 pub fn draw(app: &mut Papier, ctx: &egui::Context) {
+    app.arrows_used_by_list = false;
     background_progress(app, ctx);
     update_banner(app, ctx);
     elsewhere_banner(app, ctx);
@@ -826,8 +827,42 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
         })
         .cloned()
         .collect::<Vec<_>>();
+    // Flèches haut/bas : document précédent / suivant, quand le dernier clic
+    // a eu lieu dans cette colonne (sauf pendant une saisie de texte).
+    if app.arrows_on_documents && !ui.ctx().wants_keyboard_input() {
+        app.arrows_used_by_list = true;
+        let (up, down) = ui.input(|input| (
+            input.key_pressed(egui::Key::ArrowUp),
+            input.key_pressed(egui::Key::ArrowDown),
+        ));
+        if up != down {
+            let visible: Vec<&String> = filtered
+                .iter()
+                .filter(|doc| !app.collapsed.contains(&month_key(doc.created_at)))
+                .map(|doc| &doc.id)
+                .collect();
+            if !visible.is_empty() {
+                let position = app
+                    .selected
+                    .as_ref()
+                    .and_then(|id| visible.iter().position(|v| *v == id));
+                let target = match position {
+                    Some(p) if up => p.saturating_sub(1),
+                    Some(p) => (p + 1).min(visible.len() - 1),
+                    None => 0,
+                };
+                if position != Some(target) {
+                    app.selected = Some(visible[target].clone());
+                    app.page_index = 0;
+                    app.editor = false;
+                    app.ocr_view = false;
+                    app.scroll_to_selected_doc = true;
+                }
+            }
+        }
+    }
     ui.horizontal(|ui| {
-        label(ui, "MES DOCUMENTS", 10.0, colors::MUTED);
+        label(ui, "MES DOCUMENTS", 10.0, if app.arrows_on_documents { colors::PRIMARY } else { colors::MUTED });
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             label(ui, filtered.len().to_string(), 10.0, colors::MUTED);
         });
@@ -972,11 +1007,16 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
             colors::MUTED,
         );
     }
+    if selected && app.scroll_to_selected_doc {
+        response.scroll_to_me(None);
+        app.scroll_to_selected_doc = false;
+    }
     if response.clicked() {
         app.selected = Some(doc.id.clone());
         app.page_index = 0;
         app.editor = false;
         app.ocr_view = false;
+        app.arrows_on_documents = true;
     }
 }
 fn truncate(text: &str, length: usize) -> String {
@@ -1155,9 +1195,11 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
     let index = app.page_index;
     // Flèches du clavier : page précédente / suivante (sauf pendant une saisie de texte).
     if !ui.ctx().wants_keyboard_input() {
+        // Haut/bas sont laissés à la liste des documents quand elle a la main.
+        let vertical = !app.arrows_used_by_list;
         let (previous, next) = ui.input(|input| (
-            input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::PageUp),
-            input.key_pressed(egui::Key::ArrowDown) || input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::PageDown),
+            (vertical && input.key_pressed(egui::Key::ArrowUp)) || input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::PageUp),
+            (vertical && input.key_pressed(egui::Key::ArrowDown)) || input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::PageDown),
         ));
         if previous { app.page_index = app.page_index.saturating_sub(1); }
         if next { app.page_index = (app.page_index + 1).min(doc.pages.len() - 1); }
@@ -1172,6 +1214,11 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
         (ui.available_height() - 52.0).max(220.0)
     };
     let available = ui.available_width();
+    // Un clic dans la zone des pages (vignettes ou aperçu) rend haut/bas aux pages.
+    let pages_area = Rect::from_min_size(ui.cursor().min, Vec2::new(available, body_height));
+    if ui.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| pages_area.contains(p))) {
+        app.arrows_on_documents = false;
+    }
     let rail_width = 142.0;
     // Page dont la texture d'aperçu a été préparée ci-dessus.
     let preview_index = index;
@@ -1184,7 +1231,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             |ui| {
                 ui.set_width(rail_width);
                 ui.set_height(body_height);
-                label(ui, "PAGES DU DOCUMENT", 9.5, colors::MUTED);
+                label(ui, "PAGES DU DOCUMENT", 9.5, if app.arrows_on_documents { colors::MUTED } else { colors::PRIMARY });
                 space(ui, 12.0);
                 egui::ScrollArea::vertical()
                     .id_salt(("rail", &doc.id))

@@ -108,6 +108,13 @@ pub struct Papier {
     pub tags: Vec<Tag>,
     pub selected: Option<String>,
     pub page_index: usize,
+    /// Flèches haut/bas : parcourent la liste des documents (dernier clic dans
+    /// cette colonne) plutôt que les pages du document (dernier clic côté pages).
+    pub arrows_on_documents: bool,
+    /// Image en cours : la liste des documents a déjà pris haut/bas.
+    pub arrows_used_by_list: bool,
+    /// Faire défiler la liste jusqu'au document choisi au clavier.
+    pub scroll_to_selected_doc: bool,
     /// Zoom de l'aperçu (1.0 = page entière) et page à laquelle il s'applique.
     pub preview_zoom: f32,
     pub preview_zoom_page: Option<(String, usize)>,
@@ -336,6 +343,9 @@ impl Papier {
             tags,
             selected,
             page_index: 0,
+            arrows_on_documents: false,
+            arrows_used_by_list: false,
+            scroll_to_selected_doc: false,
             preview_zoom: 1.0,
             preview_zoom_page: None,
             search: String::new(),
@@ -1860,6 +1870,23 @@ impl eframe::App for Papier {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         let pointer = ctx.input(|i| i.pointer.latest_pos());
         papier::drag_out::after_drag(raw_input, pointer);
+        // Tab : bascule le clavier entre la liste des documents et les pages
+        // (hors saisie de texte, et seulement si la liste est affichée).
+        let list_shown = self.sidebar_open
+            && self.side_tab == SideTab::Documents
+            && !(self.fullscreen && !self.editor && !self.ocr_view);
+        if list_shown && !ctx.wants_keyboard_input() {
+            let before = raw_input.events.len();
+            raw_input.events.retain(|event| !matches!(
+                event,
+                egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. }
+                    if !modifiers.ctrl && !modifiers.alt && !modifiers.command
+            ));
+            if raw_input.events.len() != before {
+                self.arrows_on_documents = !self.arrows_on_documents;
+                self.scroll_to_selected_doc = self.arrows_on_documents;
+            }
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
