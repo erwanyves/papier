@@ -1,4 +1,4 @@
-# Vérifie à chaque envoi que Papier compile et passe ses tests sur les trois systèmes.
+# Vérifie à chaque envoi que Papier compile et passe ses tests sur Windows et Linux (macOS désactivé).
 name: Tests
 
 on:
@@ -11,7 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-22.04]
+        # macOS désactivé (décembre 2026, manque de machines chez GitHub).
+        # Pour le réactiver : os: [windows-latest, macos-latest, ubuntu-22.04]
+        os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
