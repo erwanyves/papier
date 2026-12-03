@@ -1,4 +1,4 @@
-# Compile Papier sur Windows et Linux (macOS désactivé, voir la matrice), signe les installeurs et publie la Release
+# Compile Papier sur les systèmes cochés (publication.json : Windows, Linux, macOS), signe les installeurs et publie la Release
 # avec latest.json (lu par Papier pour proposer les mises à jour).
 # Déclenchement : publier.bat <version>  (pousse un tag vX.Y.Z)
 # Secrets requis : CARGO_PACKAGER_SIGN_PRIVATE_KEY et CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD
@@ -13,20 +13,22 @@ permissions:
   contents: write
 
 jobs:
+  # Systèmes cochés dans « Publier Papier » (fichier publication.json).
+  choix:
+    runs-on: ubuntu-latest
+    outputs:
+      matrice: ${{ steps.matrice.outputs.matrice }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: matrice
+        run: python3 scripts/matrice.py publication.json >> "$GITHUB_OUTPUT"
+
   installeurs:
+    needs: choix
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            formats: nsis
-          # macOS désactivé (décembre 2026) : GitHub manque de machines Apple Silicon et le job
-          # n'est jamais lancé (« job was not acquired »), ce qui bloque toute la publication.
-          # Pour le réactiver, retirer le « # » des deux lignes suivantes.
-          # - os: macos-latest        # Apple Silicon ; « app » sert aux mises à jour
-          #   formats: dmg,app
-          - os: ubuntu-22.04        # glibc ancienne = compatible avec plus de distributions
-            formats: deb,appimage
+        include: ${{ fromJSON(needs.choix.outputs.matrice) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5

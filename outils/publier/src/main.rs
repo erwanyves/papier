@@ -6,10 +6,14 @@
 use eframe::egui::{self, Color32, RichText};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-const ACTIONS: &str = "https://github.com/erwanyves/papier/actions";
+mod suivi;
+use suivi::{GitHub, JobState, Problem, Run, Sys};
 
 // ---------------------------------------------------------------- versions
 
@@ -87,6 +91,68 @@ fn find_root() -> Option<PathBuf> {
     })
 }
 
+// ---------------------------------------------------------------- systèmes
+
+/// Systèmes pour lesquels GitHub construit les installeurs (fichier publication.json,
+/// lu par .github/workflows/release.yml via scripts/matrice.py).
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Systems {
+    windows: bool,
+    linux: bool,
+    macos: bool,
+}
+
+const SYSTEMS_FILE: &str = "publication.json";
+
+impl Default for Systems {
+    fn default() -> Self {
+        // macOS décoché par défaut : GitHub manque souvent de machines Apple Silicon.
+        Systems { windows: true, linux: true, macos: false }
+    }
+}
+
+impl Systems {
+    /// Lecture tolérante de publication.json : une valeur absente garde son défaut.
+    fn parse(text: &str) -> Self {
+        let flag = |name: &str, default: bool| {
+            let key = format!("\"{name}\"");
+            text.find(&key)
+                .map(|i| text[i + key.len()..].trim_start().trim_start_matches(':').trim_start())
+                .map(|rest| if rest.starts_with("true") { true } else if rest.starts_with("false") { false } else { default })
+                .unwrap_or(default)
+        };
+        let d = Systems::default();
+        Systems { windows: flag("windows", d.windows), linux: flag("linux", d.linux), macos: flag("macos", d.macos) }
+    }
+
+    fn to_json(self) -> String {
+        format!(
+            "{{\n  \"windows\": {},\n  \"linux\": {},\n  \"macos\": {}\n}}\n",
+            self.windows, self.linux, self.macos
+        )
+    }
+
+    fn read(root: &Path) -> Self {
+        std::fs::read_to_string(root.join(SYSTEMS_FILE)).map(|t| Self::parse(&t)).unwrap_or_default()
+    }
+
+    fn without(mut self, system: Sys) -> Self {
+        match system {
+            Sys::Windows => self.windows = false,
+            Sys::Linux => self.linux = false,
+            Sys::MacOs => self.macos = false,
+        }
+        self
+    }
+
+    fn names(self) -> Vec<&'static str> {
+        [(self.windows, "Windows"), (self.linux, "Linux"), (self.macos, "macOS")]
+            .into_iter()
+            .filter_map(|(on, name)| on.then_some(name))
+            .collect()
+    }
+}
+
 // ---------------------------------------------------------------- commandes
 
 fn command(root: &Path, program: &str, args: &[&str]) -> Command {
@@ -148,7 +214,7 @@ enum Message {
     Failed(usize, String),
 }
 
-fn publish(root: PathBuf, version: Version, label: String, tx: Sender<Message>, ctx: egui::Context) {
+fn publish(root: PathBuf, version: Version, label: String, systems: Systems, tx: Sender<Message>, ctx: egui::Context) {
     let send = |m: Message| {
         let _ = tx.send(m);
         ctx.request_repaint();
@@ -169,8 +235,11 @@ fn publish(root: PathBuf, version: Version, label: String, tx: Sender<Message>, 
         }
     }
 
-    // 1. Version
+    // 1. Version (et systèmes cochés, enregistrés avec elle)
     send(Message::Step(0));
+    if let Err(e) = std::fs::write(root.join(SYSTEMS_FILE), systems.to_json()) {
+        return send(Message::Failed(0, format!("Écriture de {SYSTEMS_FILE} impossible : {e}")));
+    }
     let original = match read_version(&root) {
         Ok((_, text)) => text,
         Err(e) => return send(Message::Failed(0, e)),
@@ -235,6 +304,375 @@ fn publish(root: PathBuf, version: Version, label: String, tx: Sender<Message>, 
     send(Message::Done);
 }
 
+// ---------------------------------------------------------------- suivi sur GitHub
+
+/// Attente d'une machine au-delà de laquelle un système est signalé comme bloqué.
+const STUCK_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// Relance la publication de `tag` sans `without` : enregistre publication.json, déplace
+/// le tag sur ce nouveau commit (mêmes notes de version) et le renvoie sur GitHub.
+fn republish(root: &Path, tag: &str, without: Sys) -> Result<(), String> {
+    let notes = run(root, "git", &["for-each-ref", &format!("refs/tags/{tag}"), "--format=%(contents)"])?;
+    if notes.trim().is_empty() {
+        return Err(format!("Le tag {tag} est introuvable sur ce PC."));
+    }
+    let head = run(root, "git", &["rev-parse", "HEAD"])?;
+    let tagged = run(root, "git", &["rev-parse", &format!("{tag}^{{commit}}")])?;
+    if head.trim() != tagged.trim() {
+        return Err(format!(
+            "Des commits ont été ajoutés après {tag} : publiez plutôt une nouvelle version."
+        ));
+    }
+    let systems = Systems::read(root).without(without);
+    if systems.names().is_empty() {
+        return Err(format!("Sans {}, il ne reste aucun système à construire.", without.name()));
+    }
+    std::fs::write(root.join(SYSTEMS_FILE), systems.to_json())
+        .map_err(|e| format!("Écriture de {SYSTEMS_FILE} impossible : {e}"))?;
+    run(root, "git", &["add", "--", SYSTEMS_FILE])?;
+    let unchanged = command(root, "git", &["diff", "--cached", "--quiet", "--", SYSTEMS_FILE])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !unchanged {
+        let message = format!("Publication de {tag} sans {}", without.name());
+        run(root, "git", &["commit", "-q", "-m", &message, "--", SYSTEMS_FILE])?;
+    }
+    run(root, "git", &["tag", "-f", "-a", tag, "-m", notes.trim()])?;
+    run(root, "git", &["push", "-q", "origin", "HEAD"])?;
+    run(root, "git", &["push", "-q", "-f", "origin", tag])?;
+    Ok(())
+}
+
+enum WatchMsg {
+    Connected(Arc<GitHub>),
+    Run(u64, Option<Run>),
+    Error(u64, String),
+    Republished(u64, Sys, Result<Option<String>, String>),
+    Cancelled(Result<(), String>),
+}
+
+enum Alert {
+    /// Problème signalé ; l'utilisateur choisit.
+    Ask(Problem),
+    /// Relance ou annulation en cours.
+    Busy(String),
+}
+
+struct Watch {
+    root: PathBuf,
+    tag: String,
+    github: Option<Arc<GitHub>>,
+    run: Option<Run>,
+    error: Option<String>,
+    note: Option<String>,
+    skip: Vec<u64>,
+    queued_since: HashMap<Sys, Instant>,
+    snoozed: HashMap<Sys, Instant>,
+    busy: Option<String>,
+    stopped: bool,
+    generation: Arc<AtomicU64>,
+    tx: Sender<WatchMsg>,
+    rx: Receiver<WatchMsg>,
+}
+
+fn watch_loop(github: Arc<GitHub>, tag: String, skip: Vec<u64>, generation: Arc<AtomicU64>, me: u64, tx: Sender<WatchMsg>, ctx: egui::Context) {
+    let alive = || generation.load(Ordering::SeqCst) == me;
+    while alive() {
+        let finished = match github.latest_run(&tag, &skip) {
+            Ok(run) => {
+                let finished = run.as_ref().is_some_and(|r| r.state.finished());
+                let _ = tx.send(WatchMsg::Run(me, run));
+                finished
+            }
+            Err(e) => {
+                let _ = tx.send(WatchMsg::Error(me, e));
+                false
+            }
+        };
+        ctx.request_repaint();
+        if finished {
+            return;
+        }
+        let until = Instant::now() + github.poll_interval();
+        while Instant::now() < until {
+            if !alive() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+}
+
+impl Watch {
+    fn start(root: PathBuf, tag: String, ctx: &egui::Context) -> Self {
+        let (tx, rx) = channel();
+        let watch = Watch {
+            root: root.clone(),
+            tag: tag.clone(),
+            github: None,
+            run: None,
+            error: None,
+            note: None,
+            skip: Vec::new(),
+            queued_since: HashMap::new(),
+            snoozed: HashMap::new(),
+            busy: None,
+            stopped: false,
+            generation: Arc::new(AtomicU64::new(0)),
+            tx: tx.clone(),
+            rx,
+        };
+        let (generation, ctx) = (watch.generation.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let github = Arc::new(GitHub::connect(&root));
+            let _ = tx.send(WatchMsg::Connected(github.clone()));
+            watch_loop(github, tag, Vec::new(), generation, 0, tx, ctx);
+        });
+        watch
+    }
+
+    /// Repart sur une nouvelle lecture (après une relance), l'ancienne boucle s'arrête.
+    fn restart(&mut self, ctx: &egui::Context) {
+        let me = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let Some(github) = self.github.clone() else { return };
+        self.run = None;
+        self.error = None;
+        self.queued_since.clear();
+        self.snoozed.clear();
+        let (tag, skip, generation, tx, ctx) =
+            (self.tag.clone(), self.skip.clone(), self.generation.clone(), self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || watch_loop(github, tag, skip, generation, me, tx, ctx));
+    }
+
+    fn stop(&mut self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn poll(&mut self, ctx: &egui::Context) {
+        while let Ok(message) = self.rx.try_recv() {
+            let current = self.generation.load(Ordering::SeqCst);
+            match message {
+                WatchMsg::Connected(github) => self.github = Some(github),
+                WatchMsg::Run(g, run) if g == current => {
+                    self.error = None;
+                    if let Some(run) = &run {
+                        for system in Sys::ALL {
+                            match run.job(system).map(|j| j.state) {
+                                Some(JobState::Queued) => {
+                                    self.queued_since.entry(system).or_insert_with(Instant::now);
+                                }
+                                _ => {
+                                    self.queued_since.remove(&system);
+                                }
+                            }
+                        }
+                    }
+                    self.run = run;
+                }
+                WatchMsg::Error(g, e) if g == current => self.error = Some(e),
+                WatchMsg::Run(..) | WatchMsg::Error(..) => {}
+                WatchMsg::Republished(old, system, result) => {
+                    self.busy = None;
+                    match result {
+                        Ok(warning) => {
+                            self.skip.push(old);
+                            let mut note = format!("{} relancé sans {} : GitHub reconstruit les autres systèmes.", self.tag, system.name());
+                            if let Some(w) = warning {
+                                note.push_str(&format!("\n{w}"));
+                            }
+                            self.note = Some(note);
+                            self.restart(ctx);
+                        }
+                        Err(e) => self.note = Some(format!("La relance a échoué : {e}")),
+                    }
+                }
+                WatchMsg::Cancelled(result) => {
+                    self.busy = None;
+                    match result {
+                        Ok(()) => {
+                            self.stop();
+                            self.stopped = true;
+                            self.note = Some(format!(
+                                "Construction annulée : rien n'est publié. Le tag {} reste sur GitHub ; la prochaine version pourra le dépasser.",
+                                self.tag
+                            ));
+                        }
+                        Err(e) => self.note = Some(e),
+                    }
+                }
+            }
+        }
+    }
+
+    fn alert(&self) -> Option<Alert> {
+        if let Some(busy) = &self.busy {
+            return Some(Alert::Busy(busy.clone()));
+        }
+        if self.stopped {
+            return None;
+        }
+        let run = self.run.as_ref()?;
+        let problem = suivi::problem(
+            run,
+            |s| self.queued_since.get(&s).map(Instant::elapsed).unwrap_or_default(),
+            STUCK_AFTER,
+        )?;
+        let snoozed = matches!(problem, Problem::Stuck(_))
+            && self.snoozed.get(&problem.system()).is_some_and(|until| Instant::now() < *until);
+        (!snoozed).then_some(Alert::Ask(problem))
+    }
+
+    fn continue_without(&mut self, system: Sys, ctx: &egui::Context) {
+        let (Some(github), Some(run)) = (self.github.clone(), self.run.as_ref()) else { return };
+        let (old, running) = (run.id, !run.state.finished());
+        self.busy = Some(format!("Relance sans {}…", system.name()));
+        self.note = None;
+        let (root, tag, tx, ctx) = (self.root.clone(), self.tag.clone(), self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let mut warning = None;
+            if running {
+                if let Err(e) = github.cancel(old) {
+                    warning = Some(format!("L'ancienne construction n'a pas pu être annulée ({e}). Annulez-la sur la page Actions."));
+                }
+            }
+            let result = republish(&root, &tag, system).map(|_| warning);
+            let _ = tx.send(WatchMsg::Republished(old, system, result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn cancel_all(&mut self, ctx: &egui::Context) {
+        let (Some(github), Some(run)) = (self.github.clone(), self.run.as_ref()) else { return };
+        let id = run.id;
+        self.busy = Some("Annulation…".into());
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(WatchMsg::Cancelled(github.cancel(id)));
+            ctx.request_repaint();
+        });
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let red = Color32::from_rgb(200, 60, 60);
+        let green = Color32::from_rgb(60, 150, 90);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("Construction de {} sur GitHub", self.tag)).strong());
+            let url = self.run.as_ref().map(|r| r.url.clone()).filter(|u| !u.is_empty())
+                .or_else(|| self.github.as_ref().map(|g| g.actions_url()));
+            if let Some(url) = url {
+                ui.hyperlink_to("ouvrir", url);
+            }
+        });
+        let Some(github) = self.github.clone() else {
+            ui.weak("Connexion à GitHub…");
+            return;
+        };
+        match &self.run {
+            None if !self.stopped => {
+                ui.weak("En attente du démarrage de la construction…");
+            }
+            None => {}
+            Some(run) => {
+                for system in Sys::ALL {
+                    let (text, color) = match run.job(system).map(|j| j.state) {
+                        None if run.jobs.iter().any(|j| j.system.is_some()) => ("non demandé".to_string(), ui.visuals().weak_text_color()),
+                        None => ("…".to_string(), ui.visuals().weak_text_color()),
+                        Some(JobState::Queued) => {
+                            let minutes = self.queued_since.get(&system).map(|t| t.elapsed().as_secs() / 60).unwrap_or(0);
+                            (format!("en attente d'une machine ({minutes} min)"), ui.visuals().text_color())
+                        }
+                        Some(JobState::Running) => ("construction en cours".into(), ui.visuals().strong_text_color()),
+                        Some(JobState::Success) => ("✔ prêt".into(), green),
+                        Some(JobState::Failed) => ("✖ échec".into(), red),
+                        Some(JobState::Cancelled) => ("annulé".into(), red),
+                        Some(JobState::Skipped) => ("ignoré".into(), ui.visuals().weak_text_color()),
+                    };
+                    ui.label(RichText::new(format!("{:<8}  {text}", system.name())).color(color));
+                }
+                let release = match (run.release_job().map(|j| j.state), run.state) {
+                    (Some(JobState::Success), _) => None,
+                    (Some(JobState::Running), _) => Some("Release : publication en cours".to_string()),
+                    (_, s) if s.finished() => Some("Release : non publiée".to_string()),
+                    _ => Some("Release : attend les installeurs".to_string()),
+                };
+                match release {
+                    None => {
+                        ui.label(RichText::new(format!("✔ Papier {} est publié.", self.tag)).strong().color(green));
+                        ui.hyperlink_to("Voir la Release", github.release_url(&self.tag));
+                    }
+                    Some(text) => {
+                        ui.label(text);
+                    }
+                }
+                if run.state == JobState::Failed && self.alert().is_none() && !self.stopped {
+                    ui.colored_label(red, "La construction a échoué : voir le détail sur GitHub.");
+                }
+            }
+        }
+        if let Some(error) = &self.error {
+            ui.colored_label(red, error);
+        }
+        if let Some(note) = &self.note {
+            ui.label(note);
+        }
+
+        match self.alert() {
+            Some(Alert::Busy(text)) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(text);
+                });
+            }
+            Some(Alert::Ask(problem)) => {
+                let system = problem.system();
+                let others = self.run.as_ref().is_some_and(|r| {
+                    r.jobs.iter().any(|j| j.system.is_some_and(|s| s != system))
+                });
+                egui::Frame::group(ui.style())
+                    .fill(ui.visuals().faint_bg_color)
+                    .stroke(egui::Stroke::new(1.5_f32, red))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let message = match problem {
+                            Problem::Stuck(s) => format!(
+                                "{} attend une machine GitHub depuis plus de {} minutes : la publication est bloquée.",
+                                s.name(),
+                                STUCK_AFTER.as_secs() / 60
+                            ),
+                            Problem::Failed(s) => format!("La construction {} a échoué : rien ne sera publié.", s.name()),
+                        };
+                        ui.label(RichText::new(message).strong());
+                        ui.horizontal_wrapped(|ui| {
+                            if others && ui.button(format!("Poursuivre sans {}", system.name())).clicked() {
+                                self.continue_without(system, ctx);
+                            }
+                            if matches!(problem, Problem::Stuck(_)) && ui.button("Attendre encore 10 min").clicked() {
+                                self.snoozed.insert(system, Instant::now() + STUCK_AFTER);
+                            }
+                            let can_cancel = github.can_cancel()
+                                && self.run.as_ref().is_some_and(|r| !r.state.finished());
+                            if can_cancel && ui.button("Tout annuler").clicked() {
+                                self.cancel_all(ctx);
+                            }
+                        });
+                        if others {
+                            ui.weak(format!(
+                                "« Poursuivre » annule cette construction, décoche {} et relance {} sur les autres systèmes (20 minutes environ).",
+                                system.name(),
+                                self.tag
+                            ));
+                        }
+                        if !github.can_cancel() {
+                            ui.weak("Aucun identifiant GitHub trouvé sur ce PC : l'ancienne construction devra être annulée depuis la page Actions.");
+                        }
+                    });
+            }
+            None => {}
+        }
+    }
+}
+
 // ---------------------------------------------------------------- interface
 
 enum State {
@@ -250,9 +688,11 @@ struct App {
     changes: Option<usize>,
     version: String,
     label: String,
+    systems: Systems,
     problem: Option<String>,
     state: State,
     rx: Option<Receiver<Message>>,
+    watch: Option<Watch>,
 }
 
 impl App {
@@ -264,9 +704,11 @@ impl App {
             changes: None,
             version: String::new(),
             label: String::new(),
+            systems: Systems::default(),
             problem: None,
             state: State::Ready,
             rx: None,
+            watch: None,
         };
         app.refresh();
         app
@@ -282,6 +724,7 @@ impl App {
             self.version = current.patch().to_string();
         }
         self.changes = changed_files(root);
+        self.systems = Systems::read(root);
     }
 
     /// Contrôles avant publication ; `None` si tout est bon.
@@ -296,6 +739,9 @@ impl App {
         }
         if self.label.trim().is_empty() {
             return Some("Indiquez un libellé : il apparaît dans la Release et dans le bandeau de mise à jour.".into());
+        }
+        if self.systems.names().is_empty() {
+            return Some("Cochez au moins un système.".into());
         }
         if tag_exists(root, &format!("v{version}")) {
             return Some(format!("La version v{version} existe déjà."));
@@ -315,13 +761,28 @@ impl App {
         self.rx = Some(rx);
         self.state = State::Running { step: 0, started: Instant::now() };
         let label = self.label.trim().to_string();
+        let systems = self.systems;
         let ctx = ctx.clone();
-        std::thread::spawn(move || publish(root, version, label, tx, ctx));
+        std::thread::spawn(move || publish(root, version, label, systems, tx, ctx));
     }
 
-    fn poll(&mut self) {
+    fn watch(&mut self, tag: String, ctx: &egui::Context) {
+        if let Some(old) = &mut self.watch {
+            old.stop();
+        }
+        if let Some(root) = self.root.clone() {
+            self.watch = Some(Watch::start(root, tag, ctx));
+        }
+    }
+
+    fn poll(&mut self, ctx: &egui::Context) {
+        if let Some(watch) = &mut self.watch {
+            watch.poll(ctx);
+        }
         let Some(rx) = &self.rx else { return };
+        let mut done = false;
         while let Ok(message) = rx.try_recv() {
+            done |= matches!(message, Message::Done);
             self.state = match message {
                 Message::Step(step) => match self.state {
                     State::Running { started, .. } => State::Running { step, started },
@@ -331,17 +792,22 @@ impl App {
                 Message::Failed(step, error) => State::Failed { step, error },
             };
         }
+        if done {
+            self.watch(format!("v{}", self.version.trim()), ctx);
+        }
     }
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll();
+        self.poll(ctx);
         let running = matches!(self.state, State::Running { .. });
         if running {
-            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+            ctx.request_repaint_after(Duration::from_millis(500));
+        } else if self.watch.is_some() {
+            ctx.request_repaint_after(Duration::from_secs(20));
         }
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ctx, |ui| egui::ScrollArea::vertical().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.heading("Publier une nouvelle version de Papier");
             ui.add_space(6.0);
@@ -383,6 +849,17 @@ impl eframe::App for App {
                         .desired_width(f32::INFINITY),
                 );
                 ui.end_row();
+
+                ui.label("Systèmes");
+                ui.add_enabled_ui(!running, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut self.systems.windows, "Windows");
+                        ui.checkbox(&mut self.systems.linux, "Linux");
+                        ui.checkbox(&mut self.systems.macos, "macOS")
+                            .on_hover_text("GitHub manque parfois de machines Mac : la construction peut alors rester bloquée.");
+                    });
+                });
+                ui.end_row();
             });
             match self.changes {
                 Some(0) => ui.weak("Aucune modification en attente : seul le numéro de version changera."),
@@ -403,6 +880,9 @@ impl eframe::App for App {
                     self.state = State::Ready;
                     self.problem = None;
                     self.refresh();
+                }
+                if self.watch.is_none() && !running && ui.button(format!("Suivre la publication {current}")).clicked() {
+                    self.watch(format!("v{current}"), ctx);
                 }
             });
             if let Some(problem) = &self.problem {
@@ -434,10 +914,7 @@ impl eframe::App for App {
             match &self.state {
                 State::Done => {
                     ui.add_space(6.0);
-                    ui.label(RichText::new(format!("Papier {} est envoyé. GitHub construit maintenant les installeurs (20 minutes environ).", self.version)).strong());
-                    if ui.button("Suivre la construction sur GitHub").clicked() {
-                        let _ = open::that(ACTIONS);
-                    }
+                    ui.label(RichText::new(format!("Papier {} est envoyé. GitHub construit maintenant les installeurs {} (20 minutes environ).", self.version, self.systems.names().join(", "))).strong());
                 }
                 State::Failed { error, .. } => {
                     ui.add_space(6.0);
@@ -451,7 +928,11 @@ impl eframe::App for App {
                 }
                 _ => {}
             }
-        });
+            if let Some(watch) = &mut self.watch {
+                ui.separator();
+                watch.ui(ui, ctx);
+            }
+        }));
     }
 }
 
@@ -470,7 +951,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Publier Papier")
-            .with_inner_size([620.0, 520.0])
+            .with_inner_size([640.0, 720.0])
             .with_icon(icon()),
         ..Default::default()
     };
@@ -498,6 +979,15 @@ mod tests {
         let out = with_version(toml, Version(0, 1, 2)).unwrap();
         assert_eq!(out, toml.replace("0.1.1", "0.1.2"));
         assert!(out.contains("version = \"1.0\""));
+    }
+
+    #[test]
+    fn systems_round_trip_and_tolerate_missing_values() {
+        let s = Systems { windows: false, linux: true, macos: true };
+        assert_eq!(Systems::parse(&s.to_json()), s);
+        assert_eq!(Systems::parse("{\"macos\":true}"), Systems { windows: true, linux: true, macos: true });
+        assert_eq!(Systems::parse(""), Systems::default());
+        assert_eq!(s.names(), ["Linux", "macOS"]);
     }
 }
 
@@ -529,7 +1019,8 @@ mod publish_tests {
         std::fs::write(root.join("workflows-a-deplacer/release.yml"), "name: x\n").unwrap();
 
         let (tx, rx) = channel();
-        publish(root.clone(), Version(0, 1, 2), "Essai".into(), tx, egui::Context::default());
+        let systems = Systems { windows: true, linux: false, macos: true };
+        publish(root.clone(), Version(0, 1, 2), "Essai".into(), systems, tx, egui::Context::default());
         let messages: Vec<String> = rx.try_iter().map(|m| match m {
             Message::Step(s) => format!("step{s}"),
             Message::Done => "done".into(),
@@ -539,6 +1030,7 @@ mod publish_tests {
         let toml = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
         assert!(toml.contains("version = \"0.1.2\"\r\n"));
         assert!(root.join(".github/workflows/release.yml").is_file());
+        assert_eq!(Systems::read(&root), systems);
         assert!(!root.join("workflows-a-deplacer/release.yml").exists());
         let tags = run(&remote, "git", &["tag", "-l", "-n1"]).unwrap();
         assert!(tags.contains("v0.1.2") && tags.contains("Essai"), "{tags}");
@@ -546,11 +1038,25 @@ mod publish_tests {
         assert!(log.contains("Papier 0.1.2"), "{log}");
         assert!(tag_exists(&root, "v0.1.2"));
 
+        // Relance sans macOS : publication.json, nouveau commit, tag déplacé avec ses notes.
+        let before = run(&remote, "git", &["rev-parse", "v0.1.2^{commit}"]).unwrap();
+        republish(&root, "v0.1.2", Sys::MacOs).unwrap();
+        assert_eq!(Systems::read(&root), Systems { windows: true, linux: false, macos: false });
+        let after = run(&remote, "git", &["rev-parse", "v0.1.2^{commit}"]).unwrap();
+        assert_ne!(before, after);
+        assert_eq!(after, run(&remote, "git", &["rev-parse", "main"]).unwrap());
+        let tags = run(&remote, "git", &["tag", "-l", "-n1"]).unwrap();
+        assert!(tags.contains("Essai"), "{tags}");
+        let shown = run(&remote, "git", &["show", "--stat", "--format=%s", "main"]).unwrap();
+        assert!(shown.contains("sans macOS") && shown.contains("publication.json"), "{shown}");
+        // Plus rien à retirer : refus, rien ne change.
+        assert!(republish(&root, "v0.1.2", Sys::Windows).is_err());
+
         // Tests en échec : rien n'est publié et Cargo.toml revient à l'identique.
         std::fs::write(root.join("src/main.rs"), "fn main() {}\n#[test] fn ko() { panic!() }\n").unwrap();
         let before = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
         let (tx, rx) = channel();
-        publish(root.clone(), Version(0, 1, 3), "Rate".into(), tx, egui::Context::default());
+        publish(root.clone(), Version(0, 1, 3), "Rate".into(), Systems::default(), tx, egui::Context::default());
         assert!(rx.try_iter().any(|m| matches!(m, Message::Failed(1, _))));
         assert_eq!(std::fs::read_to_string(root.join("Cargo.toml")).unwrap(), before);
         assert!(!tag_exists(&root, "v0.1.3"));

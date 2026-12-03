@@ -829,6 +829,18 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
         .collect::<Vec<_>>();
     // Flèches haut/bas : document précédent / suivant, quand le dernier clic
     // a eu lieu dans cette colonne (sauf pendant une saisie de texte).
+    // Un document d'une seule page n'a rien à parcourir côté pages : le clavier
+    // reste sur la liste (y compris au démarrage, sur le document ouvert par défaut).
+    if !app.arrows_on_documents {
+        let single_page = app
+            .selected
+            .as_ref()
+            .and_then(|id| app.documents.iter().find(|doc| &doc.id == id))
+            .is_some_and(|doc| doc.pages.len() <= 1);
+        if single_page {
+            app.arrows_on_documents = true;
+        }
+    }
     if app.arrows_on_documents && !ui.ctx().wants_keyboard_input() {
         app.arrows_used_by_list = true;
         let (up, down) = ui.input(|input| (

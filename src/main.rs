@@ -1882,7 +1882,13 @@ impl eframe::App for Papier {
                 egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. }
                     if !modifiers.ctrl && !modifiers.alt && !modifiers.command
             ));
-            if raw_input.events.len() != before {
+            // Vers les pages seulement si le document en a plusieurs.
+            let several_pages = self
+                .selected
+                .as_ref()
+                .and_then(|id| self.documents.iter().find(|doc| &doc.id == id))
+                .is_some_and(|doc| doc.pages.len() > 1);
+            if raw_input.events.len() != before && (!self.arrows_on_documents || several_pages) {
                 self.arrows_on_documents = !self.arrows_on_documents;
                 self.scroll_to_selected_doc = self.arrows_on_documents;
             }
