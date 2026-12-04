@@ -1,4 +1,4 @@
-use crate::model::{Document, Page, Tag};
+use crate::model::{Collection, Document, Page, Tag};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -39,7 +39,18 @@ impl Store {
                 path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS paperwork_imports(
                 source TEXT PRIMARY KEY, document_id TEXT NOT NULL,
-                FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE);",
+                FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS collections(
+                id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL COLLATE NOCASE,
+                color TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+                position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS collection_documents(
+                collection_id TEXT NOT NULL, document_id TEXT NOT NULL,
+                added_at TEXT NOT NULL,
+                PRIMARY KEY(collection_id, document_id),
+                FOREIGN KEY(collection_id) REFERENCES collections(id) ON DELETE CASCADE,
+                FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE);
+            CREATE INDEX IF NOT EXISTS collection_documents_document ON collection_documents(document_id);",
         )?;
         if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='auto_title'", [], |row| row.get::<_, usize>(0))? == 0 {
             conn.execute("ALTER TABLE documents ADD COLUMN auto_title TEXT NOT NULL DEFAULT ''", [])?;
@@ -49,6 +60,8 @@ impl Store {
         }
         // Identité de la base et compteur de modifications (lieu de référence).
         crate::reference::prepare_database(&conn)?;
+        // Vues de lecture pour les applications externes.
+        crate::lecture::prepare_views(&conn)?;
         Ok(Self { conn, root })
     }
 
@@ -86,6 +99,7 @@ impl Store {
                 pages: Vec::new(),
                 tags: Vec::new(),
                 source_pdf: Some(source_pdf).filter(|value| !value.is_empty()),
+                collections: Vec::new(),
             };
             let mut pages = self.conn.prepare("SELECT id,image,ocr,rotation,crop,width,height FROM pages WHERE document_id=? ORDER BY position")?;
             let page_rows = pages.query_map([&doc.id], |row| {
@@ -113,6 +127,13 @@ impl Store {
             })?;
             for tag in tag_rows {
                 doc.tags.push(tag?);
+            }
+            let mut collections = self.conn.prepare_cached("SELECT c.id,c.name,c.color FROM collections c JOIN collection_documents d ON d.collection_id=c.id WHERE d.document_id=? ORDER BY c.position, c.name COLLATE NOCASE")?;
+            let collection_rows = collections.query_map([&doc.id], |row| {
+                Ok(Collection { id: row.get(0)?, name: row.get(1)?, color: row.get(2)? })
+            })?;
+            for collection in collection_rows {
+                doc.collections.push(collection?);
             }
             documents.push(doc);
         }
@@ -405,6 +426,104 @@ impl Store {
         Ok(tag)
     }
 
+    // -----------------------------------------------------------------------
+    // Collections
+    // -----------------------------------------------------------------------
+
+    pub fn all_collections(&self) -> Result<Vec<Collection>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT id,name,color FROM collections ORDER BY position, name COLLATE NOCASE")?;
+        let rows = statement.query_map([], |row| {
+            Ok(Collection { id: row.get(0)?, name: row.get(1)?, color: row.get(2)? })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Crée une collection ; si une collection porte déjà ce nom (sans tenir
+    /// compte des majuscules), c'est elle qui est renvoyée.
+    pub fn create_collection(&self, name: &str, color: &str) -> Result<Collection> {
+        let name = name.trim();
+        if name.is_empty() {
+            anyhow::bail!("Le nom de la collection est vide.");
+        }
+        let existing = self
+            .conn
+            .query_row(
+                "SELECT id,name,color FROM collections WHERE name=?1 COLLATE NOCASE",
+                [name],
+                |row| Ok(Collection { id: row.get(0)?, name: row.get(1)?, color: row.get(2)? }),
+            )
+            .optional()?;
+        if let Some(collection) = existing {
+            return Ok(collection);
+        }
+        let collection = Collection {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: name.to_string(),
+            color: color.trim_start_matches('#').to_string(),
+        };
+        let position: i64 = self
+            .conn
+            .query_row("SELECT COALESCE(MAX(position),0)+1 FROM collections", [], |row| row.get(0))?;
+        self.conn.execute(
+            "INSERT INTO collections(id,name,color,position,created_at) VALUES(?1,?2,?3,?4,?5)",
+            params![collection.id, collection.name, collection.color, position, Utc::now().to_rfc3339()],
+        )?;
+        Ok(collection)
+    }
+
+    /// Renomme ou recolore une collection. Un nom déjà pris est refusé (les
+    /// collections ne se fusionnent pas, contrairement aux étiquettes).
+    pub fn update_collection(&self, id: &str, name: &str, color: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            anyhow::bail!("Le nom de la collection est vide.");
+        }
+        let taken: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM collections WHERE name=?1 COLLATE NOCASE AND id<>?2)",
+            params![name, id],
+            |row| row.get(0),
+        )?;
+        if taken {
+            anyhow::bail!("Une collection « {name} » existe déjà.");
+        }
+        self.conn.execute(
+            "UPDATE collections SET name=?1, color=?2 WHERE id=?3",
+            params![name, color.trim_start_matches('#'), id],
+        )?;
+        Ok(())
+    }
+
+    /// Supprime une collection ; ses documents et leurs étiquettes sont conservés.
+    pub fn delete_collection(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM collection_documents WHERE collection_id=?1", [id])?;
+        self.conn.execute("DELETE FROM collections WHERE id=?1", [id])?;
+        Ok(())
+    }
+
+    /// Ajoute des documents à une collection (sans effet pour ceux qui y sont
+    /// déjà). Renvoie le nombre de documents réellement ajoutés.
+    pub fn add_to_collection(&self, collection_id: &str, document_ids: &[String]) -> Result<usize> {
+        let now = Utc::now().to_rfc3339();
+        let mut added = 0;
+        for id in document_ids {
+            added += self.conn.execute(
+                "INSERT OR IGNORE INTO collection_documents(collection_id,document_id,added_at) VALUES(?1,?2,?3)",
+                params![collection_id, id, now],
+            )?;
+        }
+        Ok(added)
+    }
+
+    pub fn remove_from_collection(&self, collection_id: &str, document_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM collection_documents WHERE collection_id=?1 AND document_id=?2",
+            params![collection_id, document_id],
+        )?;
+        Ok(())
+    }
+
     pub fn save_page_image(
         &self,
         doc: &Document,
@@ -428,6 +547,92 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn collections_are_independent_of_tags_and_readable_from_outside() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = super::Store::open(dir.path().to_path_buf()).unwrap();
+        let mut facture = store.new_document("Facture EDF").unwrap();
+        facture.pages.push(crate::model::Page {
+            id: "p1".into(),
+            image: format!("{}/p1.jpg", facture.id),
+            ocr: "Montant 42 euros".into(),
+            rotation: 0,
+            crop: [0.0, 0.0, 1.0, 1.0],
+            width: 1,
+            height: 1,
+        });
+        facture.tags.push(store.create_tag("Factures", "6B7C93").unwrap());
+        store.save_document(&facture).unwrap();
+        let sans_etiquette = store.new_document("Plan de la maison").unwrap();
+
+        let compteur = |s: &super::Store| -> i64 {
+            s.conn.query_row("SELECT compteur FROM synchro", [], |r| r.get(0)).unwrap()
+        };
+        let before = compteur(&store);
+        let maison = store.create_collection("Maison", "#4C8B78").unwrap();
+        assert_eq!(store.create_collection("maison", "000000").unwrap().id, maison.id);
+        let impots = store.create_collection("Impôts", "B39654").unwrap();
+        let ids = vec![facture.id.clone(), sans_etiquette.id.clone()];
+        assert_eq!(store.add_to_collection(&maison.id, &ids).unwrap(), 2);
+        assert_eq!(store.add_to_collection(&maison.id, &ids).unwrap(), 0);
+        store.add_to_collection(&impots.id, &[facture.id.clone()]).unwrap();
+        assert!(compteur(&store) > before, "les collections partent avec la synchro");
+
+        // Réenregistrer un document ne touche pas à ses collections.
+        store.save_document(&facture).unwrap();
+        let docs = store.documents().unwrap();
+        let get = |id: &str| docs.iter().find(|d| d.id == id).unwrap();
+        assert_eq!(get(&facture.id).collections.len(), 2);
+        assert_eq!(get(&sans_etiquette.id).collections[0].name, "Maison");
+        assert!(get(&sans_etiquette.id).tags.is_empty());
+        assert!(crate::query::parse("@maison -#factures").matches(get(&sans_etiquette.id)));
+
+        // Renommage : un nom déjà pris est refusé.
+        assert!(store.update_collection(&impots.id, "MAISON", "000000").is_err());
+        store.update_collection(&impots.id, "Impôts 2025", "000000").unwrap();
+
+        // Vues de lecture, en lecture seule comme le ferait une application externe.
+        let outside = rusqlite::Connection::open_with_flags(
+            dir.path().join("papier.sqlite3"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let version: i64 = outside.query_row("SELECT version FROM schema_lecture", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, crate::lecture::VERSION);
+        let (titre, etiquettes, collections, texte, pages): (String, String, String, String, i64) = outside
+            .query_row(
+                "SELECT titre,etiquettes,collections,texte,nb_pages FROM v_documents WHERE id=?1",
+                [&facture.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!((titre.as_str(), etiquettes.as_str(), texte.as_str(), pages), ("Facture EDF", "Factures", "Montant 42 euros", 1));
+        assert_eq!(collections, "Maison, Impôts 2025");
+        let membres: i64 = outside
+            .query_row("SELECT nb_documents FROM v_collections WHERE nom='Maison'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(membres, 2);
+        let lignes: i64 = outside
+            .query_row("SELECT COUNT(*) FROM v_documents_collection WHERE collection='Maison'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(lignes, 2);
+        drop(outside);
+
+        // Supprimer un document le retire de ses collections ; supprimer une
+        // collection ne supprime aucun document.
+        store.delete_document(&facture).unwrap();
+        store.delete_collection(&maison.id).unwrap();
+        let docs = store.documents().unwrap();
+        assert_eq!(docs.len(), 1);
+        assert!(docs[0].collections.is_empty());
+        assert_eq!(store.all_collections().unwrap().len(), 1);
+
+        // Réouverture : les vues ne sont pas recréées inutilement.
+        drop(store);
+        let reopened = super::Store::open(dir.path().to_path_buf()).unwrap();
+        assert_eq!(reopened.all_collections().unwrap()[0].name, "Impôts 2025");
+    }
 
     #[test]
     fn tags_are_renamed_merged_deleted_and_repaired() {

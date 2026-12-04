@@ -378,23 +378,33 @@ struct Watch {
 
 fn watch_loop(github: Arc<GitHub>, tag: String, skip: Vec<u64>, generation: Arc<AtomicU64>, me: u64, tx: Sender<WatchMsg>, ctx: egui::Context) {
     let alive = || generation.load(Ordering::SeqCst) == me;
+    let mut failures = 0u32;
     while alive() {
-        let finished = match github.latest_run(&tag, &skip) {
+        let (finished, wait) = match github.latest_run(&tag, &skip) {
             Ok(run) => {
+                failures = 0;
                 let finished = run.as_ref().is_some_and(|r| r.state.finished());
                 let _ = tx.send(WatchMsg::Run(me, run));
-                finished
+                (finished, github.poll_interval())
             }
             Err(e) => {
-                let _ = tx.send(WatchMsg::Error(me, e));
-                false
+                // Un raté isolé est courant : on réessaie vite, sans alarmer.
+                failures += 1;
+                let wait = Duration::from_secs(15).min(github.poll_interval());
+                if failures >= 3 {
+                    let _ = tx.send(WatchMsg::Error(
+                        me,
+                        format!("{e} Nouvel essai dans {} s ; la construction continue sur GitHub.", wait.as_secs()),
+                    ));
+                }
+                (false, wait)
             }
         };
         ctx.request_repaint();
         if finished {
             return;
         }
-        let until = Instant::now() + github.poll_interval();
+        let until = Instant::now() + wait;
         while Instant::now() < until {
             if !alive() {
                 return;
@@ -802,6 +812,17 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
         let running = matches!(self.state, State::Running { .. });
+        if ctx.input(|i| i.viewport().close_requested()) {
+            if running {
+                // Ne pas couper un envoi en cours (commit, tag, push).
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.problem = Some("Publication en cours : attendez la fin avant de fermer.".into());
+            } else {
+                // Fermeture immédiate : les lectures GitHub en arrière-plan ne doivent pas
+                // retenir la fenêtre (Windows la signalait « ne répond pas »).
+                std::process::exit(0);
+            }
+        }
         if running {
             ctx.request_repaint_after(Duration::from_millis(500));
         } else if self.watch.is_some() {

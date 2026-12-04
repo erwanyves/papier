@@ -4,7 +4,7 @@ pub use papier::{model, office, ocr_reread, pages, paperwork_import, paperwork_w
 mod ui;
 
 use anyhow::Context;
-use crate::model::{Document, OcrLanguage, ScanDevice, ScanSource, SideTab, Tag, Work};
+use crate::model::{Collection, Document, OcrLanguage, ScanDevice, ScanSource, SideTab, Tag, Work};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
@@ -109,6 +109,7 @@ pub struct Papier {
     pub store: Store,
     pub documents: Vec<Document>,
     pub tags: Vec<Tag>,
+    pub collections: Vec<Collection>,
     pub selected: Option<String>,
     pub page_index: usize,
     /// Flèches haut/bas : parcourent la liste des documents (dernier clic dans
@@ -141,6 +142,17 @@ pub struct Papier {
     /// Étiquette dont la suppression attend confirmation.
     pub tag_delete: Option<String>,
     pub tag_management: bool,
+    /// Collection active : liste et recherche limitées à ses documents.
+    pub collection_filter: Option<String>,
+    /// Document dont on choisit les collections (clic droit ou fiche).
+    pub collection_target: Option<String>,
+    pub collection_management: bool,
+    pub collection_draft: String,
+    pub collection_color: usize,
+    /// Collection en cours de modification : (id, nom, couleur).
+    pub collection_edit: Option<(String, String, String)>,
+    /// Collection dont la suppression attend confirmation.
+    pub collection_delete: Option<String>,
     pub scan_modal: bool,
     pub scan_test: bool,
     pub scan_ui_test: bool,
@@ -310,6 +322,7 @@ impl Papier {
         }
         let settings = model::AppSettings::load(&store.root);
         let tags = store.all_tags().unwrap_or_default();
+        let collections = store.all_collections().unwrap_or_default();
         {
             // Vignettes de pages supprimées : ménage discret en arrière-plan.
             let ids: HashSet<String> = documents
@@ -349,6 +362,7 @@ impl Papier {
             store,
             documents,
             tags,
+            collections,
             selected,
             page_index: 0,
             arrows_on_documents: false,
@@ -373,6 +387,13 @@ impl Papier {
             tag_edit: None,
             tag_delete: None,
             tag_management: false,
+            collection_filter: None,
+            collection_target: None,
+            collection_management: false,
+            collection_draft: String::new(),
+            collection_color: 0,
+            collection_edit: None,
+            collection_delete: None,
             scan_modal: false,
             scan_test: false,
             scan_ui_test: false,
@@ -782,6 +803,54 @@ impl Papier {
             if !self.tags.iter().any(|t| &t.id == filter) {
                 self.tag_filter = None;
             }
+        }
+    }
+
+    /// Après une modification des collections : listes et documents relus.
+    pub fn reload_collections(&mut self) {
+        self.collections = self.store.all_collections().unwrap_or_default();
+        if let Ok(documents) = self.store.documents() {
+            self.documents = documents;
+        }
+        if let Some(filter) = &self.collection_filter {
+            if !self.collections.iter().any(|c| &c.id == filter) {
+                self.collection_filter = None;
+            }
+        }
+    }
+
+    /// Ajoute un document à une collection ou l'en retire.
+    pub fn set_in_collection(&mut self, document_id: &str, collection: &Collection, inside: bool) {
+        let result = if inside {
+            self.store
+                .add_to_collection(&collection.id, &[document_id.to_string()])
+                .map(|_| ())
+        } else {
+            self.store.remove_from_collection(&collection.id, document_id)
+        };
+        match result {
+            Ok(()) => {
+                if let Some(doc) = self.documents.iter_mut().find(|d| d.id == document_id) {
+                    doc.collections.retain(|c| c.id != collection.id);
+                    if inside {
+                        doc.collections.push(collection.clone());
+                        let order: Vec<&str> = self.collections.iter().map(|c| c.id.as_str()).collect();
+                        doc.collections
+                            .sort_by_key(|c| order.iter().position(|id| *id == c.id).unwrap_or(usize::MAX));
+                    }
+                }
+            }
+            Err(error) => self.notify(format!("Collection non modifiée : {error}"), true),
+        }
+    }
+
+    /// Nouveaux documents (import, numérisation) : ajoutés à la collection
+    /// active, pour qu'ils ne disparaissent pas de la liste affichée.
+    fn add_new_to_active_collection(&mut self, ids: &[String]) {
+        let Some(active) = self.collection_filter.clone() else { return };
+        let Some(collection) = self.collections.iter().find(|c| c.id == active).cloned() else { return };
+        for id in ids {
+            self.set_in_collection(id, &collection, true);
         }
     }
 
@@ -1769,7 +1838,9 @@ impl Papier {
                                 self.selected = Some(doc.id.clone());
                                 self.page_index = 0;
                             }
+                            let ids: Vec<String> = docs.iter().map(|d| d.id.clone()).collect();
                             self.documents.splice(0..0, docs);
+                            self.add_new_to_active_collection(&ids);
                             self.tags = self.store.all_tags().unwrap_or_default();
                             self.notify(
                                 format!(
@@ -1824,7 +1895,9 @@ impl Papier {
                             println!("SCAN_RÉUSSI : {} page(s)", doc.pages.len());
                             self.selected = Some(doc.id.clone());
                             self.last_scanned_doc = Some(doc.id.clone());
+                            let id = doc.id.clone();
                             self.documents.insert(0, doc);
+                            self.add_new_to_active_collection(&[id]);
                             self.scan_modal = false;
                             self.notify("Document numérisé et ajouté à vos documents.", false);
                             if std::env::args().any(|arg| arg == "--scan-test") {

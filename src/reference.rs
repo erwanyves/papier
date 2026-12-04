@@ -54,13 +54,15 @@ const LOCK_REFRESH: Duration = Duration::from_secs(30);
 /// Tolérance sur les dates de fichiers (FAT/exFAT : 2 secondes).
 const MTIME_TOLERANCE_MS: i64 = 2_000;
 /// Tables dont toute modification rend la base « à envoyer ».
-const TRACKED_TABLES: [&str; 6] = [
+const TRACKED_TABLES: [&str; 8] = [
     "documents",
     "pages",
     "tags",
     "document_tags",
     "watched_imports",
     "paperwork_imports",
+    "collections",
+    "collection_documents",
 ];
 
 fn now_text() -> String {
@@ -101,6 +103,15 @@ pub fn prepare_database(conn: &Connection) -> Result<()> {
         params![uuid::Uuid::new_v4().to_string(), now_text()],
     )?;
     for table in TRACKED_TABLES {
+        // Table absente (base d'une version plus ancienne) : rien à suivre.
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+            [table],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            continue;
+        }
         for (event, suffix) in [("INSERT", "ajout"), ("UPDATE", "modif"), ("DELETE", "suppr")] {
             conn.execute_batch(&format!(
                 "CREATE TRIGGER IF NOT EXISTS synchro_{table}_{suffix} AFTER {event} ON {table}

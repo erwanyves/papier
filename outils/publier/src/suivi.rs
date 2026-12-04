@@ -190,7 +190,13 @@ impl GitHub {
             .ok()
             .and_then(|o| repo_from_url(&String::from_utf8_lossy(&o.stdout)))
             .unwrap_or_else(|| DEFAULT_REPO.to_string());
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).build();
+        // Pas de connexion gardée ouverte entre deux lectures : espacées de 15 à 90 s, elles
+        // tombaient sur une connexion coupée en silence (erreur 10060 sous Windows).
+        let agent = ureq::AgentBuilder::new()
+            .max_idle_connections(0)
+            .timeout_connect(Duration::from_secs(10))
+            .timeout(Duration::from_secs(20))
+            .build();
         GitHub { repo, token: stored_token(root), agent }
     }
 
@@ -223,9 +229,13 @@ impl GitHub {
         request
     }
 
+    /// Lecture, avec un second essai immédiat si le réseau a flanché.
     fn get(&self, path: &str) -> Result<Value, String> {
-        self.request("GET", path)
-            .call()
+        let response = match self.request("GET", path).call() {
+            Err(ureq::Error::Transport(_)) => self.request("GET", path).call(),
+            other => other,
+        };
+        response
             .map_err(describe)?
             .into_json()
             .map_err(|e| format!("Réponse illisible de GitHub : {e}"))
@@ -259,7 +269,10 @@ fn describe(error: ureq::Error) -> String {
         ureq::Error::Status(403 | 429, _) => "GitHub limite le nombre de lectures : nouvel essai dans un moment.".into(),
         ureq::Error::Status(404, _) => "Dépôt ou construction introuvable sur GitHub.".into(),
         ureq::Error::Status(code, _) => format!("GitHub a répondu {code}."),
-        ureq::Error::Transport(t) => format!("GitHub injoignable : {t}"),
+        ureq::Error::Transport(t) => {
+            let detail = t.message().map(str::to_string).unwrap_or_else(|| t.kind().to_string());
+            format!("GitHub ne répond pas ({detail}).")
+        }
     }
 }
 

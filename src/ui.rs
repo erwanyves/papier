@@ -4,7 +4,6 @@ use crate::model::{
 use crate::{pages, AdvancedSearch, Papier};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Margin, Rect, Sense, Stroke, StrokeKind, Vec2,
-    Widget,
 };
 
 pub fn setup(ctx: &egui::Context) {
@@ -61,24 +60,14 @@ pub fn heading(ui: &mut egui::Ui, text: &str, size: f32) -> egui::Response {
 pub fn space(ui: &mut egui::Ui, y: f32) {
     ui.add_space(y)
 }
-pub fn icon(ui: &mut egui::Ui, icon: &str, text: &str, selected: bool) -> egui::Response {
-    let color = if selected {
-        colors::PRIMARY_DARK
-    } else {
-        colors::MUTED
-    };
-    let text = egui::RichText::new(format!("{}  {}", icon, text))
-        .size(13.0)
-        .color(color);
-    egui::Button::new(text)
-        .fill(if selected {
-            colors::PRIMARY_PALE
-        } else {
-            Color32::TRANSPARENT
-        })
-        .corner_radius(7)
-        .min_size(Vec2::new(0.0, 38.0))
-        .ui(ui)
+/// Onglet du panneau de gauche, de largeur fixe (texte tronqué si besoin).
+fn side_tab(ui: &mut egui::Ui, text: &str, selected: bool, width: f32) -> egui::Response {
+    let color = if selected { colors::PRIMARY_DARK } else { colors::MUTED };
+    let button = egui::Button::new(egui::RichText::new(text).size(12.5).color(color))
+        .wrap_mode(egui::TextWrapMode::Truncate)
+        .fill(if selected { colors::PRIMARY_PALE } else { Color32::TRANSPARENT })
+        .corner_radius(7);
+    ui.add_sized(Vec2::new(width, 38.0), button)
 }
 pub fn primary(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
     ui.add_enabled(
@@ -111,6 +100,9 @@ pub fn subtle(ui: &mut egui::Ui, text: &str) -> egui::Response {
 }
 pub fn tag_color(tag: &crate::model::Tag) -> Color32 {
     hex(&tag.color)
+}
+pub fn collection_color(collection: &crate::model::Collection) -> Color32 {
+    hex(&collection.color)
 }
 /// Luminance relative (WCAG) d'une couleur.
 fn luminance(color: Color32) -> f32 {
@@ -766,13 +758,21 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
         app.open_scan_modal();
     }
     space(ui, 20.0);
+    // Trois onglets de même largeur, qui tiennent dans le panneau (sinon le
+    // panneau s'élargit et laisse une bande noire à côté de lui).
     ui.horizontal(|ui| {
-        if icon(ui, "", "Documents", app.side_tab == SideTab::Documents).clicked() {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.spacing_mut().button_padding.x = 2.0;
+        let width = ((ui.available_width() - 8.0) / 3.0).floor().max(40.0);
+        if side_tab(ui, "Documents", app.side_tab == SideTab::Documents, width).clicked() {
             app.side_tab = SideTab::Documents;
             app.tag_filter = None;
         }
-        if icon(ui, "", "Étiquettes", app.side_tab == SideTab::Tags).clicked() {
+        if side_tab(ui, "Étiquettes", app.side_tab == SideTab::Tags, width).clicked() {
             app.side_tab = SideTab::Tags;
+        }
+        if side_tab(ui, "Collections", app.side_tab == SideTab::Collections, width).clicked() {
+            app.side_tab = SideTab::Collections;
         }
     });
     space(ui, 12.0);
@@ -789,6 +789,7 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
             match app.side_tab {
                 SideTab::Documents => document_list(app, ui),
                 SideTab::Tags => tag_list(app, ui),
+                SideTab::Collections => collection_list(app, ui),
             }
         },
     );
@@ -817,12 +818,16 @@ fn sidebar_footer_height(available_height: f32) -> f32 {
 
 fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
     let tag_filter = app.tag_filter.clone();
+    let collection_filter = app.collection_filter.clone();
     let query = crate::query::parse(&app.search);
     let filtered = app
         .documents
         .iter()
         .filter(|doc| {
             tag_filter.as_ref().is_none_or(|id| doc.tags.iter().any(|t| &t.id == id))
+                && collection_filter
+                    .as_ref()
+                    .is_none_or(|id| doc.collections.iter().any(|c| &c.id == id))
                 && (query.is_empty() || query.matches(doc))
         })
         .cloned()
@@ -872,6 +877,27 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
                 }
             }
         }
+    }
+    if let Some(active) = app
+        .collection_filter
+        .as_ref()
+        .and_then(|id| app.collections.iter().find(|c| &c.id == id))
+        .cloned()
+    {
+        let response = ui.add(
+            egui::Button::new(
+                egui::RichText::new(format!("Limité à : {}   ×", truncate(&active.name, 24)))
+                    .size(12.5)
+                    .color(readable_on(collection_color(&active), tint(collection_color(&active), 0.18))),
+            )
+            .fill(tint(collection_color(&active), 0.18))
+            .corner_radius(7)
+            .min_size(Vec2::new(ui.available_width(), 32.0)),
+        );
+        if response.on_hover_text("Revenir à tous les documents").clicked() {
+            app.collection_filter = None;
+        }
+        space(ui, 8.0);
     }
     ui.horizontal(|ui| {
         label(ui, "MES DOCUMENTS", 10.0, if app.arrows_on_documents { colors::PRIMARY } else { colors::MUTED });
@@ -1030,6 +1056,136 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
         app.ocr_view = false;
         app.arrows_on_documents = true;
     }
+    document_context_menu(app, &response, doc);
+}
+
+/// Clic droit sur une vignette : collections du document.
+fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Document) {
+    let collections = app.collections.clone();
+    let mut toggle: Option<(crate::model::Collection, bool)> = None;
+    let mut open_dialog = false;
+    response.context_menu(|ui| {
+        ui.set_min_width(220.0);
+        ui.menu_button("Ajouter à une collection", |ui| {
+            ui.set_min_width(200.0);
+            if collections.is_empty() {
+                ui.label(egui::RichText::new("Aucune collection pour l’instant.").color(colors::MUTED));
+            }
+            for collection in &collections {
+                let inside = doc.collections.iter().any(|c| c.id == collection.id);
+                let text = egui::RichText::new(format!("{}  {}", if inside { "✓" } else { "   " }, collection.name))
+                    .color(readable_on(collection_color(collection), colors::SURFACE));
+                if ui.button(text).on_hover_text(if inside { "Déjà dans cette collection : cliquer l’en retire" } else { "Ajouter à cette collection" }).clicked() {
+                    toggle = Some((collection.clone(), !inside));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            if ui.button("Nouvelle collection…").clicked() {
+                open_dialog = true;
+                ui.close();
+            }
+        });
+        let active = app
+            .collection_filter
+            .as_ref()
+            .and_then(|id| doc.collections.iter().find(|c| &c.id == id))
+            .cloned();
+        if let Some(active) = active {
+            if ui.button(format!("Retirer de « {} »", truncate(&active.name, 24))).clicked() {
+                toggle = Some((active, false));
+                ui.close();
+            }
+        }
+        if ui.button("Collections du document…").clicked() {
+            open_dialog = true;
+            ui.close();
+        }
+    });
+    if let Some((collection, inside)) = toggle {
+        app.set_in_collection(&doc.id, &collection, inside);
+        app.notify(
+            if inside {
+                format!("Ajouté à la collection « {} ».", collection.name)
+            } else {
+                format!("Retiré de la collection « {} ».", collection.name)
+            },
+            false,
+        );
+    }
+    if open_dialog {
+        app.collection_target = Some(doc.id.clone());
+    }
+}
+
+fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        label(ui, "COLLECTIONS", 10.0, colors::MUTED);
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if subtle(ui, "+ Nouvelle").clicked() {
+                app.collection_management = true;
+            }
+        });
+    });
+    space(ui, 12.0);
+    if app.collection_filter.is_some() && outline(ui, "Tous les documents  ×").clicked() {
+        app.collection_filter = None;
+    }
+    let collections = app.collections.clone();
+    egui::ScrollArea::vertical()
+        .id_salt("collections")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for collection in collections {
+                let count = app
+                    .documents
+                    .iter()
+                    .filter(|d| d.collections.iter().any(|c| c.id == collection.id))
+                    .count();
+                let selected = app.collection_filter.as_ref() == Some(&collection.id);
+                let width = ui.available_width();
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::click());
+                if response.hovered() || selected {
+                    ui.painter().rect(rect, 7.0, colors::PRIMARY_PALE, Stroke::NONE, StrokeKind::Inside);
+                }
+                ui.painter().rect(
+                    Rect::from_center_size(rect.left_center() + Vec2::new(12.0, 0.0), Vec2::new(10.0, 10.0)),
+                    2.0,
+                    collection_color(&collection),
+                    Stroke::NONE,
+                    StrokeKind::Inside,
+                );
+                ui.painter().text(
+                    rect.left_center() + Vec2::new(28.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    truncate(&collection.name, 28),
+                    FontId::proportional(13.0),
+                    if selected { colors::PRIMARY_DARK } else { colors::TEXT },
+                );
+                ui.painter().text(
+                    rect.right_center() - Vec2::new(12.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    count.to_string(),
+                    FontId::proportional(11.0),
+                    colors::MUTED,
+                );
+                if response.clicked() {
+                    app.collection_filter = if selected { None } else { Some(collection.id.clone()) };
+                    app.side_tab = SideTab::Documents;
+                    app.page_index = 0;
+                }
+            }
+            space(ui, 24.0);
+            if app.collections.is_empty() {
+                muted(ui, "Une collection regroupe des documents choisis à la main, quelles que soient leurs étiquettes.");
+                space(ui, 8.0);
+            }
+            muted(ui, "Cliquez sur une collection pour y limiter la liste et la recherche. Clic droit sur un document : « Ajouter à une collection ». Dans la recherche, @nom désigne une collection.");
+            space(ui, 12.0);
+            if outline(ui, "Gérer les collections").clicked() {
+                app.collection_management = true;
+            }
+        });
 }
 fn truncate(text: &str, length: usize) -> String {
     if text.chars().count() > length {
@@ -1136,8 +1292,24 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
     let focus = app.fullscreen;
     if !focus {
     // En-tête compact : titre, date, étiquettes et boutons sur une seule ligne.
+    // La partie gauche reçoit la place laissée par les boutons de droite
+    // (largeur mesurée à l'image précédente) : elle est tronquée plutôt que
+    // de passer sous les boutons.
+    let right_id = ui.id().with("entete_boutons");
+    let reserved = ui.ctx().data(|d| d.get_temp::<f32>(right_id)).unwrap_or(480.0);
     ui.horizontal(|ui| {
-        ui.horizontal(|ui| {
+        let left_width = (ui.available_width() - reserved - 16.0).max(140.0);
+        let left_origin = ui.cursor().min;
+        ui.allocate_ui_with_layout(Vec2::new(left_width, 52.0), egui::Layout::top_down(Align::LEFT), |ui| {
+            ui.set_max_width(left_width);
+            let clip = ui.clip_rect().intersect(Rect::from_min_size(
+                left_origin - Vec2::new(0.0, 20.0),
+                Vec2::new(left_width, 80.0),
+            ));
+            ui.set_clip_rect(clip);
+            // Titre sur la première ligne (19 px ≈ 10 px par lettre), date,
+            // étiquettes et collections sur la seconde.
+            let title_chars = (left_width / 10.5).clamp(12.0, 80.0) as usize;
             if app.editing_title {
                 let response = ui.add(
                     egui::TextEdit::singleline(&mut app.title_draft)
@@ -1157,15 +1329,17 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 }
                 response.request_focus();
             } else {
-                let response = heading(ui, &truncate(&doc.title, 60), 19.0)
-                    .on_hover_text("Double-clic pour renommer");
+                let response = heading(ui, &truncate(&doc.title, title_chars), 19.0)
+                    .on_hover_text(format!("{}\nDouble-clic pour renommer", doc.title));
                 if response.double_clicked() {
                     app.title_draft = doc.title.clone();
                     app.editing_title = true;
                 }
             }
-            ui.add_space(10.0);
-            {
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.spacing_mut().button_padding.x = 3.0;
                 muted(
                     ui,
                     format!(
@@ -1181,7 +1355,22 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 if subtle(ui, "+ Étiquette").clicked() {
                     app.tag_modal = true;
                 }
-            }
+                // Collections : un seul bouton compact (« @Maison +1 » ou « + Collection »).
+                let text = match doc.collections.split_first() {
+                    Some((first, rest)) if rest.is_empty() => format!("@{}", truncate(&first.name, 18)),
+                    Some((first, rest)) => format!("@{} +{}", truncate(&first.name, 14), rest.len()),
+                    None => "+ Collection".to_string(),
+                };
+                let names = doc.collections.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ");
+                let hover = if names.is_empty() {
+                    "Ajouter ce document à une collection".to_string()
+                } else {
+                    format!("Collections : {names}")
+                };
+                if subtle(ui, &text).on_hover_text(hover).clicked() {
+                    app.collection_target = Some(doc.id.clone());
+                }
+            });
         });
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             if outline(ui, "Actions")
@@ -1206,6 +1395,8 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             if primary(ui, "Scanner", true).clicked() {
                 app.open_scan_modal();
             }
+            let width = ui.min_rect().width();
+            ui.ctx().data_mut(|d| d.insert_temp(right_id, width));
         });
     });
     space(ui, 10.0);
@@ -2539,6 +2730,22 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             app.help_modal = false;
         }
     }
+    if app.collection_target.is_some() {
+        let mut open = true;
+        dialog(ctx, "Collections du document", &mut open, |ui| document_collections(app, ui));
+        if !open {
+            app.collection_target = None;
+        }
+    }
+    if app.collection_management {
+        let mut open = true;
+        dialog(ctx, "Gérer les collections", &mut open, |ui| collection_management(app, ui));
+        if !open {
+            app.collection_management = false;
+            app.collection_edit = None;
+            app.collection_delete = None;
+        }
+    }
     if app.tag_management {
         let mut open = true;
         dialog(ctx, "Gérer les étiquettes", &mut open, |ui| tag_management(app, ui));
@@ -3270,6 +3477,15 @@ fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
                 .margin(Vec2::new(8.0, 6.0)),
         )
     };
+    // Le formulaire défile s'il est plus haut que la place disponible (beaucoup
+    // d'étiquettes, petit écran) : les boutons restent atteignables et la
+    // liste des documents garde un peu de place en dessous.
+    let max_height = (ui.available_height() - 300.0).max(140.0);
+    egui::ScrollArea::vertical()
+        .id_salt("recherche_avancee")
+        .max_height(max_height)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
     Frame::NONE
         .fill(colors::SIDEBAR)
         .corner_radius(8.0)
@@ -3280,6 +3496,12 @@ fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
             if app.tags.is_empty() {
                 muted(ui, "Aucune étiquette pour l’instant.");
             }
+            // Liste d'étiquettes limitée en hauteur, avec son propre défilement.
+            egui::ScrollArea::vertical()
+                .id_salt("recherche_avancee_etiquettes")
+                .max_height(120.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for tag in app.tags.clone() {
                     let chosen = app.advanced.tags.contains(&tag.name);
@@ -3292,6 +3514,7 @@ fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
                     }
                 }
             });
+                });
             ui.horizontal(|ui| {
                 ui.radio_value(&mut app.advanced.all_tags, true, "toutes");
                 ui.radio_value(&mut app.advanced.all_tags, false, "au moins une");
@@ -3329,7 +3552,8 @@ fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
                 }
             });
             space(ui, 8.0);
-            muted(ui, "Dans la barre : mots = ET · OU · \"expression\" · #étiquette · -exclure · ( )");
+            muted(ui, "Dans la barre : mots = ET · OU · \"expression\" · #étiquette · @collection · -exclure · ( )");
+        });
         });
 }
 
@@ -3480,6 +3704,196 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
     }
     space(ui, 14.0);
     muted(ui, "Supprimer une étiquette ne supprime aucun document. Donner à une étiquette le nom d’une autre les fusionne.");
+}
+
+/// Fenêtre « Collections du document » (clic droit ou bouton « + Collection »).
+fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
+    let Some(target) = app.collection_target.clone() else { return };
+    let Some(doc) = app.documents.iter().find(|d| d.id == target).cloned() else {
+        app.collection_target = None;
+        return;
+    };
+    muted(ui, format!("« {} » : cliquez sur une collection pour l’y ajouter ou l’en retirer. Ses étiquettes ne changent pas.", truncate(&doc.title, 40)));
+    space(ui, 16.0);
+    for collection in app.collections.clone() {
+        let inside = doc.collections.iter().any(|c| c.id == collection.id);
+        let color = collection_color(&collection);
+        let text = format!("{}  {}", if inside { "✓" } else { " " }, collection.name);
+        if ui
+            .add(
+                egui::Button::new(egui::RichText::new(text).color(readable_on(color, colors::SURFACE)).size(13.0))
+                    .fill(if inside { color.gamma_multiply(0.12) } else { Color32::TRANSPARENT })
+                    .min_size(Vec2::new(ui.available_width(), 34.0)),
+            )
+            .clicked()
+        {
+            app.set_in_collection(&doc.id, &collection, !inside);
+        }
+    }
+    space(ui, 18.0);
+    line(ui);
+    space(ui, 15.0);
+    label(ui, "NOUVELLE COLLECTION", 10.0, colors::MUTED);
+    space(ui, 10.0);
+    let field = ui.add(
+        egui::TextEdit::singleline(&mut app.collection_draft)
+            .hint_text("Nom de la collection")
+            .desired_width(f32::INFINITY),
+    );
+    space(ui, 8.0);
+    let mut color = PALETTE[app.collection_color % PALETTE.len()].to_string();
+    color_picker(ui, &mut color);
+    if let Some(index) = PALETTE.iter().position(|c| c.eq_ignore_ascii_case(&color)) {
+        app.collection_color = index;
+    }
+    space(ui, 12.0);
+    let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let ready = !app.collection_draft.trim().is_empty();
+    if (primary(ui, "Créer et ajouter", ready).clicked() || enter) && ready {
+        let name = app.collection_draft.trim().to_string();
+        match app.store.create_collection(&name, &color) {
+            Ok(collection) => {
+                app.collections = app.store.all_collections().unwrap_or_default();
+                app.set_in_collection(&doc.id, &collection, true);
+                app.collection_draft.clear();
+            }
+            Err(error) => app.notify(format!("Création impossible : {error}"), true),
+        }
+    }
+    space(ui, 12.0);
+    if subtle(ui, "Gérer les collections").clicked() {
+        app.collection_target = None;
+        app.collection_management = true;
+    }
+}
+
+fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
+    label(ui, "NOUVELLE COLLECTION", 10.0, colors::MUTED);
+    space(ui, 8.0);
+    let mut new_color = PALETTE[app.collection_color % PALETTE.len()].to_string();
+    let name = ui.add(
+        egui::TextEdit::singleline(&mut app.collection_draft)
+            .hint_text("Nom de la collection")
+            .desired_width(f32::INFINITY),
+    );
+    space(ui, 8.0);
+    color_picker(ui, &mut new_color);
+    if let Some(index) = PALETTE.iter().position(|c| c.eq_ignore_ascii_case(&new_color)) {
+        app.collection_color = index;
+    }
+    space(ui, 10.0);
+    let enter = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let ready = !app.collection_draft.trim().is_empty();
+    if (primary(ui, "Créer la collection", ready).clicked() || enter) && ready {
+        let draft = app.collection_draft.trim().to_string();
+        let exists = app.collections.iter().any(|c| c.name.eq_ignore_ascii_case(&draft));
+        if exists {
+            app.notify(format!("La collection « {draft} » existe déjà."), true);
+        } else {
+            match app.store.create_collection(&draft, &new_color) {
+                Ok(collection) => {
+                    app.notify(format!("Collection « {} » créée.", collection.name), false);
+                    app.collection_draft.clear();
+                    app.reload_collections();
+                }
+                Err(error) => app.notify(format!("Création impossible : {error}"), true),
+            }
+        }
+    }
+    space(ui, 18.0);
+    line(ui);
+    space(ui, 14.0);
+    label(ui, "COLLECTIONS EXISTANTES", 10.0, colors::MUTED);
+    space(ui, 6.0);
+    if app.collections.is_empty() {
+        muted(ui, "Aucune collection pour l’instant.");
+    }
+    for collection in app.collections.clone() {
+        let count = app
+            .documents
+            .iter()
+            .filter(|d| d.collections.iter().any(|c| c.id == collection.id))
+            .count();
+        let editing = app.collection_edit.as_ref().is_some_and(|(id, _, _)| id == &collection.id);
+        let confirming = app.collection_delete.as_deref() == Some(collection.id.as_str());
+        space(ui, 6.0);
+        if editing {
+            let Some((_, name, color)) = app.collection_edit.as_mut() else { continue };
+            let field = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+            space(ui, 6.0);
+            color_picker(ui, color);
+            space(ui, 8.0);
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let mut save = enter;
+            let mut cancel = false;
+            ui.horizontal(|ui| {
+                save |= primary(ui, "Enregistrer", true).clicked();
+                cancel = outline(ui, "Annuler").clicked();
+            });
+            if save {
+                if let Some((id, name, color)) = app.collection_edit.take() {
+                    match app.store.update_collection(&id, &name, &color) {
+                        Ok(()) => {
+                            app.notify(format!("Collection « {} » modifiée.", name.trim()), false);
+                            app.reload_collections();
+                        }
+                        Err(error) => {
+                            app.notify(format!("Modification impossible : {error}"), true);
+                            app.collection_edit = Some((id, name, color));
+                        }
+                    }
+                }
+            } else if cancel {
+                app.collection_edit = None;
+            }
+        } else if confirming {
+            muted(ui, format!("Supprimer la collection « {} » ? Ses {count} document(s) et leurs étiquettes sont conservés.", collection.name));
+            space(ui, 6.0);
+            ui.horizontal(|ui| {
+                if primary(ui, "Supprimer", true).clicked() {
+                    match app.store.delete_collection(&collection.id) {
+                        Ok(()) => {
+                            app.notify(format!("Collection « {} » supprimée.", collection.name), false);
+                            app.reload_collections();
+                        }
+                        Err(error) => app.notify(format!("Suppression impossible : {error}"), true),
+                    }
+                    app.collection_delete = None;
+                }
+                if outline(ui, "Annuler").clicked() {
+                    app.collection_delete = None;
+                }
+            });
+        } else {
+            ui.horizontal(|ui| {
+                let (dot, _) = ui.allocate_exact_size(Vec2::new(14.0, 20.0), Sense::hover());
+                ui.painter().rect(
+                    Rect::from_center_size(dot.center(), Vec2::new(10.0, 10.0)),
+                    2.0,
+                    collection_color(&collection),
+                    Stroke::NONE,
+                    StrokeKind::Inside,
+                );
+                label(ui, &collection.name, 13.0, colors::TEXT);
+                muted(ui, format!("· {count}"));
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if subtle(ui, "Supprimer").clicked() {
+                        app.collection_delete = Some(collection.id.clone());
+                        app.collection_edit = None;
+                    }
+                    if subtle(ui, "Modifier").clicked() {
+                        app.collection_edit =
+                            Some((collection.id.clone(), collection.name.clone(), collection.color.clone()));
+                        app.collection_delete = None;
+                    }
+                });
+            });
+        }
+        space(ui, 6.0);
+        line(ui);
+    }
+    space(ui, 14.0);
+    muted(ui, "Supprimer une collection ne supprime aucun document ni aucune étiquette. Un document peut appartenir à plusieurs collections.");
 }
 
 #[cfg(test)]

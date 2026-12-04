@@ -6,13 +6,15 @@
 //! - `"mode d'emploi"` : l'expression exacte ;
 //! - `#justin3d` ou `#"Justin 3D"` : étiquette (espaces, majuscules ignorés) ;
 //! - `-brouillon`, `-#archive` : exclusion ;
-//! - `#justin3d (contrat OU emploi)` : parenthèses pour grouper.
-use crate::model::{Document, Tag};
+//! - `#justin3d (contrat OU emploi)` : parenthèses pour grouper ;
+//! - `@maison` ou `@"Mes impôts"` : collection (comme les étiquettes).
+use crate::model::{Collection, Document, Tag};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Text(String),
     Tag(String),
+    Collection(String),
     Not(Box<Node>),
     And(Vec<Node>),
     Or(Vec<Node>),
@@ -22,6 +24,7 @@ pub enum Node {
 enum Token {
     Text(String),
     Tag(String),
+    Collection(String),
     Not,
     Or,
     And,
@@ -86,6 +89,12 @@ fn tokens(input: &str) -> Vec<Token> {
             let name = if i < chars.len() && is_quote(chars[i]) { read_quoted(&mut i) } else { read_word(&mut i) };
             if !tag_key(&name).is_empty() {
                 out.push(Token::Tag(name));
+            }
+        } else if c == '@' {
+            i += 1;
+            let name = if i < chars.len() && is_quote(chars[i]) { read_quoted(&mut i) } else { read_word(&mut i) };
+            if !tag_key(&name).is_empty() {
+                out.push(Token::Collection(name));
             }
         } else if is_quote(c) {
             let text = read_quoted(&mut i);
@@ -166,6 +175,10 @@ impl Parser {
                 self.pos += 1;
                 Some(Node::Tag(name))
             }
+            Token::Collection(name) => {
+                self.pos += 1;
+                Some(Node::Collection(name))
+            }
             Token::Close | Token::Or | Token::And => {
                 self.pos += 1;
                 None
@@ -213,14 +226,22 @@ fn tag_matches(tags: &[Tag], name: &str) -> bool {
     tags.iter().any(|tag| tag_key(&tag.name).contains(&key))
 }
 
+/// Même règle que pour les étiquettes : majuscules, espaces et ponctuation
+/// ignorés, une partie du nom suffit (`@impôt` trouve « Impôts 2025 »).
+fn collection_matches(collections: &[Collection], name: &str) -> bool {
+    let key = tag_key(name);
+    collections.iter().any(|c| tag_key(&c.name).contains(&key))
+}
+
 impl Node {
-    fn eval(&self, text: &str, tags: &[Tag]) -> bool {
+    fn eval(&self, text: &str, doc: &Document) -> bool {
         match self {
             Node::Text(word) => text.contains(&normalize(word)),
-            Node::Tag(name) => tag_matches(tags, name),
-            Node::Not(inner) => !inner.eval(text, tags),
-            Node::And(parts) => parts.iter().all(|p| p.eval(text, tags)),
-            Node::Or(parts) => parts.iter().any(|p| p.eval(text, tags)),
+            Node::Tag(name) => tag_matches(&doc.tags, name),
+            Node::Collection(name) => collection_matches(&doc.collections, name),
+            Node::Not(inner) => !inner.eval(text, doc),
+            Node::And(parts) => parts.iter().all(|p| p.eval(text, doc)),
+            Node::Or(parts) => parts.iter().any(|p| p.eval(text, doc)),
         }
     }
 
@@ -228,7 +249,7 @@ impl Node {
         match self {
             Node::Text(text) => out.extend(normalize(text).split(' ').filter(|w| !w.is_empty()).map(str::to_string)),
             Node::And(parts) | Node::Or(parts) => parts.iter().for_each(|p| p.positive_terms(out)),
-            Node::Tag(_) | Node::Not(_) => {}
+            Node::Tag(_) | Node::Collection(_) | Node::Not(_) => {}
         }
     }
 }
@@ -244,7 +265,7 @@ impl Query {
 
     /// Comme `matches`, avec le texte déjà préparé par `document_text`.
     pub fn matches_text(&self, doc: &Document, text: &str) -> bool {
-        self.root.as_ref().is_none_or(|node| node.eval(text, &doc.tags))
+        self.root.as_ref().is_none_or(|node| node.eval(text, doc))
     }
 
     /// Mots à encadrer sur les pages : mots et expressions cherchés, sans les
@@ -269,6 +290,11 @@ pub fn tag_token(name: &str) -> String {
     }
 }
 
+/// Collection écrite pour la barre de recherche (`@nom` ou `@"nom composé"`).
+pub fn collection_token(name: &str) -> String {
+    format!("@{}", &tag_token(name)[1..])
+}
+
 /// Mots et "expressions" d'un champ du formulaire.
 pub fn split_terms(input: &str) -> Vec<String> {
     tokens(input)
@@ -277,6 +303,7 @@ pub fn split_terms(input: &str) -> Vec<String> {
             Token::Text(text) if text.contains(' ') => Some(format!("\"{text}\"")),
             Token::Text(text) => Some(text),
             Token::Tag(name) => Some(tag_token(&name)),
+            Token::Collection(name) => Some(collection_token(&name)),
             _ => None,
         })
         .collect()
@@ -373,5 +400,22 @@ mod tests {
         assert_eq!(compose(&tags, false, "\"mode d'emploi\"", true, ""), "(#\"Justin 3D\" OU #Banque) \"mode d'emploi\"");
         let q = parse(&compose(&tags[..1], true, "contrat emploi", false, ""));
         assert!(q.matches(&doc("Contrat", &["Justin 3D"])));
+    }
+
+    #[test]
+    fn collections_are_searched_like_tags() {
+        use crate::model::Collection;
+        let mut d = doc("Facture EDF", &["Factures"]);
+        d.collections = vec![Collection { id: "c".into(), name: "Mes impôts".into(), color: "#000".into() }];
+        let other = doc("Facture EDF", &[]);
+        assert!(parse("@impôts").matches(&d));
+        assert!(parse("@\"mes impôts\" edf").matches(&d));
+        assert!(!parse("@impôts").matches(&other));
+        assert!(parse("-@impôts").matches(&other));
+        assert!(parse("@maison OU #factures").matches(&d));
+        // Une adresse électronique reste un mot ordinaire.
+        assert!(!parse("jean@exemple.fr").matches(&d));
+        assert_eq!(collection_token("Mes impôts"), "@\"Mes impôts\"");
+        assert_eq!(collection_token("maison"), "@maison");
     }
 }

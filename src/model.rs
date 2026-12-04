@@ -15,6 +15,9 @@ pub struct Document {
     pub pages: Vec<Page>,
     pub tags: Vec<Tag>,
     pub source_pdf: Option<String>,
+    /// Collections dont le document fait partie (indépendantes des étiquettes).
+    #[serde(default)]
+    pub collections: Vec<Collection>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -35,6 +38,15 @@ pub struct Tag {
     pub color: String,
 }
 
+/// Collection : groupe de documents choisi à la main, indépendant des
+/// étiquettes (un document peut appartenir à plusieurs collections).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Collection {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+}
+
 impl Document {
     pub fn new(title: impl Into<String>) -> Self {
         let now = Utc::now();
@@ -46,6 +58,7 @@ impl Document {
             pages: Vec::new(),
             tags: Vec::new(),
             source_pdf: None,
+            collections: Vec::new(),
         }
     }
 
@@ -62,6 +75,7 @@ impl Document {
 pub enum SideTab {
     Documents,
     Tags,
+    Collections,
 }
 
 /// Recherche (voir `query` : ET, OU, "expressions", #étiquettes, -exclusions).
