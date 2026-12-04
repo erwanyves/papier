@@ -1132,15 +1132,75 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
     };
     let many = targets.len() > 1;
     let collections = app.collections.clone();
+    let tags = app.tags.clone();
     let mut toggle: Option<(crate::model::Collection, bool)> = None;
+    let mut tag_toggle: Option<(crate::model::Tag, bool)> = None;
+    let mut new_tag: Option<String> = None;
     let mut open_dialog = false;
     let mut delete = false;
+    let draft_id = egui::Id::new("menu_nouvelle_etiquette");
     response.context_menu(|ui| {
         ui.set_min_width(230.0);
         if many {
             ui.label(egui::RichText::new(format!("{} documents sélectionnés", targets.len())).color(colors::MUTED));
             ui.separator();
         }
+        // Étiquettes : ajouter celles qui manquent à au moins un document,
+        // retirer celles que porte au moins un document.
+        let tag_addable: Vec<_> = tags
+            .iter()
+            .filter(|t| targets.iter().any(|d| !d.tags.iter().any(|x| x.id == t.id)))
+            .collect();
+        let tag_removable: Vec<_> = tags
+            .iter()
+            .filter(|t| targets.iter().any(|d| d.tags.iter().any(|x| x.id == t.id)))
+            .collect();
+        ui.menu_button("Ajouter une étiquette", |ui| {
+            ui.set_min_width(200.0);
+            let mut draft: String = ui.data(|d| d.get_temp(draft_id)).unwrap_or_default();
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut draft)
+                    .hint_text("Nouvelle étiquette…")
+                    .desired_width(180.0),
+            );
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (ui.add_enabled(!draft.trim().is_empty(), egui::Button::new("Créer et ajouter")).clicked() || enter)
+                && !draft.trim().is_empty()
+            {
+                new_tag = Some(draft.trim().to_string());
+                draft.clear();
+                ui.close();
+            }
+            ui.data_mut(|d| d.insert_temp(draft_id, draft));
+            ui.separator();
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                if tag_addable.is_empty() {
+                    ui.label(egui::RichText::new("Aucune autre étiquette.").color(colors::MUTED));
+                }
+                for tag in &tag_addable {
+                    let text = egui::RichText::new(&tag.name).color(readable_on(tag_color(tag), colors::SURFACE));
+                    if ui.button(text).clicked() {
+                        tag_toggle = Some(((*tag).clone(), true));
+                        ui.close();
+                    }
+                }
+            });
+        });
+        if !tag_removable.is_empty() {
+            ui.menu_button("Retirer une étiquette", |ui| {
+                ui.set_min_width(200.0);
+                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                    for tag in &tag_removable {
+                        let text = egui::RichText::new(&tag.name).color(readable_on(tag_color(tag), colors::SURFACE));
+                        if ui.button(text).clicked() {
+                            tag_toggle = Some(((*tag).clone(), false));
+                            ui.close();
+                        }
+                    }
+                });
+            });
+        }
+        ui.separator();
         // Ajouter : collections qui ne contiennent pas encore tous les documents.
         let addable: Vec<_> = collections
             .iter()
@@ -1200,16 +1260,38 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
             ui.close();
         }
     });
+    let ids: Vec<String> = targets.iter().map(|t| t.id.clone()).collect();
+    let what = if many { format!("{} documents", targets.len()) } else { "Document".to_string() };
     if let Some((collection, inside)) = toggle {
         for target in &targets {
             app.set_in_collection(&target.id, &collection, inside);
         }
-        let what = if many { format!("{} documents", targets.len()) } else { "Document".to_string() };
         app.notify(
             if inside {
                 format!("{what} ajouté(s) à la collection « {} ».", collection.name)
             } else {
                 format!("{what} retiré(s) de la collection « {} ».", collection.name)
+            },
+            false,
+        );
+    }
+    if let Some(name) = new_tag {
+        let color = PALETTE[app.tags.len() % PALETTE.len()];
+        match app.store.create_tag(&name, color) {
+            Ok(tag) => {
+                app.tags = app.store.all_tags().unwrap_or_default();
+                tag_toggle = Some((tag, true));
+            }
+            Err(error) => app.notify(format!("Création impossible : {error}"), true),
+        }
+    }
+    if let Some((tag, on)) = tag_toggle {
+        app.set_tag_on(&ids, &tag, on);
+        app.notify(
+            if on {
+                format!("{what} : étiquette « {} » ajoutée.", tag.name)
+            } else {
+                format!("{what} : étiquette « {} » retirée.", tag.name)
             },
             false,
         );
@@ -1469,14 +1551,20 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 for tag in doc.tags.iter().take(4) {
                     pill(ui, &tag.name, tag_color(tag), true);
                 }
-                if subtle(ui, "+ Étiquette").clicked() {
+                let selection = selection_for(app, &doc.id).len();
+                let tag_text = if selection > 1 { format!("+ Étiquette ({selection} docs)") } else { "+ Étiquette".to_string() };
+                if subtle(ui, &tag_text).clicked() {
                     app.tag_modal = true;
                 }
                 // Collections : un seul bouton compact (« @Maison +1 » ou « + Collection »).
-                let text = match doc.collections.split_first() {
+                let text = if selection > 1 {
+                    format!("+ Collection ({selection} docs)")
+                } else {
+                    match doc.collections.split_first() {
                     Some((first, rest)) if rest.is_empty() => format!("@{}", truncate(&first.name, 18)),
                     Some((first, rest)) => format!("@{} +{}", truncate(&first.name, 14), rest.len()),
                     None => "+ Collection".to_string(),
+                    }
                 };
                 let names = doc.collections.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ");
                 let hover = if names.is_empty() {
@@ -2290,19 +2378,29 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     }
     if app.tag_modal {
         let mut open = true;
-        dialog(ctx, "Étiquettes du document", &mut open, |ui| {
+        // Sélection multiple : la fenêtre agit sur tous les documents choisis.
+        let ids = app.selected.clone().map(|id| selection_for(app, &id)).unwrap_or_default();
+        let many = ids.len() > 1;
+        let title = if many { format!("Étiquettes de {} documents", ids.len()) } else { "Étiquettes du document".to_string() };
+        dialog(ctx, &title, &mut open, |ui| {
             muted(
                 ui,
-                "Cliquez sur une étiquette pour l’ajouter ou la retirer.",
+                if many {
+                    "Cliquez sur une étiquette pour l’ajouter à tous les documents choisis (ou la leur retirer s’ils l’ont tous). ✓ tous, – certains."
+                } else {
+                    "Cliquez sur une étiquette pour l’ajouter ou la retirer."
+                },
             );
             space(ui, 16.0);
             let tags = app.tags.clone();
             for tag in tags {
-                let attached = app
-                    .selected_doc()
-                    .map(|d| d.tags.iter().any(|t| t.id == tag.id))
-                    .unwrap_or(false);
-                let text = format!("{}  {}", if attached { "✓" } else { " " }, tag.name);
+                let count = app
+                    .documents
+                    .iter()
+                    .filter(|d| ids.contains(&d.id) && d.tags.iter().any(|t| t.id == tag.id))
+                    .count();
+                let attached = count == ids.len() && count > 0;
+                let text = format!("{}  {}", membership_mark(count, ids.len()), tag.name);
                 let color = tag_color(&tag);
                 if ui
                     .add(
@@ -2316,7 +2414,9 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                     )
                     .clicked()
                 {
-                    if let Some(doc) = app.selected_doc_mut() {
+                    if many {
+                        app.set_tag_on(&ids, &tag, !attached);
+                    } else if let Some(doc) = app.selected_doc_mut() {
                         if attached {
                             doc.tags.retain(|t| t.id != tag.id)
                         } else {
@@ -2362,7 +2462,9 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 let name = app.tag_draft.trim().to_string();
                 match app.store.create_tag(&name, PALETTE[app.tag_color]) {
                     Ok(tag) => {
-                        if let Some(doc) = app.selected_doc_mut() {
+                        if many {
+                            app.set_tag_on(&ids, &tag, true);
+                        } else if let Some(doc) = app.selected_doc_mut() {
                             if !doc.tags.iter().any(|t| t.id == tag.id) {
                                 doc.tags.push(tag);
                             }
@@ -3892,6 +3994,27 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
     muted(ui, "Supprimer une étiquette ne supprime aucun document. Donner à une étiquette le nom d’une autre les fusionne.");
 }
 
+/// Documents visés par une action sur `doc_id` : toute la sélection multiple
+/// si le document en fait partie, sinon lui seul.
+fn selection_for(app: &Papier, doc_id: &str) -> Vec<String> {
+    if app.multi.len() > 1 && app.multi.iter().any(|id| id == doc_id) {
+        app.documents.iter().filter(|d| app.multi.contains(&d.id)).map(|d| d.id.clone()).collect()
+    } else {
+        vec![doc_id.to_string()]
+    }
+}
+
+/// Marque d'appartenance pour plusieurs documents : ✓ tous, – certains, rien sinon.
+fn membership_mark(count: usize, total: usize) -> &'static str {
+    if count == total && total > 0 {
+        "✓"
+    } else if count > 0 {
+        "–"
+    } else {
+        " "
+    }
+}
+
 /// Fenêtre « Collections du document » (clic droit ou bouton « + Collection »).
 fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
     let Some(target) = app.collection_target.clone() else { return };
@@ -3899,12 +4022,22 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
         app.collection_target = None;
         return;
     };
-    muted(ui, format!("« {} » : cliquez sur une collection pour l’y ajouter ou l’en retirer. Ses étiquettes ne changent pas.", truncate(&doc.title, 40)));
+    let ids = selection_for(app, &doc.id);
+    if ids.len() > 1 {
+        muted(ui, format!("{} documents sélectionnés : cliquez sur une collection pour les y ajouter tous (ou les en retirer s’ils y sont tous). ✓ tous, – certains.", ids.len()));
+    } else {
+        muted(ui, format!("« {} » : cliquez sur une collection pour l’y ajouter ou l’en retirer. Ses étiquettes ne changent pas.", truncate(&doc.title, 40)));
+    }
     space(ui, 16.0);
     for collection in app.collections.clone() {
-        let inside = doc.collections.iter().any(|c| c.id == collection.id);
+        let count = app
+            .documents
+            .iter()
+            .filter(|d| ids.contains(&d.id) && d.collections.iter().any(|c| c.id == collection.id))
+            .count();
+        let inside = count == ids.len();
         let color = collection_color(&collection);
-        let text = format!("{}  {}", if inside { "✓" } else { " " }, collection.name);
+        let text = format!("{}  {}", membership_mark(count, ids.len()), collection.name);
         if ui
             .add(
                 egui::Button::new(egui::RichText::new(text).color(readable_on(color, colors::SURFACE)).size(13.0))
@@ -3913,7 +4046,9 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
             )
             .clicked()
         {
-            app.set_in_collection(&doc.id, &collection, !inside);
+            for id in &ids {
+                app.set_in_collection(id, &collection, !inside);
+            }
         }
     }
     space(ui, 18.0);
@@ -3940,7 +4075,6 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
         match app.store.create_collection(&name, &color) {
             Ok(collection) => {
                 app.collections = app.store.all_collections().unwrap_or_default();
-                let ids = if app.multi.contains(&doc.id) { app.multi.clone() } else { vec![doc.id.clone()] };
                 for id in &ids {
                     app.set_in_collection(id, &collection, true);
                 }

@@ -854,6 +854,22 @@ impl Papier {
         }
     }
 
+    /// Pose ou retire une étiquette sur plusieurs documents.
+    pub fn set_tag_on(&mut self, document_ids: &[String], tag: &Tag, on: bool) {
+        match self.store.set_tag_on_documents(tag, document_ids, on) {
+            Ok(()) => {
+                for doc in self.documents.iter_mut().filter(|d| document_ids.contains(&d.id)) {
+                    doc.tags.retain(|t| t.id != tag.id);
+                    if on {
+                        doc.tags.push(tag.clone());
+                        doc.tags.sort_by_key(|t| t.name.to_lowercase());
+                    }
+                }
+            }
+            Err(error) => self.notify(format!("Étiquette non modifiée : {error}"), true),
+        }
+    }
+
     /// Nouveaux documents (import, numérisation) : ajoutés à la collection
     /// active, pour qu'ils ne disparaissent pas de la liste affichée.
     fn add_new_to_active_collection(&mut self, ids: &[String]) {

@@ -516,6 +516,31 @@ impl Store {
         Ok(added)
     }
 
+    /// Pose ou retire une étiquette sur plusieurs documents sans réécrire
+    /// leurs pages (sélection multiple).
+    pub fn set_tag_on_documents(&self, tag: &Tag, document_ids: &[String], on: bool) -> Result<()> {
+        if on {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO tags(id,name,color) VALUES(?1,?2,?3)",
+                params![tag.id, tag.name, tag.color],
+            )?;
+        }
+        for id in document_ids {
+            if on {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO document_tags(document_id,tag_id) VALUES(?1,?2)",
+                    params![id, tag.id],
+                )?;
+            } else {
+                self.conn.execute(
+                    "DELETE FROM document_tags WHERE document_id=?1 AND tag_id=?2",
+                    params![id, tag.id],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn remove_from_collection(&self, collection_id: &str, document_id: &str) -> Result<()> {
         self.conn.execute(
             "DELETE FROM collection_documents WHERE collection_id=?1 AND document_id=?2",
@@ -587,6 +612,16 @@ mod tests {
         assert_eq!(get(&sans_etiquette.id).collections[0].name, "Maison");
         assert!(get(&sans_etiquette.id).tags.is_empty());
         assert!(crate::query::parse("@maison -#factures").matches(get(&sans_etiquette.id)));
+
+        // Étiquette posée puis retirée sur plusieurs documents d'un coup.
+        let urgent = store.create_tag("Urgent", "C17E5E").unwrap();
+        store.set_tag_on_documents(&urgent, &ids, true).unwrap();
+        store.set_tag_on_documents(&urgent, &ids, true).unwrap();
+        let tagged = store.documents().unwrap();
+        assert!(tagged.iter().all(|d| d.tags.iter().any(|t| t.name == "Urgent")));
+        assert_eq!(tagged.iter().find(|d| d.id == facture.id).unwrap().tags.len(), 2);
+        store.set_tag_on_documents(&urgent, &ids, false).unwrap();
+        assert!(store.documents().unwrap().iter().all(|d| !d.tags.iter().any(|t| t.name == "Urgent")));
 
         // Renommage : un nom déjà pris est refusé.
         assert!(store.update_collection(&impots.id, "MAISON", "000000").is_err());
