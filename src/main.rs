@@ -177,6 +177,13 @@ pub struct Papier {
     /// Dernier calcul de « Exporter format natif » utile : (document, modifié le, résultat).
     pub native_export: Option<(String, chrono::DateTime<chrono::Utc>, bool)>,
     pub delete_modal: bool,
+    /// Sélection multiple (Ctrl+clic, Maj+clic) : documents choisis en plus
+    /// du document affiché. Vide = un seul document sélectionné.
+    pub multi: Vec<String>,
+    /// Point de départ d'une plage Maj+clic.
+    pub selection_anchor: Option<String>,
+    /// Documents à supprimer en une fois (confirmation commune).
+    pub delete_many: Vec<String>,
     pub editor: bool,
     pub editor_crop_drag: Option<egui::Pos2>,
 
@@ -413,6 +420,9 @@ impl Papier {
             export_searchable: true,
             native_export: None,
             delete_modal: false,
+            multi: Vec::new(),
+            selection_anchor: None,
+            delete_many: Vec::new(),
             editor: false,
             editor_crop_drag: None,
             ocr_view: false,

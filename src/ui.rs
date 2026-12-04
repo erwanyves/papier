@@ -869,6 +869,8 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
                     None => 0,
                 };
                 if position != Some(target) {
+                    app.multi.clear();
+                    app.selection_anchor = Some(visible[target].clone());
                     app.selected = Some(visible[target].clone());
                     app.page_index = 0;
                     app.editor = false;
@@ -899,10 +901,23 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
         }
         space(ui, 8.0);
     }
+    if !app.multi.is_empty() && !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        app.multi.clear();
+    }
     ui.horizontal(|ui| {
         label(ui, "MES DOCUMENTS", 10.0, if app.arrows_on_documents { colors::PRIMARY } else { colors::MUTED });
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             label(ui, filtered.len().to_string(), 10.0, colors::MUTED);
+            if app.multi.len() > 1 {
+                let text = format!("{} sélectionnés ×", app.multi.len());
+                if ui
+                    .add(egui::Button::new(egui::RichText::new(text).size(10.0).color(colors::PRIMARY_DARK)).frame(false))
+                    .on_hover_text("Annuler la sélection multiple (Échap)")
+                    .clicked()
+                {
+                    app.multi.clear();
+                }
+            }
         });
     });
     space(ui, 8.0);
@@ -921,6 +936,12 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
                 });
                 return;
             }
+            // Ordre affiché (mois repliés exclus) : sert aux plages Maj+clic.
+            let order: Vec<String> = filtered
+                .iter()
+                .filter(|doc| !app.collapsed.contains(&month_key(doc.created_at)))
+                .map(|doc| doc.id.clone())
+                .collect();
             let mut current = String::new();
             for doc in filtered {
                 let key = month_key(doc.created_at);
@@ -942,14 +963,14 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
                 if app.collapsed.contains(&key) {
                     continue;
                 }
-                document_card(app, ui, &doc);
+                document_card(app, ui, &doc, &order);
                 space(ui, 5.0);
             }
         });
 }
 
-fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
-    let selected = app.selected.as_ref() == Some(&doc.id);
+fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[String]) {
+    let selected = app.selected.as_ref() == Some(&doc.id) || app.multi.contains(&doc.id);
     let width = ui.available_width();
     let height = 95.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
@@ -1050,7 +1071,44 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
         app.scroll_to_selected_doc = false;
     }
     if response.clicked() {
-        app.selected = Some(doc.id.clone());
+        // Conventions du système : Ctrl+clic (Cmd sur Mac) ajoute ou retire,
+        // Maj+clic choisit une plage depuis le dernier document cliqué.
+        let modifiers = ui.input(|i| i.modifiers);
+        if modifiers.shift {
+            let anchor = app.selection_anchor.clone().or_else(|| app.selected.clone());
+            let start = anchor.and_then(|id| order.iter().position(|o| *o == id));
+            let end = order.iter().position(|o| *o == doc.id);
+            if let (Some(a), Some(b)) = (start, end) {
+                let (low, high) = if a <= b { (a, b) } else { (b, a) };
+                app.multi = order[low..=high].to_vec();
+            }
+        } else if modifiers.command {
+            if app.multi.is_empty() {
+                if let Some(current) = app.selected.clone() {
+                    app.multi.push(current);
+                }
+            }
+            if let Some(position) = app.multi.iter().position(|id| *id == doc.id) {
+                app.multi.remove(position);
+                // Le document affiché reste un des documents choisis.
+                if app.selected.as_ref() == Some(&doc.id) {
+                    app.selected = app.multi.last().cloned().or(Some(doc.id.clone()));
+                }
+            } else {
+                app.multi.push(doc.id.clone());
+                app.selected = Some(doc.id.clone());
+            }
+            app.selection_anchor = Some(doc.id.clone());
+            if app.multi.len() <= 1 {
+                app.multi.clear();
+            }
+        } else {
+            app.multi.clear();
+            app.selection_anchor = Some(doc.id.clone());
+        }
+        if !modifiers.command {
+            app.selected = Some(doc.id.clone());
+        }
         app.page_index = 0;
         app.editor = false;
         app.ocr_view = false;
@@ -1059,24 +1117,52 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
     document_context_menu(app, &response, doc);
 }
 
-/// Clic droit sur une vignette : collections du document.
+/// Clic droit sur une vignette : collections et suppression. Si le document
+/// fait partie d'une sélection multiple, les actions portent sur toute la
+/// sélection.
 fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Document) {
+    if response.secondary_clicked() && !app.multi.contains(&doc.id) {
+        // Clic droit hors de la sélection : on revient à ce seul document.
+        app.multi.clear();
+    }
+    let targets: Vec<Document> = if app.multi.contains(&doc.id) {
+        app.documents.iter().filter(|d| app.multi.contains(&d.id)).cloned().collect()
+    } else {
+        vec![doc.clone()]
+    };
+    let many = targets.len() > 1;
     let collections = app.collections.clone();
     let mut toggle: Option<(crate::model::Collection, bool)> = None;
     let mut open_dialog = false;
+    let mut delete = false;
     response.context_menu(|ui| {
-        ui.set_min_width(220.0);
+        ui.set_min_width(230.0);
+        if many {
+            ui.label(egui::RichText::new(format!("{} documents sélectionnés", targets.len())).color(colors::MUTED));
+            ui.separator();
+        }
+        // Ajouter : collections qui ne contiennent pas encore tous les documents.
+        let addable: Vec<_> = collections
+            .iter()
+            .filter(|c| targets.iter().any(|t| !t.collections.iter().any(|d| d.id == c.id)))
+            .collect();
+        // Retirer : collections qui contiennent au moins un des documents.
+        let removable: Vec<_> = collections
+            .iter()
+            .filter(|c| targets.iter().any(|t| t.collections.iter().any(|d| d.id == c.id)))
+            .collect();
         ui.menu_button("Ajouter à une collection", |ui| {
             ui.set_min_width(200.0);
             if collections.is_empty() {
                 ui.label(egui::RichText::new("Aucune collection pour l’instant.").color(colors::MUTED));
+            } else if addable.is_empty() {
+                ui.label(egui::RichText::new("Déjà dans toutes les collections.").color(colors::MUTED));
             }
-            for collection in &collections {
-                let inside = doc.collections.iter().any(|c| c.id == collection.id);
-                let text = egui::RichText::new(format!("{}  {}", if inside { "✓" } else { "   " }, collection.name))
+            for collection in &addable {
+                let text = egui::RichText::new(&collection.name)
                     .color(readable_on(collection_color(collection), colors::SURFACE));
-                if ui.button(text).on_hover_text(if inside { "Déjà dans cette collection : cliquer l’en retire" } else { "Ajouter à cette collection" }).clicked() {
-                    toggle = Some((collection.clone(), !inside));
+                if ui.button(text).clicked() {
+                    toggle = Some(((*collection).clone(), true));
                     ui.close();
                 }
             }
@@ -1086,35 +1172,66 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
                 ui.close();
             }
         });
-        let active = app
-            .collection_filter
-            .as_ref()
-            .and_then(|id| doc.collections.iter().find(|c| &c.id == id))
-            .cloned();
-        if let Some(active) = active {
-            if ui.button(format!("Retirer de « {} »", truncate(&active.name, 24))).clicked() {
-                toggle = Some((active, false));
-                ui.close();
-            }
+        if !removable.is_empty() {
+            ui.menu_button("Retirer d’une collection", |ui| {
+                ui.set_min_width(200.0);
+                for collection in &removable {
+                    let text = egui::RichText::new(&collection.name)
+                        .color(readable_on(collection_color(collection), colors::SURFACE));
+                    if ui.button(text).clicked() {
+                        toggle = Some(((*collection).clone(), false));
+                        ui.close();
+                    }
+                }
+            });
         }
-        if ui.button("Collections du document…").clicked() {
+        if !many && ui.button("Collections du document…").clicked() {
             open_dialog = true;
+            ui.close();
+        }
+        ui.separator();
+        let label = if many {
+            format!("Supprimer les {} documents…", targets.len())
+        } else {
+            "Supprimer le document…".to_string()
+        };
+        if ui.button(egui::RichText::new(label).color(Color32::from_rgb(176, 48, 48))).clicked() {
+            delete = true;
             ui.close();
         }
     });
     if let Some((collection, inside)) = toggle {
-        app.set_in_collection(&doc.id, &collection, inside);
+        for target in &targets {
+            app.set_in_collection(&target.id, &collection, inside);
+        }
+        let what = if many { format!("{} documents", targets.len()) } else { "Document".to_string() };
         app.notify(
             if inside {
-                format!("Ajouté à la collection « {} ».", collection.name)
+                format!("{what} ajouté(s) à la collection « {} ».", collection.name)
             } else {
-                format!("Retiré de la collection « {} ».", collection.name)
+                format!("{what} retiré(s) de la collection « {} ».", collection.name)
             },
             false,
         );
     }
     if open_dialog {
+        // Sur une sélection, « Créer et ajouter » ajoute tous les documents choisis.
         app.collection_target = Some(doc.id.clone());
+    }
+    if delete {
+        app.page_index = 0;
+        app.editor = false;
+        app.ocr_view = false;
+        app.delete_page_modal = false;
+        if many {
+            app.delete_many = targets.iter().map(|t| t.id.clone()).collect();
+        } else {
+            // Même confirmation que le bouton « Supprimer » : elle porte sur le
+            // document sélectionné, que le clic droit sélectionne d'abord.
+            app.delete_many.clear();
+            app.selected = Some(doc.id.clone());
+        }
+        app.delete_modal = true;
     }
 }
 
@@ -1506,6 +1623,23 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                             );
                             if response.clicked() {
                                 app.page_index = i;
+                            }
+                            // Clic droit : supprimer cette page (avec confirmation).
+                            let mut delete_page = false;
+                            response.context_menu(|ui| {
+                                ui.set_min_width(180.0);
+                                if ui
+                                    .button(egui::RichText::new(format!("Supprimer la page {}…", i + 1)).color(Color32::from_rgb(176, 48, 48)))
+                                    .clicked()
+                                {
+                                    delete_page = true;
+                                    ui.close();
+                                }
+                            });
+                            if delete_page {
+                                app.page_index = i;
+                                app.delete_page_modal = true;
+                                app.delete_modal = true;
                             }
                             if selected {
                                 let memory = egui::Id::new(("rail_scrolled", &doc.id));
@@ -2758,10 +2892,14 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     if app.delete_modal {
         let mut open = true;
         let page_mode = app.delete_page_modal;
+        let many = app.delete_many.clone();
+        let many_title = format!("Supprimer {} documents ?", many.len());
         dialog(
             ctx,
             if page_mode {
                 "Supprimer cette page ?"
+            } else if !many.is_empty() {
+                &many_title
             } else {
                 "Supprimer ce document ?"
             },
@@ -2772,14 +2910,39 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                     if page_mode {
                         "Cette page et son texte associé seront retirés du document."
                     } else {
-                        "Le document, ses pages et ses associations d’étiquettes seront supprimés. Cette action est définitive."
+                        "Le document, ses pages, ses fichiers d’origine et ses associations d’étiquettes et de collections seront supprimés. Cette action est définitive."
                     },
                 );
+                if !page_mode && !many.is_empty() {
+                    space(ui, 8.0);
+                    let titles: Vec<String> = app
+                        .documents
+                        .iter()
+                        .filter(|d| many.contains(&d.id))
+                        .take(6)
+                        .map(|d| format!("« {} »", truncate(&d.title, 50)))
+                        .collect();
+                    for title in titles {
+                        label(ui, title, 12.5, colors::TEXT);
+                    }
+                    if many.len() > 6 {
+                        muted(ui, format!("… et {} autre(s)", many.len() - 6));
+                    }
+                } else if let Some(doc) = app.selected_doc() {
+                    space(ui, 8.0);
+                    let text = if page_mode {
+                        format!("Page {} sur {} de « {} »", app.page_index + 1, doc.pages.len(), truncate(&doc.title, 50))
+                    } else {
+                        format!("« {} »", truncate(&doc.title, 60))
+                    };
+                    label(ui, text, 13.0, colors::TEXT);
+                }
                 space(ui, 22.0);
                 ui.horizontal(|ui| {
                     if outline(ui, "Annuler").clicked() {
                         app.delete_modal = false;
                         app.delete_page_modal = false;
+                        app.delete_many.clear();
                     }
                     if primary(ui, "Supprimer", true).clicked() {
                         if page_mode {
@@ -2803,6 +2966,27 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                                 app.persist_selected();
                             }
                             app.editor = false;
+                        } else if !many.is_empty() {
+                            let doomed: Vec<Document> =
+                                app.documents.iter().filter(|d| many.contains(&d.id)).cloned().collect();
+                            let mut failed = 0;
+                            for doc in &doomed {
+                                if app.store.delete_document(doc).is_ok() {
+                                    app.documents.retain(|d| d.id != doc.id);
+                                } else {
+                                    failed += 1;
+                                }
+                            }
+                            app.multi.clear();
+                            if app.selected.as_ref().is_none_or(|id| !app.documents.iter().any(|d| &d.id == id)) {
+                                app.selected = app.documents.first().map(|d| d.id.clone());
+                            }
+                            app.page_index = 0;
+                            if failed > 0 {
+                                app.notify(format!("{failed} document(s) n’ont pas pu être supprimés."), true);
+                            } else {
+                                app.notify(format!("{} documents supprimés.", doomed.len()), false);
+                            }
                         } else if let Some(doc) = app.selected_doc().cloned() {
                             let _ = app.store.delete_document(&doc);
                             app.documents.retain(|d| d.id != doc.id);
@@ -2811,6 +2995,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                         }
                         app.delete_modal = false;
                         app.delete_page_modal = false;
+                        app.delete_many.clear();
                     }
                 });
             },
@@ -2818,6 +3003,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
         if !open {
             app.delete_modal = false;
             app.delete_page_modal = false;
+            app.delete_many.clear();
         }
     }
 }
@@ -3754,7 +3940,10 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
         match app.store.create_collection(&name, &color) {
             Ok(collection) => {
                 app.collections = app.store.all_collections().unwrap_or_default();
-                app.set_in_collection(&doc.id, &collection, true);
+                let ids = if app.multi.contains(&doc.id) { app.multi.clone() } else { vec![doc.id.clone()] };
+                for id in &ids {
+                    app.set_in_collection(id, &collection, true);
+                }
                 app.collection_draft.clear();
             }
             Err(error) => app.notify(format!("Création impossible : {error}"), true),
