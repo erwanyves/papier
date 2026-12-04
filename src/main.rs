@@ -16,9 +16,11 @@ enum Event {
         page: usize,
     },
     Imported(Result<pages::ImportReport, String>),
+    /// Avancement d'un import (fichier, page, étape).
+    ImportProgress(pages::ImportProgress),
     Appended {
         document: String,
-        result: Result<(usize, usize), String>,
+        result: Result<(usize, usize, bool), String>,
     },
     Scanned(Result<Document, String>),
     /// Pages numérisées à ajouter au document existant `document`.
@@ -39,6 +41,7 @@ enum Event {
     },
     Scanners(Result<Vec<ScanDevice>, String>),
     Exported(Result<PathBuf, String>),
+    ExportedNative(Result<(usize, PathBuf), String>),
     Paperwork(paperwork_import::Event),
     OcrReread(ocr_reread::Event),
     StorageProgress(usize, usize),
@@ -159,6 +162,8 @@ pub struct Papier {
     pub export_modal: bool,
     pub delete_page_modal: bool,
     pub export_searchable: bool,
+    /// Dernier calcul de « Exporter format natif » utile : (document, modifié le, résultat).
+    pub native_export: Option<(String, chrono::DateTime<chrono::Utc>, bool)>,
     pub delete_modal: bool,
     pub editor: bool,
     pub editor_crop_drag: Option<egui::Pos2>,
@@ -173,6 +178,9 @@ pub struct Papier {
     pub paperwork_current: Option<String>,
     pub paperwork_summary: Option<String>,
     paperwork_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Import en cours (fichiers ajoutés ou déposés) : où il en est.
+    pub import_progress: Option<pages::ImportProgress>,
+    import_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub ocr_reread_progress: Option<(usize, usize)>,
     pub ocr_reread_current: Option<String>,
     pub ocr_reread_summary: Option<String>,
@@ -382,6 +390,7 @@ impl Papier {
             export_modal: false,
             delete_page_modal: false,
             export_searchable: true,
+            native_export: None,
             delete_modal: false,
             editor: false,
             editor_crop_drag: None,
@@ -392,6 +401,8 @@ impl Papier {
             auto_import: settings.auto_import,
             paperwork_folder: settings.paperwork_folder,
             paperwork_progress: None,
+            import_progress: None,
+            import_cancel: None,
             paperwork_current: None,
             paperwork_summary: None,
             paperwork_cancel: None,
@@ -907,11 +918,41 @@ impl Papier {
         let root = self.store.root.clone();
         let tx = self.events_tx.clone();
         let language = self.ocr_language;
+        let mut progress = self.import_tracking();
         std::thread::spawn(move || {
-            let _ = tx.send(Event::Imported(
-                pages::import_files(&paths, &root, None, language).map_err(|e| e.to_string()),
-            ));
+            let result = pages::import_files_with_progress(&paths, &root, None, language, &mut progress)
+                .map_err(|e| e.to_string());
+            let _ = tx.send(Event::Imported(result));
         });
+    }
+
+    /// Prépare le suivi d'un import : drapeau d'annulation et rappel de
+    /// progression qui transmet l'avancement à l'interface.
+    fn import_tracking(&mut self) -> impl FnMut(&pages::ImportProgress) -> bool + Send + 'static {
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.import_cancel = Some(cancel.clone());
+        self.import_progress = None;
+        let tx = self.events_tx.clone();
+        let repaint = self.egui_context.clone();
+        move |state: &pages::ImportProgress| {
+            let _ = tx.send(Event::ImportProgress(state.clone()));
+            repaint.request_repaint();
+            !cancel.load(std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+
+    pub fn import_cancel_available(&self) -> bool {
+        self.import_cancel
+            .as_ref()
+            .is_some_and(|c| !c.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// Bouton « Annuler » du bandeau d'import : s'arrête avant la page suivante.
+    pub fn cancel_import(&mut self) {
+        if let Some(cancel) = &self.import_cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.notify("Annulation demandée : fin de la page en cours…", false);
+        }
     }
 
     pub fn append_import(&mut self, paths: Vec<PathBuf>) {
@@ -929,8 +970,9 @@ impl Papier {
         let root = self.store.root.clone();
         let tx = self.events_tx.clone();
         let language = self.ocr_language;
+        let mut progress = self.import_tracking();
         std::thread::spawn(move || {
-            let result = pages::append_files(&paths, &root, &mut document, language)
+            let result = pages::append_files_with_progress(&paths, &root, &mut document, language, &mut progress)
                 .map_err(|e| e.to_string());
             let _ = tx.send(Event::Appended {
                 document: document.id,
@@ -1429,6 +1471,62 @@ impl Papier {
         }
     }
 
+    /// Le bouton « Exporter format natif » est-il utile pour le document affiché ?
+    /// (Non pour un document importé en PDF.) Résultat gardé tant que le
+    /// document ne change pas, pour ne pas relire le disque à chaque image.
+    pub fn native_export_useful(&mut self) -> bool {
+        let Some(doc) = self.selected_doc() else {
+            return false;
+        };
+        if let Some((id, modified, useful)) = &self.native_export {
+            if *id == doc.id && *modified == doc.modified_at {
+                return *useful;
+            }
+        }
+        let useful = pages::native_export_useful(&self.store.root, doc);
+        self.native_export = Some((doc.id.clone(), doc.modified_at, useful));
+        useful
+    }
+
+    /// « Exporter format natif » : copie à l'identique des fichiers importés
+    /// (PDF, Word, ODT, images…), ou des images des pages pour un scan.
+    pub fn export_native(&mut self) {
+        let Some(doc) = self.selected_doc().cloned() else {
+            return;
+        };
+        let files = pages::native_files(&self.store.root, &doc);
+        let destination = match files.as_slice() {
+            [] => {
+                self.notify("Ce document n'a aucun fichier à exporter.", true);
+                return;
+            }
+            [(_, name)] => {
+                let name = name.to_string_lossy().into_owned();
+                let mut dialog = rfd::FileDialog::new().set_file_name(&name);
+                if let Some(extension) = std::path::Path::new(&name).extension().and_then(|e| e.to_str()) {
+                    dialog = dialog.add_filter(extension.to_uppercase(), &[extension]);
+                }
+                dialog.save_file()
+            }
+            _ => rfd::FileDialog::new()
+                .set_title(format!("Dossier où copier les {} fichiers d'origine", files.len()))
+                .pick_folder(),
+        };
+        let Some(destination) = destination else {
+            return;
+        };
+        self.work = Work::Saving;
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::ExportedNative(
+                pages::export_native(&root, &doc, &destination)
+                    .map(|count| (count, destination))
+                    .map_err(|e| e.to_string()),
+            ));
+        });
+    }
+
     pub fn export_pdf(&mut self) {
         let Some(doc) = self.selected_doc().cloned() else {
             return;
@@ -1651,10 +1749,18 @@ impl Papier {
                         }
                     }
                 }
+                Event::ImportProgress(state) => {
+                    if matches!(self.work, Work::Importing) {
+                        self.import_progress = Some(state);
+                    }
+                }
                 Event::Imported(result) => {
                     self.work = Work::Idle;
+                    self.import_progress = None;
+                    self.import_cancel = None;
                     match result {
                         Ok(report) => {
+                            let cancelled = report.cancelled;
                             let done = report.ocr_done;
                             let failed = report.ocr_failed;
                             let docs = report.documents;
@@ -1667,7 +1773,8 @@ impl Papier {
                             self.tags = self.store.all_tags().unwrap_or_default();
                             self.notify(
                                 format!(
-                                    "{} document(s) importé(s) · {} page(s) reconnue(s){}.",
+                                    "{}{} document(s) importé(s) · {} page(s) reconnue(s){}.",
+                                    if cancelled { "Import annulé : " } else { "" },
                                     count,
                                     done,
                                     if failed > 0 {
@@ -1684,8 +1791,10 @@ impl Papier {
                 }
                 Event::Appended { document, result } => {
                     self.work = Work::Idle;
+                    self.import_progress = None;
+                    self.import_cancel = None;
                     match result {
-                        Ok((done, failed)) => {
+                        Ok((done, failed, cancelled)) => {
                             if let Some(doc) = self.documents.iter_mut().find(|d| d.id == document)
                             {
                                 if let Ok(updated) = self.store.documents() {
@@ -1698,7 +1807,8 @@ impl Papier {
                             }
                             self.notify(
                                 format!(
-                                    "Pages ajoutées · {} texte(s) reconnu(s), {} OCR à reprendre.",
+                                    "{} · {} texte(s) reconnu(s), {} OCR à reprendre.",
+                                    if cancelled { "Ajout annulé, pages déjà faites gardées" } else { "Pages ajoutées" },
                                     done, failed
                                 ),
                                 failed > 0,
@@ -1842,6 +1952,14 @@ impl Papier {
                             }
                             self.notify(format!("Texte de la page reconnu avec {}.", engine), false)
                         }
+                        Err(e) => self.notify(e, true),
+                    }
+                }
+                Event::ExportedNative(result) => {
+                    self.work = Work::Idle;
+                    match result {
+                        Ok((1, path)) => self.notify(format!("Fichier d'origine enregistré : {}", path.display()), false),
+                        Ok((count, path)) => self.notify(format!("{count} fichiers d'origine copiés dans {}", path.display()), false),
                         Err(e) => self.notify(e, true),
                     }
                 }

@@ -139,23 +139,132 @@ pub fn rasters_for(path: &Path) -> Result<Vec<RasterPage>> {
     }
 }
 
-/// Conserve dans la base une copie du PDF ou du fichier bureautique d'origine,
-/// pour pouvoir le rouvrir tel quel (« Ouvrir le fichier original »).
+/// Sous-dossier de `pages/<id du document>` qui garde les fichiers d'origine.
+pub const ORIGINALS: &str = "originaux";
+
+pub fn originals_folder(root: &Path, document_id: &str) -> PathBuf {
+    root.join("pages").join(document_id).join(ORIGINALS)
+}
+
+/// Chemin libre dans `folder` pour `name` : `nom.ext`, sinon `nom (2).ext`, `nom (3).ext`…
+pub fn free_path(folder: &Path, name: &std::ffi::OsStr) -> PathBuf {
+    let first = folder.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let name = Path::new(name);
+    let stem = name.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let extension = name.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    (2..)
+        .map(|n| folder.join(format!("{stem} ({n}){extension}")))
+        .find(|candidate| !candidate.exists())
+        .expect("nom libre")
+}
+
+/// Conserve dans la base une copie à l'identique de chaque fichier importé (PDF,
+/// bureautique, texte, image), sous son nom d'origine, dans
+/// `pages/<id>/originaux`. Le premier PDF ou fichier bureautique reste aussi la
+/// référence de « Ouvrir le fichier original ».
 fn keep_original(root: &Path, path: &Path, document: &mut crate::model::Document) -> Result<()> {
+    let folder = originals_folder(root, &document.id);
+    std::fs::create_dir_all(&folder)?;
+    let name = path.file_name().context("Nom de fichier invalide")?;
+    let target = free_path(&folder, name);
+    std::fs::copy(path, &target).context("Copie locale du fichier original impossible")?;
     let is_pdf = path
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
-    if document.source_pdf.is_some() || !(is_pdf || crate::office::is_office(path)) {
-        return Ok(());
+    if document.source_pdf.is_none() && (is_pdf || crate::office::is_office(path)) {
+        let file = target.file_name().unwrap_or_default().to_string_lossy();
+        document.source_pdf = Some(format!("{}/{}/{}", document.id, ORIGINALS, file));
     }
-    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("bin").to_ascii_lowercase();
-    let name = format!("document-original.{extension}");
-    let folder = root.join("pages").join(&document.id);
-    std::fs::create_dir_all(&folder)?;
-    std::fs::copy(path, folder.join(&name)).context("Copie locale du fichier original impossible")?;
-    document.source_pdf = Some(format!("{}/{}", document.id, name));
     Ok(())
+}
+
+/// Fichiers d'origine conservés pour un document : l'ancien `document-original.*`
+/// (imports antérieurs) puis le contenu du dossier `originaux`, par nom.
+pub fn originals(root: &Path, doc: &crate::model::Document) -> Vec<PathBuf> {
+    let folder = originals_folder(root, &doc.id);
+    let mut files = Vec::new();
+    if let Some(source) = &doc.source_pdf {
+        let path = root.join("pages").join(source);
+        if path.is_file() && !path.starts_with(&folder) {
+            files.push(path);
+        }
+    }
+    let mut kept: Vec<PathBuf> = std::fs::read_dir(&folder)
+        .map(|entries| entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_file()).collect())
+        .unwrap_or_default();
+    kept.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+    files.extend(kept);
+    files
+}
+
+/// Fichiers à exporter « au format natif » avec le nom à leur donner : les
+/// originaux conservés, ou à défaut (scans, imports anciens) les images des pages
+/// telles qu'enregistrées, sans rotation ni recadrage.
+pub fn native_files(root: &Path, doc: &crate::model::Document) -> Vec<(PathBuf, std::ffi::OsString)> {
+    let kept = originals(root, doc);
+    if !kept.is_empty() {
+        return kept
+            .into_iter()
+            .map(|path| {
+                let name = path.file_name().unwrap_or_default().to_os_string();
+                (path, name)
+            })
+            .collect();
+    }
+    let title = crate::platform::export_filename(&doc.title);
+    let stem = Path::new(&title).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "document".into());
+    let several = doc.pages.len() > 1;
+    doc.pages
+        .iter()
+        .enumerate()
+        .map(|(index, page)| {
+            let path = root.join("pages").join(&page.image);
+            let extension = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "jpg".into());
+            let name = if several {
+                format!("{stem} - page {:02}.{extension}", index + 1)
+            } else {
+                format!("{stem}.{extension}")
+            };
+            (path, name.into())
+        })
+        .filter(|(path, _)| path.is_file())
+        .collect()
+}
+
+/// « Exporter format natif » n'a d'intérêt que si le document a au moins un
+/// fichier natif autre qu'un PDF (un document importé en PDF a déjà son PDF).
+pub fn native_export_useful(root: &Path, doc: &crate::model::Document) -> bool {
+    native_files(root, doc).iter().any(|(_, name)| {
+        !Path::new(name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+    })
+}
+
+/// Copie les fichiers natifs d'un document : vers `destination` s'il n'y en a
+/// qu'un (chemin choisi par l'utilisateur), sinon dans le dossier `destination`
+/// sans jamais écraser un fichier existant. Renvoie le nombre de fichiers copiés.
+pub fn export_native(root: &Path, doc: &crate::model::Document, destination: &Path) -> Result<usize> {
+    let files = native_files(root, doc);
+    if files.is_empty() {
+        bail!("Ce document n'a aucun fichier à exporter.");
+    }
+    if files.len() == 1 && !destination.is_dir() {
+        std::fs::copy(&files[0].0, destination)
+            .with_context(|| format!("Copie impossible vers {}", destination.display()))?;
+        return Ok(1);
+    }
+    std::fs::create_dir_all(destination)?;
+    for (path, name) in &files {
+        let target = free_path(destination, name);
+        std::fs::copy(path, &target).with_context(|| format!("Copie impossible de {}", path.display()))?;
+    }
+    Ok(files.len())
 }
 
 pub fn render_pdf_pages(path: &Path) -> Result<Vec<RasterPage>> {
@@ -204,6 +313,8 @@ pub struct ImportReport {
     pub documents: Vec<crate::model::Document>,
     pub ocr_done: usize,
     pub ocr_failed: usize,
+    /// Import interrompu à la demande de l'utilisateur.
+    pub cancelled: bool,
 }
 
 pub fn append_files_with_text(
@@ -265,44 +376,189 @@ pub fn append_files(
     document: &mut crate::model::Document,
     language: crate::model::OcrLanguage,
 ) -> Result<(usize, usize)> {
-    use crate::store::Store;
-    let store = Store::open(root.to_path_buf())?;
-    let mut ocr_done = 0;
-    let mut ocr_failed = 0;
-    for path in paths {
+    append_files_with_progress(paths, root, document, language, &mut |_| true)
+        .map(|(done, failed, _)| (done, failed))
+}
+
+/// Étape en cours d'un import, pour le bandeau de progression.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ImportStep {
+    Reading,
+    Converting,
+    Rendering,
+    Ocr,
+}
+
+impl ImportStep {
+    pub fn label(self) -> &'static str {
+        match self {
+            ImportStep::Reading => "Lecture du fichier…",
+            ImportStep::Converting => "Conversion avec LibreOffice…",
+            ImportStep::Rendering => "Préparation de la page",
+            ImportStep::Ocr => "Reconnaissance du texte (OCR) de la page",
+        }
+    }
+}
+
+/// Où en est un import : fichier `file` sur `files`, `page` pages terminées
+/// sur `pages` (0 tant que le nombre de pages n'est pas connu).
+#[derive(Clone, Debug)]
+pub struct ImportProgress {
+    pub file: usize,
+    pub files: usize,
+    pub name: String,
+    pub page: usize,
+    pub pages: usize,
+    pub step: ImportStep,
+}
+
+/// Rappel de progression : renvoie `false` pour demander l'annulation, qui
+/// prend effet avant la page suivante (les pages déjà faites sont gardées).
+pub type ProgressFn<'a> = &'a mut dyn FnMut(&ImportProgress) -> bool;
+
+/// Enregistre une page (image + texte, OCR si besoin) à la fin du document.
+fn add_page(
+    root: &Path,
+    document: &mut crate::model::Document,
+    raster: RasterPage,
+    language: crate::model::OcrLanguage,
+    state: &mut ImportProgress,
+    progress: ProgressFn,
+    counts: &mut (usize, usize),
+) -> Result<()> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let (image, width, height) = save_page_image(root, &document.id, &id, &raster.image)?;
+    let text = if !raster.text.trim().is_empty() {
+        raster.text
+    } else {
+        state.step = ImportStep::Ocr;
+        // L'annulation éventuelle sera prise en compte avant la page suivante.
+        let _ = progress(state);
+        match crate::platform::ocr(&root.join("pages").join(&image), language) {
+            Ok((text, _)) => {
+                counts.0 += 1;
+                text
+            }
+            Err(_) => {
+                counts.1 += 1;
+                String::new()
+            }
+        }
+    };
+    document.pages.push(crate::model::Page {
+        id,
+        image,
+        ocr: text,
+        rotation: 0,
+        crop: [0.0, 0.0, 1.0, 1.0],
+        width,
+        height,
+    });
+    Ok(())
+}
+
+/// Ajoute toutes les pages d'un fichier au document, une à une, en signalant la
+/// progression. Les PDF sont rendus page par page (pas tout le fichier d'abord),
+/// pour que la barre avance dès la première page et limiter la mémoire.
+/// Renvoie `false` si l'import a été annulé.
+fn append_one(
+    path: &Path,
+    root: &Path,
+    document: &mut crate::model::Document,
+    language: crate::model::OcrLanguage,
+    (file, files): (usize, usize),
+    progress: ProgressFn,
+    counts: &mut (usize, usize),
+) -> Result<bool> {
+    let mut state = ImportProgress {
+        file,
+        files,
+        name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        page: 0,
+        pages: 0,
+        step: ImportStep::Reading,
+    };
+    if !progress(&state) {
+        return Ok(false);
+    }
+    let is_pdf = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .eq_ignore_ascii_case("pdf");
+    if is_pdf {
+        let bytes = std::fs::read(path)?;
+        let pdf = hayro_syntax::Pdf::new(Arc::new(bytes)).map_err(|e| anyhow::anyhow!("{:?}", e))?;
+        let total = pdf.pages().len();
+        if total == 0 {
+            bail!("Ce PDF ne contient aucune page.");
+        }
+        state.pages = total;
+        let _ = progress(&state);
+        let texts = pdf_text_safe(path);
+        keep_original(root, path, document)?;
+        for index in 0..total {
+            state.page = index;
+            state.step = ImportStep::Rendering;
+            if !progress(&state) {
+                return Ok(false);
+            }
+            let image = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pdf_image(&pdf, index))) {
+                Ok(result) => result?,
+                Err(_) => bail!("Le rendu de la page {} du PDF a échoué", index + 1),
+            };
+            let text = texts.get(index).map(|t| t.trim().to_string()).unwrap_or_default();
+            add_page(root, document, RasterPage { image, text }, language, &mut state, progress, counts)?;
+        }
+    } else {
+        if crate::office::is_office(path) {
+            state.step = ImportStep::Converting;
+            if !progress(&state) {
+                return Ok(false);
+            }
+        }
         let rasters = rasters_for(path)?;
         keep_original(root, path, document)?;
-        for raster in rasters {
-            let id = uuid::Uuid::new_v4().to_string();
-            let (image, width, height) = save_page_image(root, &document.id, &id, &raster.image)?;
-            let text = if !raster.text.trim().is_empty() {
-                raster.text
-            } else {
-                match crate::platform::ocr(&root.join("pages").join(&image), language) {
-                    Ok((text, _)) => {
-                        ocr_done += 1;
-                        text
-                    }
-                    Err(_) => {
-                        ocr_failed += 1;
-                        String::new()
-                    }
-                }
-            };
-            document.pages.push(crate::model::Page {
-                id,
-                image,
-                ocr: text,
-                rotation: 0,
-                crop: [0.0, 0.0, 1.0, 1.0],
-                width,
-                height,
-            });
+        state.pages = rasters.len();
+        for (index, raster) in rasters.into_iter().enumerate() {
+            state.page = index;
+            state.step = ImportStep::Rendering;
+            if !progress(&state) {
+                return Ok(false);
+            }
+            add_page(root, document, raster, language, &mut state, progress, counts)?;
+        }
+    }
+    state.page = state.pages;
+    let _ = progress(&state);
+    Ok(true)
+}
+
+/// Comme `append_files`, avec suivi de progression et annulation possible.
+/// Renvoie (pages reconnues par OCR, OCR à reprendre, annulé).
+pub fn append_files_with_progress(
+    paths: &[PathBuf],
+    root: &Path,
+    document: &mut crate::model::Document,
+    language: crate::model::OcrLanguage,
+    progress: ProgressFn,
+) -> Result<(usize, usize, bool)> {
+    use crate::store::Store;
+    let store = Store::open(root.to_path_buf())?;
+    let mut counts = (0, 0);
+    let mut cancelled = false;
+    for (index, path) in paths.iter().enumerate() {
+        if !append_one(path, root, document, language, (index + 1, paths.len()), progress, &mut counts)? {
+            cancelled = true;
+            break;
         }
     }
     document.modified_at = chrono::Utc::now();
     store.save_document(document)?;
-    Ok((ocr_done, ocr_failed))
+    Ok((counts.0, counts.1, cancelled))
 }
 
 /// Fichiers importables parmi des chemins déposés sur la fenêtre : les dossiers
@@ -350,26 +606,47 @@ pub fn import_files(
     title: Option<String>,
     language: crate::model::OcrLanguage,
 ) -> Result<ImportReport> {
+    import_files_with_progress(paths, root, title, language, &mut |_| true)
+}
+
+/// Comme `import_files`, avec suivi de progression et annulation possible : en
+/// cas d'annulation, les documents terminés et les pages déjà faites du document
+/// en cours sont gardés.
+pub fn import_files_with_progress(
+    paths: &[PathBuf],
+    root: &Path,
+    title: Option<String>,
+    language: crate::model::OcrLanguage,
+    progress: ProgressFn,
+) -> Result<ImportReport> {
     use crate::model::Document;
+    use crate::store::Store;
+    let store = Store::open(root.to_path_buf())?;
     let mut created = Vec::new();
-    let mut ocr_done = 0;
-    let mut ocr_failed = 0;
-    for path in paths {
+    let mut counts = (0, 0);
+    let mut cancelled = false;
+    for (index, path) in paths.iter().enumerate() {
         let name = path
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("Document importé");
         let mut document = Document::new(title.clone().unwrap_or_else(|| name.to_string()));
-        let (done, failed) =
-            append_files(std::slice::from_ref(path), root, &mut document, language)?;
-        ocr_done += done;
-        ocr_failed += failed;
-        created.push(document);
+        let finished = append_one(path, root, &mut document, language, (index + 1, paths.len()), progress, &mut counts)?;
+        if finished || !document.pages.is_empty() {
+            document.modified_at = chrono::Utc::now();
+            store.save_document(&document)?;
+            created.push(document);
+        }
+        if !finished {
+            cancelled = true;
+            break;
+        }
     }
     Ok(ImportReport {
         documents: created,
-        ocr_done,
-        ocr_failed,
+        ocr_done: counts.0,
+        ocr_failed: counts.1,
+        cancelled,
     })
 }
 
@@ -484,6 +761,48 @@ mod tests {
             .collect();
         assert_eq!(names, ["a.JPG", "b.pdf", "notes.docx", "c.png"]);
         assert_eq!(ignored, 2);
+    }
+
+    #[test]
+    fn every_imported_file_is_kept_and_exported_natively() {
+        let source = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let png = source.path().join("photo.png");
+        image::RgbImage::from_pixel(40, 30, image::Rgb([200, 10, 10])).save(&png).unwrap();
+        let other = source.path().join("sous").join("photo.png");
+        std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+        image::RgbImage::from_pixel(20, 20, image::Rgb([0, 0, 0])).save(&other).unwrap();
+        let mut doc = crate::model::Document::new("Essai");
+        append_files(&[png.clone(), other.clone()], root.path(), &mut doc, crate::model::OcrLanguage::French).unwrap();
+        let kept = originals(root.path(), &doc);
+        assert_eq!(kept.len(), 2);
+        let folder = originals_folder(root.path(), &doc.id);
+        assert_eq!(std::fs::read(folder.join("photo.png")).unwrap(), std::fs::read(&png).unwrap());
+        assert_eq!(std::fs::read(folder.join("photo (2).png")).unwrap(), std::fs::read(&other).unwrap());
+        assert!(doc.source_pdf.is_none());
+        assert!(native_export_useful(root.path(), &doc));
+        let out = tempfile::tempdir().unwrap();
+        assert_eq!(export_native(root.path(), &doc, out.path()).unwrap(), 2);
+        assert_eq!(std::fs::read(out.path().join("photo.png")).unwrap(), std::fs::read(&png).unwrap());
+        assert!(out.path().join("photo (2).png").is_file());
+        // Suppression du document : les originaux partent avec lui.
+        let store = crate::store::Store::open(root.path().to_path_buf()).unwrap();
+        store.delete_document(&doc).unwrap();
+        assert!(!originals_folder(root.path(), &doc.id).exists());
+    }
+
+    #[test]
+    fn pdf_import_does_not_need_native_export() {
+        let source = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let pdf = source.path().join("facture.pdf");
+        let blank = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(300, 400, image::Rgb([255, 255, 255])));
+        crate::pdf::write_pdf(&pdf, &[crate::pdf::page_spec(&blank).unwrap()], "Facture", Some(&["Montant"])).unwrap();
+        let mut doc = crate::model::Document::new("Facture");
+        append_files(&[pdf.clone()], root.path(), &mut doc, crate::model::OcrLanguage::French).unwrap();
+        assert_eq!(doc.source_pdf.as_deref(), Some(format!("{}/originaux/facture.pdf", doc.id).as_str()));
+        assert_eq!(originals(root.path(), &doc).len(), 1);
+        assert!(!native_export_useful(root.path(), &doc));
     }
 
     #[test]

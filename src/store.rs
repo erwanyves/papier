@@ -367,6 +367,11 @@ impl Store {
             let _ = std::fs::remove_file(self.page_path(page));
             let _ = std::fs::remove_file(crate::words::path(&self.root, page));
         }
+        // Fichiers d'origine conservés (ancien emplacement et dossier `originaux`).
+        if let Some(source) = &doc.source_pdf {
+            let _ = std::fs::remove_file(self.root.join("pages").join(source));
+        }
+        let _ = std::fs::remove_dir_all(crate::pages::originals_folder(&self.root, &doc.id));
         Ok(())
     }
 

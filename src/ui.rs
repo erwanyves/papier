@@ -1193,6 +1193,16 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             if outline(ui, "Exporter en PDF").clicked() {
                 app.export_modal = true;
             }
+            let useful = app.native_export_useful();
+            let clicked = ui
+                .add_enabled_ui(useful, |ui| outline(ui, "Exporter format natif"))
+                .inner
+                .on_hover_text("Copie à l'identique du ou des fichiers importés (Word, ODT, images…)")
+                .on_disabled_hover_text("Document importé en PDF : son original s'ouvre avec Actions › Ouvrir le fichier original.")
+                .clicked();
+            if clicked {
+                app.export_native();
+            }
             if primary(ui, "Scanner", true).clicked() {
                 app.open_scan_modal();
             }
@@ -2742,6 +2752,11 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
             app.more_menu = false;
         }
         space(ui, 8.0);
+        if app.native_export_useful() && outline(ui, "Exporter format natif").clicked() {
+            app.export_native();
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
         if outline(ui, "Édition  Modifier le titre du document").clicked() {
             app.title_draft = app
                 .selected_doc()
@@ -2882,17 +2897,22 @@ mod modal_tests {
 }
 
 
-/// Bandeau en bas de la fenêtre principale, visible pendant un import Paperwork
-/// ou une relecture OCR, même quand les Préférences sont fermées.
+/// Bandeau en bas de la fenêtre principale, visible pendant un import de
+/// fichiers, un import Paperwork ou une relecture OCR, même quand les
+/// Préférences sont fermées.
 fn background_progress(app: &mut Papier, ctx: &egui::Context) {
     let import = app.paperwork_progress;
     let reread = app.ocr_reread_progress;
-    if import.is_none() && reread.is_none() {
+    let files = matches!(app.work, Work::Importing);
+    if import.is_none() && reread.is_none() && !files {
         return;
     }
     egui::TopBottomPanel::bottom("background_progress")
         .frame(Frame::NONE.fill(colors::SURFACE).inner_margin(Margin::symmetric(22, 10)))
         .show(ctx, |ui| {
+            if files {
+                file_import_progress(app, ui);
+            }
             if let Some((done, total)) = import {
                 ui.horizontal(|ui| {
                     label(ui, "Import Paperwork", 12.5, colors::TEXT);
@@ -2916,6 +2936,41 @@ fn background_progress(app: &mut Papier, ctx: &egui::Context) {
         });
 }
 
+
+/// Import de fichiers (bouton Importer ou glisser-déposer) : fichier en cours,
+/// pages traitées / total, étape (rendu ou OCR) et bouton Annuler.
+fn file_import_progress(app: &mut Papier, ui: &mut egui::Ui) {
+    let state = app.import_progress.clone();
+    ui.horizontal(|ui| {
+        ui.spinner();
+        let title = match &state {
+            Some(s) if s.files > 1 => format!("Import en cours · fichier {} / {}", s.file, s.files),
+            _ => "Import en cours".to_string(),
+        };
+        label(ui, title, 12.5, colors::TEXT);
+        match &state {
+            Some(s) if s.pages > 0 => {
+                progress_bar(ui, s.page, s.pages, "pages ");
+                let step = if s.page >= s.pages {
+                    "Enregistrement…".to_string()
+                } else {
+                    match s.step {
+                        pages::ImportStep::Rendering | pages::ImportStep::Ocr => {
+                            format!("{} {}", s.step.label(), s.page + 1)
+                        }
+                        other => other.label().to_string(),
+                    }
+                };
+                muted(ui, format!("{step} · {}", s.name));
+            }
+            Some(s) => muted(ui, format!("{} · {}", s.step.label(), s.name)),
+            None => muted(ui, "Préparation…"),
+        }
+        if app.import_cancel_available() && outline(ui, "Annuler").clicked() {
+            app.cancel_import();
+        }
+    });
+}
 
 /// Barre de progression lisible : piste grise bordée, remplissage bleu, et texte
 /// sombre à droite de la barre (jamais par-dessus, pour rester lisible).
