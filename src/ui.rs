@@ -735,11 +735,11 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
             }
         }
     });
-    space(ui, 15.0);
+    space(ui, 10.0);
     let search = egui::TextEdit::singleline(&mut app.search)
         .hint_text("Rechercher un document…")
         .desired_width(f32::INFINITY)
-        .margin(Vec2::new(11.0, 10.0));
+        .margin(Vec2::new(11.0, 7.0));
     let response = ui.add(search);
     if app.search_focus {
         response.request_focus();
@@ -751,16 +751,20 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     // `search_focus` est une demande ponctuelle (raccourci clavier) : la recopier
     // à chaque image faisait reprendre le clavier par la recherche, même quand on
     // tapait dans une fenêtre (nom d'étiquette, titre…).
-    space(ui, 6.0);
+    space(ui, 2.0);
     advanced_search(app, ui);
-    space(ui, 12.0);
-    if outline(ui, "Scanner depuis…")
-        .on_hover_text("Choisir un scanner Windows et la source")
-        .clicked()
-    {
-        app.open_scan_modal();
+    // Le bouton « Scanner » de l'en-tête du document suffit quand un document
+    // est ouvert ; ce bouton ne reste que s'il n'y a aucun document affiché.
+    if app.selected_doc().is_none() {
+        space(ui, 6.0);
+        if outline(ui, "Scanner depuis…")
+            .on_hover_text("Choisir un scanner Windows et la source")
+            .clicked()
+        {
+            app.open_scan_modal();
+        }
     }
-    space(ui, 20.0);
+    space(ui, 10.0);
     // Trois onglets de même largeur, qui tiennent dans le panneau (sinon le
     // panneau s'élargit et laisse une bande noire à côté de lui).
     ui.horizontal(|ui| {
