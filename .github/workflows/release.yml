@@ -1,6 +1,10 @@
 # Compile Papier sur les systèmes cochés (publication.json : Windows, Linux, macOS), signe les installeurs et publie la Release
 # avec latest.json (lu par Papier pour proposer les mises à jour).
-# Déclenchement : publier.bat <version>  (pousse un tag vX.Y.Z)
+# Déclenchement : « Publier Papier » ou publier.bat <version>  (pousse un tag vX.Y.Z).
+# Compléter une version déjà publiée (par exemple avec macOS, si GitHub manquait de machines) :
+# lancement manuel (depuis main) avec tag=vX.Y.Z, systemes=macos et completer coché. Le code
+# du tag est construit pour ce seul système, puis ajouté à la Release existante ;
+# latest.json garde les autres systèmes.
 # Secrets requis : CARGO_PACKAGER_SIGN_PRIVATE_KEY et CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD
 name: Installeurs
 
@@ -8,9 +12,26 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version à construire (vX.Y.Z). Vide : la branche ou le tag choisi ci-dessus"
+        required: false
+        default: ""
+      systemes:
+        description: "Systèmes à construire, séparés par des virgules (windows,linux,macos). Vide : publication.json"
+        required: false
+        default: ""
+      completer:
+        description: "Ajouter à la Release existante au lieu de la créer"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+
+env:
+  # Tag de la version : celui envoyé, ou celui demandé au lancement manuel.
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   # Systèmes cochés dans « Publier Papier » (fichier publication.json).
@@ -21,7 +42,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - id: matrice
-        run: python3 scripts/matrice.py publication.json >> "$GITHUB_OUTPUT"
+        env:
+          SYSTEMES: ${{ inputs.systemes }}
+        run: python3 scripts/matrice.py publication.json "$SYSTEMES" >> "$GITHUB_OUTPUT"
 
   installeurs:
     needs: choix
@@ -31,7 +54,10 @@ jobs:
         include: ${{ fromJSON(needs.choix.outputs.matrice) }}
     runs-on: ${{ matrix.os }}
     steps:
+      # Le code de la version ; les scripts des autres jobs viennent du workflow lancé.
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -83,7 +109,7 @@ jobs:
   # Une seule publication, une fois tous les systèmes terminés.
   publier:
     needs: installeurs
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || inputs.completer
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -94,7 +120,7 @@ jobs:
           git fetch --tags --force
           {
             echo 'texte<<FIN_NOTES'
-            git for-each-ref "refs/tags/${GITHUB_REF_NAME}" --format='%(contents)'
+            git for-each-ref "refs/tags/${TAG}" --format='%(contents)'
             echo 'FIN_NOTES'
           } >> "$GITHUB_OUTPUT"
 
@@ -103,14 +129,29 @@ jobs:
           path: installeurs
           merge-multiple: true
 
+      # Complément : on repart du latest.json déjà publié, pour garder les autres systèmes.
+      - name: Reprendre latest.json de la Release
+        if: inputs.completer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${TAG}" --pattern latest.json --dir precedent
+
       - name: Générer latest.json
         env:
           NOTES: ${{ steps.notes.outputs.texte }}
-        run: python3 scripts/latest_json.py installeurs "${GITHUB_REPOSITORY}" "${GITHUB_REF_NAME}" "$NOTES"
+          PRECEDENT: ${{ inputs.completer && 'precedent/latest.json' || '' }}
+        run: python3 scripts/latest_json.py installeurs "${GITHUB_REPOSITORY}" "${TAG}" "$NOTES"
+
+      - name: Ajouter à la Release existante
+        if: inputs.completer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${TAG}" installeurs/* --clobber
 
       - uses: softprops/action-gh-release@v3
+        if: ${{ !inputs.completer }}
         with:
-          name: Papier ${{ github.ref_name }}
+          name: Papier ${{ env.TAG }}
           body: ${{ steps.notes.outputs.texte }}
           generate_release_notes: true
           files: installeurs/*

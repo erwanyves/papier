@@ -346,6 +346,10 @@ fn republish(root: &Path, tag: &str, without: Sys) -> Result<(), String> {
 
 enum WatchMsg {
     Connected(Arc<GitHub>),
+    /// Constructions antérieures au complément lancé : à ignorer.
+    Skip(Vec<u64>),
+    /// Le complément n'a pas pu être lancé.
+    NotStarted(String),
     Run(u64, Option<Run>),
     Error(u64, String),
     Republished(u64, Sys, Result<Option<String>, String>),
@@ -367,6 +371,8 @@ struct Watch {
     error: Option<String>,
     note: Option<String>,
     skip: Vec<u64>,
+    /// Complément d'une version déjà publiée : systèmes ajoutés.
+    completing: Option<Vec<Sys>>,
     queued_since: HashMap<Sys, Instant>,
     snoozed: HashMap<Sys, Instant>,
     busy: Option<String>,
@@ -376,11 +382,12 @@ struct Watch {
     rx: Receiver<WatchMsg>,
 }
 
-fn watch_loop(github: Arc<GitHub>, tag: String, skip: Vec<u64>, generation: Arc<AtomicU64>, me: u64, tx: Sender<WatchMsg>, ctx: egui::Context) {
+fn watch_loop(github: Arc<GitHub>, tag: String, completing: bool, skip: Vec<u64>, generation: Arc<AtomicU64>, me: u64, tx: Sender<WatchMsg>, ctx: egui::Context) {
     let alive = || generation.load(Ordering::SeqCst) == me;
     let mut failures = 0u32;
     while alive() {
-        let (finished, wait) = match github.latest_run(&tag, &skip) {
+        // Complément : lancé sur main, il n'est pas rattaché au tag.
+        let (finished, wait) = match github.latest_run((!completing).then_some(tag.as_str()), &skip) {
             Ok(run) => {
                 failures = 0;
                 let finished = run.as_ref().is_some_and(|r| r.state.finished());
@@ -415,7 +422,7 @@ fn watch_loop(github: Arc<GitHub>, tag: String, skip: Vec<u64>, generation: Arc<
 }
 
 impl Watch {
-    fn start(root: PathBuf, tag: String, ctx: &egui::Context) -> Self {
+    fn start(root: PathBuf, tag: String, completing: Option<Vec<Sys>>, ctx: &egui::Context) -> Self {
         let (tx, rx) = channel();
         let watch = Watch {
             root: root.clone(),
@@ -425,6 +432,7 @@ impl Watch {
             error: None,
             note: None,
             skip: Vec::new(),
+            completing: completing.clone(),
             queued_since: HashMap::new(),
             snoozed: HashMap::new(),
             busy: None,
@@ -434,10 +442,29 @@ impl Watch {
             rx,
         };
         let (generation, ctx) = (watch.generation.clone(), ctx.clone());
+        let is_completion = completing.is_some();
         std::thread::spawn(move || {
             let github = Arc::new(GitHub::connect(&root));
             let _ = tx.send(WatchMsg::Connected(github.clone()));
-            watch_loop(github, tag, Vec::new(), generation, 0, tx, ctx);
+            let mut skip = Vec::new();
+            if let Some(systems) = completing {
+                let started = github.run_ids().and_then(|ids| {
+                    github.dispatch_completion(&tag, &systems)?;
+                    Ok(ids)
+                });
+                match started {
+                    Ok(ids) => {
+                        skip = ids;
+                        let _ = tx.send(WatchMsg::Skip(skip.clone()));
+                    }
+                    Err(e) => {
+                        let _ = tx.send(WatchMsg::NotStarted(e));
+                        ctx.request_repaint();
+                        return;
+                    }
+                }
+            }
+            watch_loop(github, tag, is_completion, skip, generation, 0, tx, ctx);
         });
         watch
     }
@@ -452,7 +479,8 @@ impl Watch {
         self.snoozed.clear();
         let (tag, skip, generation, tx, ctx) =
             (self.tag.clone(), self.skip.clone(), self.generation.clone(), self.tx.clone(), ctx.clone());
-        std::thread::spawn(move || watch_loop(github, tag, skip, generation, me, tx, ctx));
+        let completing = self.completing.is_some();
+        std::thread::spawn(move || watch_loop(github, tag, completing, skip, generation, me, tx, ctx));
     }
 
     fn stop(&mut self) {
@@ -464,6 +492,15 @@ impl Watch {
             let current = self.generation.load(Ordering::SeqCst);
             match message {
                 WatchMsg::Connected(github) => self.github = Some(github),
+                WatchMsg::Skip(ids) => self.skip = ids,
+                WatchMsg::NotStarted(e) => {
+                    self.stop();
+                    self.stopped = true;
+                    self.note = Some(format!(
+                        "Complément non lancé : {e}\nVous pouvez le lancer depuis la page Actions : « Installeurs » › « Run workflow », branche main, tag = {}, systemes = macos, cocher completer.",
+                        self.tag
+                    ));
+                }
                 WatchMsg::Run(g, run) if g == current => {
                     self.error = None;
                     if let Some(run) = &run {
@@ -567,7 +604,15 @@ impl Watch {
         let red = Color32::from_rgb(200, 60, 60);
         let green = Color32::from_rgb(60, 150, 90);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Construction de {} sur GitHub", self.tag)).strong());
+            let title = match &self.completing {
+                Some(systems) => format!(
+                    "Complément de {} avec {} sur GitHub",
+                    self.tag,
+                    systems.iter().map(|s| s.name()).collect::<Vec<_>>().join(", ")
+                ),
+                None => format!("Construction de {} sur GitHub", self.tag),
+            };
+            ui.label(RichText::new(title).strong());
             let url = self.run.as_ref().map(|r| r.url.clone()).filter(|u| !u.is_empty())
                 .or_else(|| self.github.as_ref().map(|g| g.actions_url()));
             if let Some(url) = url {
@@ -586,7 +631,10 @@ impl Watch {
             Some(run) => {
                 for system in Sys::ALL {
                     let (text, color) = match run.job(system).map(|j| j.state) {
-                        None if run.jobs.iter().any(|j| j.system.is_some()) => ("non demandé".to_string(), ui.visuals().weak_text_color()),
+                        None if run.jobs.iter().any(|j| j.system.is_some()) => {
+                            let text = if self.completing.is_some() { "déjà publié ou non demandé" } else { "non demandé" };
+                            (text.to_string(), ui.visuals().weak_text_color())
+                        }
                         None => ("…".to_string(), ui.visuals().weak_text_color()),
                         Some(JobState::Queued) => {
                             let minutes = self.queued_since.get(&system).map(|t| t.elapsed().as_secs() / 60).unwrap_or(0);
@@ -777,12 +825,26 @@ impl App {
     }
 
     fn watch(&mut self, tag: String, ctx: &egui::Context) {
+        self.watch_with(tag, None, ctx);
+    }
+
+    fn watch_with(&mut self, tag: String, completing: Option<Vec<Sys>>, ctx: &egui::Context) {
         if let Some(old) = &mut self.watch {
             old.stop();
         }
         if let Some(root) = self.root.clone() {
-            self.watch = Some(Watch::start(root, tag, ctx));
+            self.watch = Some(Watch::start(root, tag, completing, ctx));
         }
+    }
+
+    /// Systèmes décochés lors de la publication de la version actuelle.
+    fn missing_systems(&self) -> Vec<Sys> {
+        let Some(root) = &self.root else { return Vec::new() };
+        let s = Systems::read(root);
+        [(s.windows, Sys::Windows), (s.linux, Sys::Linux), (s.macos, Sys::MacOs)]
+            .into_iter()
+            .filter_map(|(on, sys)| (!on).then_some(sys))
+            .collect()
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
@@ -906,6 +968,22 @@ impl eframe::App for App {
                     self.watch(format!("v{current}"), ctx);
                 }
             });
+            if !running && self.watch.is_none() {
+                ui.horizontal_wrapped(|ui| {
+                    for system in self.missing_systems() {
+                        if ui
+                            .button(format!("Compléter la version {current} avec {}", system.name()))
+                            .on_hover_text(format!(
+                                "Construit {} seul sur GitHub, sans changer de version, et l'ajoute à la Release {current} déjà publiée.",
+                                system.name()
+                            ))
+                            .clicked()
+                        {
+                            self.watch_with(format!("v{current}"), Some(vec![system]), ctx);
+                        }
+                    }
+                });
+            }
             if let Some(problem) = &self.problem {
                 ui.colored_label(Color32::from_rgb(200, 60, 60), problem);
             }

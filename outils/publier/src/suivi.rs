@@ -21,6 +21,15 @@ pub enum Sys {
 impl Sys {
     pub const ALL: [Sys; 3] = [Sys::Windows, Sys::Linux, Sys::MacOs];
 
+    /// Nom attendu par le workflow (entrée « systemes »).
+    pub fn key(self) -> &'static str {
+        match self {
+            Sys::Windows => "windows",
+            Sys::Linux => "linux",
+            Sys::MacOs => "macos",
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Sys::Windows => "Windows",
@@ -119,12 +128,13 @@ fn parse_jobs(value: &Value) -> Vec<Job> {
         .unwrap_or_default()
 }
 
-/// Construction la plus récente du workflow de publication pour ce tag, sauf celles de `skip`.
-fn pick_run(value: &Value, tag: &str, skip: &[u64]) -> Option<(u64, String, JobState)> {
+/// Construction la plus récente du workflow de publication pour ce tag (toutes si `None`),
+/// sauf celles de `skip`.
+fn pick_run(value: &Value, tag: Option<&str>, skip: &[u64]) -> Option<(u64, String, JobState)> {
     value["workflow_runs"]
         .as_array()?
         .iter()
-        .filter(|r| r["head_branch"].as_str() == Some(tag))
+        .filter(|r| tag.is_none() || r["head_branch"].as_str() == tag)
         .filter_map(|r| Some((r["id"].as_u64()?, r)))
         .filter(|(id, _)| !skip.contains(id))
         .max_by_key(|(id, _)| *id)
@@ -242,13 +252,48 @@ impl GitHub {
     }
 
     /// Construction de publication la plus récente pour `tag` (hors `skip`), avec ses jobs.
-    pub fn latest_run(&self, tag: &str, skip: &[u64]) -> Result<Option<Run>, String> {
-        let runs = self.get("actions/workflows/release.yml/runs?event=push&per_page=20")?;
+    pub fn latest_run(&self, tag: Option<&str>, skip: &[u64]) -> Result<Option<Run>, String> {
+        // Envois de tag et lancements manuels (complément d'une version).
+        let runs = self.get("actions/workflows/release.yml/runs?per_page=20")?;
         let Some((id, url, state)) = pick_run(&runs, tag, skip) else {
             return Ok(None);
         };
         let jobs = parse_jobs(&self.get(&format!("actions/runs/{id}/jobs?per_page=50"))?);
         Ok(Some(Run { id, url, state, jobs }))
+    }
+
+    /// Identifiants des constructions de publication déjà connues.
+    pub fn run_ids(&self) -> Result<Vec<u64>, String> {
+        let runs = self.get("actions/workflows/release.yml/runs?per_page=50")?;
+        Ok(runs["workflow_runs"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|r| r["id"].as_u64()).collect())
+            .unwrap_or_default())
+    }
+
+    /// Lance la construction de `systems` seuls pour `tag`, ajoutée à la Release existante.
+    /// Le workflow est pris sur main (le tag peut porter une version plus ancienne du workflow).
+    pub fn dispatch_completion(&self, tag: &str, systems: &[Sys]) -> Result<(), String> {
+        if self.token.is_none() {
+            return Err("Aucun identifiant GitHub enregistré sur ce PC.".into());
+        }
+        let keys: Vec<&str> = systems.iter().map(|s| s.key()).collect();
+        let body = serde_json::json!({
+            "ref": "main",
+            "inputs": { "tag": tag, "systemes": keys.join(","), "completer": "true" }
+        });
+        self.request("POST", "actions/workflows/release.yml/dispatches")
+            .send_json(body)
+            .map(|_| ())
+            .map_err(|e| match e {
+                ureq::Error::Status(403 | 404, _) => {
+                    "GitHub refuse le lancement : l'identifiant enregistré n'a peut-être pas le droit « workflow ».".into()
+                }
+                ureq::Error::Status(422, _) => {
+                    "GitHub refuse le lancement : la branche main sur GitHub a-t-elle le workflow à jour (git push) ?".into()
+                }
+                e => describe(e),
+            })
     }
 
     pub fn cancel(&self, run_id: u64) -> Result<(), String> {
@@ -332,9 +377,12 @@ mod tests {
             {"id": 9, "head_branch": "v0.4.2", "status": "queued", "conclusion": null, "html_url": "b"},
             {"id": 12, "head_branch": "v0.4.1", "status": "completed", "conclusion": "success", "html_url": "c"}
         ]});
-        assert_eq!(pick_run(&runs, "v0.4.2", &[]), Some((9, "b".into(), JobState::Queued)));
-        assert_eq!(pick_run(&runs, "v0.4.2", &[9]), Some((5, "a".into(), JobState::Failed)));
-        assert_eq!(pick_run(&runs, "v0.5.0", &[]), None);
+        assert_eq!(pick_run(&runs, Some("v0.4.2"), &[]), Some((9, "b".into(), JobState::Queued)));
+        assert_eq!(pick_run(&runs, Some("v0.4.2"), &[9]), Some((5, "a".into(), JobState::Failed)));
+        assert_eq!(pick_run(&runs, Some("v0.5.0"), &[]), None);
+        // Complément lancé sur main : toute construction plus récente que celles connues.
+        assert_eq!(pick_run(&runs, None, &[5, 9, 12]), None);
+        assert_eq!(pick_run(&runs, None, &[5, 9]), Some((12, "c".into(), JobState::Success)));
     }
 
     #[test]

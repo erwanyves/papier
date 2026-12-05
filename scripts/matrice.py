@@ -1,6 +1,8 @@
 """Choisit les systèmes à construire d'après publication.json (cases de « Publier Papier »).
 
-Usage : python scripts/matrice.py publication.json   -> écrit « matrice=[...] » pour $GITHUB_OUTPUT
+Usage : python scripts/matrice.py publication.json [macos,linux]   -> écrit « matrice=[...] » pour $GITHUB_OUTPUT
+Le second argument, s'il n'est pas vide, remplace les cases de publication.json
+(lancement manuel, par exemple pour compléter une version avec macOS).
 """
 import json
 import pathlib
@@ -18,6 +20,10 @@ SYSTEMES = {
 
 fichier = pathlib.Path(sys.argv[1])
 choix = json.loads(fichier.read_text(encoding="utf-8")) if fichier.is_file() else {}
+demande = sys.argv[2].strip().lower() if len(sys.argv) > 2 else ""
+if demande:
+    noms = {n.strip() for n in demande.split(",") if n.strip()}
+    choix = {nom: nom in noms for nom in SYSTEMES} | {n: True for n in noms}
 inconnus = set(choix) - set(SYSTEMES)
 if inconnus:
     sys.exit(f"système inconnu dans {fichier.name} : {', '.join(sorted(inconnus))}")
