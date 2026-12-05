@@ -346,6 +346,9 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     modals(app, ctx);
     more_menu(app, ctx);
     ocr_reread_window(app, ctx);
+    if !focus {
+        advanced_search_window(app, ctx);
+    }
     drop_choice(app, ctx);
     storage_progress_window(app, ctx);
     closing_window(app, ctx);
@@ -3749,11 +3752,19 @@ fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], u
 
 /// Formulaire « Recherche avancée » : il écrit la recherche dans la barre,
 /// où elle reste lisible et modifiable à la main.
+/// Lien du panneau de gauche qui ouvre ou ferme la fenêtre de recherche avancée.
+/// Le formulaire n'est plus déplié dans le panneau : la liste des documents
+/// garde toute sa hauteur.
 fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
-    let text = if app.advanced.open { "Masquer la recherche avancée" } else { "Recherche avancée…" };
+    let text = if app.advanced.open { "Fermer la recherche avancée" } else { "Recherche avancée…" };
     if subtle(ui, text).clicked() {
         app.advanced.open = !app.advanced.open;
     }
+}
+
+/// Fenêtre flottante de recherche avancée, posée à côté du panneau de gauche.
+/// Elle se déplace librement et ne cache pas la liste des documents.
+fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
     if !app.advanced.open {
         return;
     }
@@ -3765,20 +3776,32 @@ fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
                 .margin(Vec2::new(8.0, 6.0)),
         )
     };
-    // Le formulaire défile s'il est plus haut que la place disponible (beaucoup
-    // d'étiquettes, petit écran) : les boutons restent atteignables et la
-    // liste des documents garde un peu de place en dessous.
-    let max_height = (ui.available_height() - 300.0).max(140.0);
-    egui::ScrollArea::vertical()
-        .id_salt("recherche_avancee")
-        .max_height(max_height)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-    Frame::NONE
-        .fill(colors::SIDEBAR)
-        .corner_radius(8.0)
-        .inner_margin(Margin::same(10))
-        .show(ui, |ui| {
+    let screen = ctx.input(|input| input.viewport().inner_rect.unwrap_or(input.screen_rect()));
+    let left = if app.sidebar_open { 294.0 + 14.0 } else { 16.0 };
+    let width = 360.0_f32.min((screen.width() - left - 16.0).max(240.0));
+    let mut open = true;
+    egui::Window::new("Recherche avancée")
+        .id(egui::Id::new("fenetre_recherche_avancee"))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .default_pos(egui::pos2(left, 64.0))
+        .default_width(width)
+        .frame(
+            Frame::window(&ctx.style())
+                .fill(Color32::WHITE)
+                .stroke(Stroke::new(1.0_f32, colors::BORDER))
+                .shadow(egui::Shadow {
+                    offset: [0, 8],
+                    blur: 24,
+                    spread: 2,
+                    color: Color32::from_black_alpha(60),
+                })
+                .corner_radius(12)
+                .inner_margin(Margin::same(14)),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(width - 28.0);
             label(ui, "ÉTIQUETTES", 10.0, colors::MUTED);
             space(ui, 4.0);
             if app.tags.is_empty() {
@@ -3787,7 +3810,7 @@ fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
             // Liste d'étiquettes limitée en hauteur, avec son propre défilement.
             egui::ScrollArea::vertical()
                 .id_salt("recherche_avancee_etiquettes")
-                .max_height(120.0)
+                .max_height(180.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -3831,7 +3854,7 @@ fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
                         &app.advanced.exclude,
                     );
                     app.page_index = 0;
-                    // Le formulaire se replie pour laisser voir les documents trouvés.
+                    // La fenêtre se ferme pour laisser voir les documents trouvés.
                     app.advanced.open = false;
                 }
                 if outline(ui, "Effacer").clicked() {
@@ -3842,7 +3865,9 @@ fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
             space(ui, 8.0);
             muted(ui, "Dans la barre : mots = ET · OU · \"expression\" · #étiquette · @collection · -exclure · ( )");
         });
-        });
+    if !open {
+        app.advanced.open = false;
+    }
 }
 
 /// Pastilles de couleur ; `current` reste proposée si elle n'est pas dans la palette.
