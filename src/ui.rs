@@ -1074,6 +1074,20 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
             colors::MUTED,
         );
     }
+    // Sélection multiple : numéro d'ordre (ordre des clics, utilisé par « Fusionner »).
+    if app.multi.len() > 1 {
+        if let Some(position) = app.multi.iter().position(|id| *id == doc.id) {
+            let center = egui::pos2(rect.right() - 16.0, rect.top() + 16.0);
+            ui.painter().circle(center, 10.0, colors::PRIMARY, Stroke::new(1.5_f32, Color32::WHITE));
+            ui.painter().text(
+                center,
+                Align2::CENTER_CENTER,
+                (position + 1).to_string(),
+                FontId::proportional(11.0),
+                Color32::WHITE,
+            );
+        }
+    }
     if selected && app.scroll_to_selected_doc {
         response.scroll_to_me(None);
         app.scroll_to_selected_doc = false;
@@ -1146,6 +1160,7 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
     let mut new_tag: Option<String> = None;
     let mut open_dialog = false;
     let mut delete = false;
+    let mut merge = false;
     let draft_id = egui::Id::new("menu_nouvelle_etiquette");
     response.context_menu(|ui| {
         ui.set_min_width(230.0);
@@ -1258,6 +1273,10 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
             ui.close();
         }
         ui.separator();
+        if many && ui.button(format!("Fusionner les {} documents…", targets.len())).clicked() {
+            merge = true;
+            ui.close();
+        }
         let label = if many {
             format!("Supprimer les {} documents…", targets.len())
         } else {
@@ -1307,6 +1326,15 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
     if open_dialog {
         // Sur une sélection, « Créer et ajouter » ajoute tous les documents choisis.
         app.collection_target = Some(doc.id.clone());
+    }
+    if merge {
+        // L'ordre de sélection (Ctrl+clic) donne l'ordre des pages.
+        app.merge_order = app
+            .multi
+            .iter()
+            .filter(|id| app.documents.iter().any(|d| &d.id == *id))
+            .cloned()
+            .collect();
     }
     if delete {
         app.page_index = 0;
@@ -1687,6 +1715,13 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                         if filtering && hit_count == 0 {
                             muted(ui, "Aucune page ne contient les mots recherchés.");
                         }
+                        // Glisser une vignette : verticalement dans la colonne, elle change
+                        // de place ; sortie de la colonne, elle part en PDF vers une autre
+                        // application (glisser sortant). Liste filtrée : glisser sortant seul.
+                        let drag_id = egui::Id::new(("page_deplacee", &doc.id));
+                        let mut moving: Option<usize> = ui.data(|d| d.get_temp(drag_id));
+                        let column = ui.clip_rect();
+                        let mut slots: Vec<(usize, Rect)> = Vec::new();
                         for (i, _page) in doc.pages.iter().enumerate() {
                             if filtering && !hits[i] {
                                 continue;
@@ -1694,8 +1729,13 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                             let selected = i == index;
                             let (rect, response) =
                                 ui.allocate_exact_size(Vec2::new(128.0, 165.0), Sense::click_and_drag());
+                            slots.push((i, rect));
                             if response.drag_started() {
-                                drag_pdf_out(app, &doc, Some(i));
+                                if filtering || doc.pages.len() < 2 || app.read_only.is_some() {
+                                    drag_pdf_out(app, &doc, Some(i));
+                                } else {
+                                    moving = Some(i);
+                                }
                             }
                             ui.painter().rect(
                                 rect,
@@ -1773,6 +1813,70 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                             }
                             space(ui, 13.0);
                         }
+                        if let Some(from) = moving {
+                            let (pointer, down) =
+                                ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down()));
+                            let outside = pointer.is_some_and(|p| p.x < column.left() - 4.0 || p.x > column.right() + 4.0);
+                            if outside && down {
+                                // Sortie de la colonne : glisser sortant vers une autre appli.
+                                moving = None;
+                                drag_pdf_out(app, &doc, Some(from));
+                            } else if let Some(pointer) = pointer {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                                // Emplacement d'arrivée : avant la première vignette dont le
+                                // centre est sous le pointeur.
+                                let slot = slots
+                                    .iter()
+                                    .position(|(_, r)| pointer.y < r.center().y)
+                                    .unwrap_or(slots.len());
+                                if let Some((_, r)) = slots.iter().find(|(i, _)| *i == from) {
+                                    ui.painter().rect_filled(*r, 4.0, Color32::from_white_alpha(150));
+                                }
+                                let line_y = match slots.get(slot) {
+                                    Some((_, r)) => r.top() - 6.5,
+                                    None => slots.last().map(|(_, r)| r.bottom() + 6.5).unwrap_or(column.top()),
+                                };
+                                if let Some((_, r)) = slots.first() {
+                                    ui.painter().line_segment(
+                                        [egui::pos2(r.left() - 2.0, line_y), egui::pos2(r.right() + 2.0, line_y)],
+                                        Stroke::new(3.0_f32, colors::PRIMARY),
+                                    );
+                                }
+                                // Défilement automatique près des bords de la colonne.
+                                if pointer.y < column.top() + 30.0 {
+                                    ui.scroll_with_delta(Vec2::new(0.0, 8.0));
+                                    ui.ctx().request_repaint();
+                                } else if pointer.y > column.bottom() - 30.0 {
+                                    ui.scroll_with_delta(Vec2::new(0.0, -8.0));
+                                    ui.ctx().request_repaint();
+                                }
+                                if !down {
+                                    moving = None;
+                                    // Position dans le document : l'emplacement visé, sans
+                                    // compter la page déplacée elle-même.
+                                    let target_page = slots.get(slot).map(|(i, _)| *i).unwrap_or(doc.pages.len());
+                                    let to = if target_page > from { target_page - 1 } else { target_page };
+                                    if to != from {
+                                        if let Some(d) = app.selected_doc_mut() {
+                                            if from < d.pages.len() {
+                                                let page = d.pages.remove(from);
+                                                let to = to.min(d.pages.len());
+                                                d.pages.insert(to, page);
+                                                d.modified_at = chrono::Utc::now();
+                                            }
+                                        }
+                                        app.persist_selected();
+                                        app.page_index = to;
+                                    }
+                                }
+                            } else if !down {
+                                moving = None;
+                            }
+                        }
+                        ui.data_mut(|d| match moving {
+                            Some(from) => d.insert_temp(drag_id, from),
+                            None => d.remove::<usize>(drag_id),
+                        });
                     });
             },
         );
@@ -3027,6 +3131,9 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             app.tag_edit = None;
             app.tag_delete = None;
         }
+    }
+    if !app.merge_order.is_empty() {
+        merge_dialog(app, ctx);
     }
     if app.delete_modal {
         let mut open = true;
@@ -4325,5 +4432,135 @@ fn drag_pdf_out(app: &mut Papier, doc: &Document, page: Option<usize>) {
         .and_then(|path| papier::drag_out::start(&path));
     if let Err(error) = result {
         app.notify(format!("Glisser impossible : {error}"), true);
+    }
+}
+
+/// Confirmation de « Fusionner les documents » : ordre modifiable, puis fusion.
+fn merge_dialog(app: &mut Papier, ctx: &egui::Context) {
+    let mut open = true;
+    let mut order = app.merge_order.clone();
+    let mut confirmed = false;
+    let mut cancel = false;
+    let title = format!("Fusionner {} documents ?", order.len());
+    dialog(ctx, &title, &mut open, |ui| {
+        muted(
+            ui,
+            "Les pages seront réunies dans cet ordre en un seul document, qui garde le titre et la date du premier. \
+             Il reçoit aussi les étiquettes, les collections, le texte et les fichiers d’origine des autres, \
+             puis les autres documents disparaissent. Cette action est définitive.",
+        );
+        space(ui, 8.0);
+        muted(ui, "Pour changer l’ordre, glissez une ligne à sa nouvelle place, ou utilisez « Monter » et « Descendre ».");
+        space(ui, 8.0);
+        let mut swap: Option<(usize, usize)> = None;
+        // Glisser-déposer d'une ligne : ligne d'origine et emplacement visé.
+        let drag_id = egui::Id::new("fusion_ligne_glissee");
+        let mut moving: Option<usize> = ui.data(|d| d.get_temp(drag_id));
+        let mut rows: Vec<Rect> = Vec::new();
+        for (index, id) in order.iter().enumerate() {
+            let Some(doc) = app.documents.iter().find(|d| &d.id == id) else { continue };
+            let row = ui.horizontal(|ui| {
+                if ui.add_enabled(index > 0, egui::Button::new("Monter").small()).on_hover_text("Placer ce document une position plus haut").clicked() {
+                    swap = Some((index, index - 1));
+                }
+                if ui
+                    .add_enabled(index + 1 < order.len(), egui::Button::new("Descendre").small())
+                    .on_hover_text("Placer ce document une position plus bas")
+                    .clicked()
+                {
+                    swap = Some((index, index + 1));
+                }
+                // Poignée (six points) et titre : zone à glisser.
+                let (grip, grip_response) = ui.allocate_exact_size(Vec2::new(12.0, 18.0), Sense::click_and_drag());
+                for column in 0..2 {
+                    for line in 0..3 {
+                        ui.painter().circle_filled(
+                            egui::pos2(grip.left() + 3.0 + column as f32 * 5.0, grip.center().y - 5.0 + line as f32 * 5.0),
+                            1.4,
+                            colors::MUTED,
+                        );
+                    }
+                }
+                let pages = doc.pages.len();
+                let text = egui::RichText::new(format!(
+                    "{}. « {} » · {} page{}",
+                    index + 1,
+                    truncate(&doc.title, 46),
+                    pages,
+                    if pages > 1 { "s" } else { "" }
+                ))
+                .size(12.5)
+                .color(if index == 0 { colors::PRIMARY_DARK } else { colors::TEXT });
+                let title_response = ui.add(egui::Label::new(text).selectable(false).sense(Sense::click_and_drag()));
+                for response in [&grip_response, &title_response] {
+                    if response.hovered() && moving.is_none() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                    }
+                    if response.drag_started() {
+                        moving = Some(index);
+                    }
+                }
+            });
+            rows.push(row.response.rect);
+        }
+        if let Some(from) = moving {
+            let (pointer, down) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down()));
+            if let (Some(pointer), Some(first)) = (pointer, rows.first()) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                if let Some(r) = rows.get(from) {
+                    ui.painter().rect_filled(r.expand(1.0), 3.0, colors::PRIMARY.gamma_multiply(0.12));
+                }
+                let slot = rows.iter().position(|r| pointer.y < r.center().y).unwrap_or(rows.len());
+                let line_y = match rows.get(slot) {
+                    Some(r) => r.top() - 2.0,
+                    None => rows.last().map(|r| r.bottom() + 2.0).unwrap_or(first.top()),
+                };
+                ui.painter().line_segment(
+                    [egui::pos2(first.left(), line_y), egui::pos2(rows.iter().map(|r| r.right()).fold(first.right(), f32::max), line_y)],
+                    Stroke::new(3.0_f32, colors::PRIMARY),
+                );
+                if !down {
+                    moving = None;
+                    let to = if slot > from { slot - 1 } else { slot };
+                    if to != from && from < order.len() {
+                        let id = order.remove(from);
+                        order.insert(to.min(order.len()), id);
+                    }
+                }
+            } else if !down {
+                moving = None;
+            }
+        }
+        ui.data_mut(|d| match moving {
+            Some(from) => d.insert_temp(drag_id, from),
+            None => d.remove::<usize>(drag_id),
+        });
+        if let Some((a, b)) = swap {
+            order.swap(a, b);
+        }
+        let total: usize = order
+            .iter()
+            .filter_map(|id| app.documents.iter().find(|d| &d.id == id))
+            .map(|d| d.pages.len())
+            .sum();
+        space(ui, 8.0);
+        muted(ui, format!("Résultat : un document de {total} pages."));
+        space(ui, 22.0);
+        ui.horizontal(|ui| {
+            if outline(ui, "Annuler").clicked() {
+                cancel = true;
+            }
+            if primary(ui, "Fusionner", order.len() > 1).clicked() {
+                confirmed = true;
+            }
+        });
+    });
+    if confirmed {
+        app.merge_order.clear();
+        app.merge_documents(&order);
+    } else if cancel || !open {
+        app.merge_order.clear();
+    } else {
+        app.merge_order = order;
     }
 }

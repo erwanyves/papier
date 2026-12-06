@@ -396,6 +396,134 @@ impl Store {
         Ok(())
     }
 
+    /// Fusionne `others` dans `target_id`, dans l'ordre donné : les pages des
+    /// autres documents sont ajoutées à la suite (avec leur texte, rotation et
+    /// recadrage), leurs fichiers rangés dans le dossier du document gardé, leurs
+    /// fichiers d'origine ajoutés à ses `originaux`, leurs étiquettes et collections
+    /// ajoutées aux siennes. Les autres documents sont ensuite supprimés.
+    /// En cas d'échec, rien n'est changé (base et fichiers remis en place).
+    pub fn merge_documents(&self, target_id: &str, others: &[String]) -> Result<Document> {
+        let documents = self.documents()?;
+        let find = |id: &str| {
+            documents
+                .iter()
+                .find(|d| d.id == id)
+                .cloned()
+                .with_context(|| format!("Document introuvable : {id}"))
+        };
+        let mut target = find(target_id)?;
+        let mut sources = Vec::new();
+        for id in others.iter().filter(|id| id.as_str() != target_id) {
+            if !sources.iter().any(|d: &Document| &d.id == id) {
+                sources.push(find(id)?);
+            }
+        }
+        if sources.is_empty() {
+            anyhow::bail!("Choisissez au moins deux documents à fusionner.");
+        }
+        let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let result = self.merge_into(&mut target, &sources, &mut moved);
+        if let Err(error) = result {
+            // Fichiers remis à leur place d'origine.
+            for (from, to) in moved.iter().rev() {
+                let _ = move_file(to, from);
+            }
+            return Err(error);
+        }
+        for source in &sources {
+            // Restes éventuels (fichiers non référencés) du document disparu.
+            let folder = self.root.join("pages").join(&source.id);
+            if !source.id.is_empty() && folder != self.root.join("pages") {
+                let _ = std::fs::remove_dir_all(folder);
+            }
+        }
+        Ok(target)
+    }
+
+    fn merge_into(
+        &self,
+        target: &mut Document,
+        sources: &[Document],
+        moved: &mut Vec<(PathBuf, PathBuf)>,
+    ) -> Result<()> {
+        let pages_root = self.root.join("pages");
+        let originals = crate::pages::originals_folder(&self.root, &target.id);
+        for source in sources {
+            for page in &source.pages {
+                let mut page = page.clone();
+                let prefix = format!("{}/", source.id);
+                if let Some(rest) = page.image.strip_prefix(&prefix) {
+                    let new_image = format!("{}/{}", target.id, rest);
+                    let words_from = crate::words::path(&self.root, &page);
+                    let from = pages_root.join(&page.image);
+                    let to = pages_root.join(&new_image);
+                    if from.exists() {
+                        if to.exists() {
+                            anyhow::bail!("Fichier déjà présent : {}", to.display());
+                        }
+                        move_file(&from, &to)?;
+                        moved.push((from, to));
+                    }
+                    page.image = new_image;
+                    let words_to = crate::words::path(&self.root, &page);
+                    if words_from.is_file() && !words_to.exists() {
+                        move_file(&words_from, &words_to)?;
+                        moved.push((words_from, words_to));
+                    }
+                }
+                target.pages.push(page);
+            }
+            // Fichiers d'origine : ajoutés aux originaux du document gardé.
+            let source_file = source.source_pdf.as_ref().map(|s| pages_root.join(s));
+            for file in crate::pages::originals(&self.root, source) {
+                std::fs::create_dir_all(&originals)?;
+                let name = file.file_name().context("Nom de fichier invalide")?.to_os_string();
+                let to = crate::pages::free_path(&originals, &name);
+                move_file(&file, &to)?;
+                moved.push((file.clone(), to.clone()));
+                if target.source_pdf.is_none() && source_file.as_ref() == Some(&file) {
+                    let name = to.file_name().unwrap_or_default().to_string_lossy();
+                    target.source_pdf = Some(format!("{}/{}/{}", target.id, crate::pages::ORIGINALS, name));
+                }
+            }
+            for tag in &source.tags {
+                if !target.tags.iter().any(|t| t.id == tag.id) {
+                    target.tags.push(tag.clone());
+                }
+            }
+            for collection in &source.collections {
+                if !target.collections.iter().any(|c| c.id == collection.id) {
+                    target.collections.push(collection.clone());
+                }
+            }
+        }
+        target.tags.sort_by_key(|t| t.name.to_lowercase());
+        target.modified_at = Utc::now();
+        let transaction = self.conn.unchecked_transaction()?;
+        for source in sources {
+            self.conn.execute(
+                "UPDATE pages SET document_id=?1 WHERE document_id=?2",
+                params![target.id, source.id],
+            )?;
+            self.conn.execute(
+                "INSERT OR IGNORE INTO collection_documents(collection_id,document_id,added_at)
+                SELECT collection_id,?1,added_at FROM collection_documents WHERE document_id=?2",
+                params![target.id, source.id],
+            )?;
+            // Un document venu de Paperwork reste « déjà importé » (pas de réimport).
+            self.conn.execute(
+                "UPDATE paperwork_imports SET document_id=?1 WHERE document_id=?2",
+                params![target.id, source.id],
+            )?;
+        }
+        self.save_document(target)?;
+        for source in sources {
+            self.conn.execute("DELETE FROM documents WHERE id=?1", [&source.id])?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     pub fn create_tag(&self, name: &str, color: &str) -> Result<Tag> {
         let existing: Option<Tag> = self
             .conn
@@ -568,6 +696,19 @@ impl Store {
             .execute("VACUUM INTO ?", [destination.to_string_lossy().to_string()])?;
         Ok(())
     }
+}
+
+/// Déplace un fichier (renommage, sinon copie puis effacement).
+fn move_file(from: &Path, to: &Path) -> Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if std::fs::rename(from, to).is_err() {
+        std::fs::copy(from, to)
+            .with_context(|| format!("Déplacement impossible de {}", from.display()))?;
+        let _ = std::fs::remove_file(from);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -788,5 +929,82 @@ mod tests {
         assert_eq!(loaded[0].pages.len(), 1);
         assert!(matches_search(&loaded[0], "bleu maison", Some("t1")));
         assert!(!matches_search(&loaded[0], "bleu absent", None));
+    }
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::Store;
+    use crate::model::{Document, Page};
+
+    fn page(doc: &Document, id: &str, text: &str) -> Page {
+        Page {
+            id: id.into(),
+            image: format!("{}/{id}.jpg", doc.id),
+            ocr: text.into(),
+            rotation: 0,
+            crop: [0.0, 0.0, 1.0, 1.0],
+            width: 10,
+            height: 10,
+        }
+    }
+
+    #[test]
+    fn documents_are_merged_in_the_chosen_order() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().to_path_buf();
+        let store = Store::open(root.clone()).unwrap();
+        let red = store.create_tag("rouge", "B66575").unwrap();
+        let blue = store.create_tag("bleu", "578BAA").unwrap();
+        let collection = store.create_collection("Maison", "6B7C93").unwrap();
+        let mut a = Document::new("A");
+        let mut b = Document::new("B");
+        let mut c = Document::new("C");
+        a.pages = vec![page(&a, "a1", "alpha")];
+        b.pages = vec![page(&b, "b1", "beta"), page(&b, "b2", "beta2")];
+        c.pages = vec![page(&c, "c1", "gamma")];
+        a.tags = vec![red.clone()];
+        b.tags = vec![blue.clone()];
+        c.tags = vec![red.clone()];
+        for doc in [&a, &b, &c] {
+            store.save_document(doc).unwrap();
+            for p in &doc.pages {
+                let path = root.join("pages").join(&p.image);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(&path, p.id.as_bytes()).unwrap();
+                std::fs::write(crate::words::path(&root, p), b"[]").unwrap();
+            }
+        }
+        let originals = crate::pages::originals_folder(&root, &b.id);
+        std::fs::create_dir_all(&originals).unwrap();
+        std::fs::write(originals.join("facture.pdf"), b"pdf").unwrap();
+        b.source_pdf = Some(format!("{}/originaux/facture.pdf", b.id));
+        store.save_document(&b).unwrap();
+        store.add_to_collection(&collection.id, &[c.id.clone()]).unwrap();
+
+        // Ordre choisi : C, A, B (C est gardé).
+        store.merge_documents(&c.id, &[a.id.clone(), b.id.clone()]).unwrap();
+
+        let loaded = Store::open(root.clone()).unwrap().documents().unwrap();
+        assert_eq!(loaded.len(), 1);
+        let merged = &loaded[0];
+        assert_eq!(merged.id, c.id);
+        assert_eq!(merged.title, "C");
+        let ids: Vec<&str> = merged.pages.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["c1", "a1", "b1", "b2"]);
+        assert_eq!(merged.ocr_text(), "gamma\nalpha\nbeta\nbeta2");
+        for p in &merged.pages {
+            assert!(p.image.starts_with(&format!("{}/", c.id)));
+            assert_eq!(std::fs::read(root.join("pages").join(&p.image)).unwrap(), p.id.as_bytes());
+            assert!(crate::words::path(&root, p).is_file());
+        }
+        let mut tags: Vec<&str> = merged.tags.iter().map(|t| t.name.as_str()).collect();
+        tags.sort();
+        assert_eq!(tags, ["bleu", "rouge"]);
+        assert_eq!(merged.collections.len(), 1);
+        assert_eq!(merged.source_pdf.as_deref(), Some(format!("{}/originaux/facture.pdf", c.id).as_str()));
+        assert!(crate::pages::originals_folder(&root, &c.id).join("facture.pdf").is_file());
+        assert!(!root.join("pages").join(&a.id).exists());
+        assert!(!root.join("pages").join(&b.id).exists());
     }
 }

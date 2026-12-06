@@ -187,6 +187,9 @@ pub struct Papier {
     pub selection_anchor: Option<String>,
     /// Documents à supprimer en une fois (confirmation commune).
     pub delete_many: Vec<String>,
+    /// Documents à fusionner, dans l'ordre des pages (fenêtre de confirmation
+    /// ouverte tant que la liste n'est pas vide).
+    pub merge_order: Vec<String>,
     pub editor: bool,
     pub editor_crop_drag: Option<egui::Pos2>,
 
@@ -429,6 +432,7 @@ impl Papier {
             multi: Vec::new(),
             selection_anchor: None,
             delete_many: Vec::new(),
+            merge_order: Vec::new(),
             editor: false,
             editor_crop_drag: None,
             ocr_view: false,
@@ -874,6 +878,38 @@ impl Papier {
                 }
             }
             Err(error) => self.notify(format!("Étiquette non modifiée : {error}"), true),
+        }
+    }
+
+    /// Fusionne les documents de `order` dans le premier : pages à la suite,
+    /// dans cet ordre ; les autres documents disparaissent.
+    pub fn merge_documents(&mut self, order: &[String]) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        if !matches!(self.work, Work::Idle) || self.ocr_reread_progress.is_some() || self.paperwork_progress.is_some() {
+            self.notify("Un travail est en cours : fusionnez quand il sera terminé.", true);
+            return;
+        }
+        let Some(first) = order.first() else { return };
+        match self.store.merge_documents(first, &order[1..]) {
+            Ok(merged) => {
+                if let Ok(documents) = self.store.documents() {
+                    self.documents = documents;
+                }
+                self.multi.clear();
+                self.selection_anchor = Some(merged.id.clone());
+                self.selected = Some(merged.id.clone());
+                self.page_index = 0;
+                self.editor = false;
+                self.ocr_view = false;
+                self.scroll_to_selected_doc = true;
+                self.notify(
+                    format!("{} documents fusionnés dans « {} » ({} pages).", order.len(), merged.title, merged.pages.len()),
+                    false,
+                );
+            }
+            Err(error) => self.notify(format!("Fusion impossible : {error:#}"), true),
         }
     }
 
