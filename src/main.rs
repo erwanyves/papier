@@ -243,6 +243,8 @@ pub struct Papier {
     /// Remplacement de la base locale par la référence en attente de
     /// confirmation (`true` : la référence appartient à une autre base).
     pub reference_recover_confirm: Option<bool>,
+    /// Corbeille de la référence à vider : (fichiers, octets) à confirmer.
+    pub reference_trash_confirm: Option<(usize, u64)>,
     /// Papier est aussi ouvert sur un autre PC relié à la même référence.
     pub reference_elsewhere: Option<reference::Presence>,
     /// Ouvert en lecture seule parce que Papier est ouvert sur cet autre PC.
@@ -473,6 +475,7 @@ impl Papier {
             reference_status,
             reference_error: None,
             reference_recover_confirm: None,
+            reference_trash_confirm: None,
             reference_elsewhere: None,
             read_only,
             closing: Closing::Open,
@@ -1302,6 +1305,31 @@ impl Papier {
                 self.reference_command(reference::Command::Reload);
             }
             Err(error) => self.reference_error = Some(format!("{error:#}")),
+        }
+    }
+
+    /// « Vider la corbeille de la référence… » : mesure son contenu et demande confirmation.
+    pub fn ask_empty_reference_trash(&mut self) {
+        self.reference_error = None;
+        self.reference_trash_confirm = None;
+        let Some(folder) = self.reference_folder.clone() else { return };
+        match reference::trash_contents(&folder) {
+            Ok((0, _)) => self.notify("La corbeille du lieu de référence est déjà vide.", false),
+            Ok(contents) => self.reference_trash_confirm = Some(contents),
+            Err(error) => self.reference_error = Some(format!("{error:#}")),
+        }
+    }
+
+    /// Supprime définitivement la corbeille du lieu de référence.
+    pub fn empty_reference_trash(&mut self) {
+        self.reference_trash_confirm = None;
+        let Some(folder) = self.reference_folder.clone() else { return };
+        match reference::empty_trash(&folder) {
+            Ok((files, bytes)) => self.notify(
+                format!("Corbeille du lieu de référence vidée : {files} fichier(s), {}.", reference::size_text(bytes)),
+                false,
+            ),
+            Err(error) => self.reference_error = Some(format!("Corbeille non vidée : {error:#}")),
         }
     }
 
@@ -2636,7 +2664,7 @@ fn ask_open_elsewhere(presence: &reference::Presence) -> ElsewhereChoice {
 }
 
 /// Progression partagée de la récupération : fait, total, résultat final.
-type RecoveryProgress = Arc<Mutex<(usize, usize, Option<Result<String, String>>)>>;
+type RecoveryProgress = Arc<Mutex<(reference::Progress, Option<Result<String, String>>)>>;
 
 /// Petite fenêtre affichée pendant la récupération depuis le lieu de référence.
 struct RecoveryWindow {
@@ -2646,11 +2674,12 @@ struct RecoveryWindow {
 
 impl eframe::App for RecoveryWindow {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let (done, total, finished) = self
+        let (state, finished) = self
             .progress
             .lock()
-            .map(|p| (p.0, p.1, p.2.is_some()))
-            .unwrap_or((0, 0, true));
+            .map(|p| (p.0, p.1.is_some()))
+            .unwrap_or((reference::Progress::default(), true));
+        let (done, total) = (state.done, state.total());
         if finished {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -2663,6 +2692,7 @@ impl eframe::App for RecoveryWindow {
                     egui::ProgressBar::new(done as f32 / total as f32)
                         .text(format!("{done} / {total} fichiers")),
                 );
+                ui.label(state.detail());
             } else {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -2686,13 +2716,12 @@ fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Resul
         return Err("Récupération impossible : aucun lieu de référence n'est configuré.".into());
     };
     let root = storage::resolve_root();
-    let progress: RecoveryProgress = Arc::new(Mutex::new((0, 0, None)));
+    let progress: RecoveryProgress = Arc::new(Mutex::new((reference::Progress::default(), None)));
     let shared = progress.clone();
     let worker = std::thread::spawn(move || {
-        let result = reference::pull(&root, &folder, &settings_path, other_library, &mut |done, total| {
+        let result = reference::pull(&root, &folder, &settings_path, other_library, &mut |state| {
             if let Ok(mut p) = shared.lock() {
-                p.0 = done;
-                p.1 = total;
+                p.0 = state;
             }
         })
         .map(|report| match (automatic, report.kept) {
@@ -2712,13 +2741,13 @@ fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Resul
             None => format!("Récupération impossible : {error:#}. La base locale n'a pas été remplacée."),
         });
         if let Ok(mut p) = shared.lock() {
-            p.2 = Some(result);
+            p.1 = Some(result);
         }
     });
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(if automatic.is_some() { "Papier — Mise à jour" } else { "Papier — Récupération" })
-            .with_inner_size([480.0, 170.0])
+            .with_inner_size([480.0, 190.0])
             .with_resizable(false)
             .with_icon(window_icon()),
         renderer: eframe::Renderer::Glow,
@@ -2734,7 +2763,7 @@ fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Resul
     );
     // Fenêtre fermée avant la fin : on attend tout de même la copie.
     let _ = worker.join();
-    let result = progress.lock().ok().and_then(|p| p.2.clone());
+    let result = progress.lock().ok().and_then(|p| p.1.clone());
     result.unwrap_or_else(|| Err("Récupération interrompue.".into()))
 }
 

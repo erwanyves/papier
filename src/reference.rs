@@ -355,6 +355,33 @@ fn remove_empty_dirs(folder: &Path) {
     }
 }
 
+/// Avancement d'une synchronisation des pages : fichiers traités sur
+/// `copy` à copier et `trash` à mettre à la corbeille.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Progress {
+    pub done: usize,
+    pub copy: usize,
+    pub trash: usize,
+}
+
+impl Progress {
+    pub fn total(&self) -> usize {
+        self.copy + self.trash
+    }
+
+    /// « 12 à copier · 3 à mettre à la corbeille » (seulement les parts non nulles).
+    pub fn detail(&self) -> String {
+        let mut parts = Vec::new();
+        if self.copy > 0 {
+            parts.push(format!("{} à copier", self.copy));
+        }
+        if self.trash > 0 {
+            parts.push(format!("{} à mettre à la corbeille", self.trash));
+        }
+        parts.join(" · ")
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MirrorReport {
     pub copied: usize,
@@ -363,7 +390,7 @@ pub struct MirrorReport {
 
 /// Rend `to` identique à `from` : fichiers absents ou différents copiés,
 /// fichiers en trop rangés dans `trash`.
-fn mirror(from: &Path, to: &Path, trash: &Path, progress: &mut dyn FnMut(usize, usize)) -> Result<MirrorReport> {
+fn mirror(from: &Path, to: &Path, trash: &Path, progress: &mut dyn FnMut(Progress)) -> Result<MirrorReport> {
     let source = list_files(from)?;
     let target = list_files(to)?;
     let to_copy: Vec<&PathBuf> = source
@@ -377,23 +404,60 @@ fn mirror(from: &Path, to: &Path, trash: &Path, progress: &mut dyn FnMut(usize, 
         .map(|(relative, _)| relative)
         .collect();
     let to_trash: Vec<&PathBuf> = target.keys().filter(|relative| !source.contains_key(*relative)).collect();
-    let total = to_copy.len() + to_trash.len();
-    let mut done = 0;
-    progress(done, total);
+    let mut state = Progress { done: 0, copy: to_copy.len(), trash: to_trash.len() };
+    progress(state);
     for relative in &to_copy {
         copy_file(&from.join(relative), &to.join(relative))?;
-        done += 1;
-        progress(done, total);
+        state.done += 1;
+        progress(state);
     }
     for relative in &to_trash {
         move_to_trash(&to.join(relative), trash, relative)?;
-        done += 1;
-        progress(done, total);
+        state.done += 1;
+        progress(state);
     }
     if !to_trash.is_empty() {
         remove_empty_dirs(to);
     }
     Ok(MirrorReport { copied: to_copy.len(), trashed: to_trash.len() })
+}
+
+/// Dossier où la synchronisation range les fichiers retirés de la référence.
+pub const TRASH: &str = "_corbeille";
+
+/// Contenu de la corbeille de la référence : nombre de fichiers et taille totale.
+pub fn trash_contents(reference: &Path) -> Result<(usize, u64)> {
+    let files = list_files(&reference.join(TRASH))?;
+    Ok((files.len(), files.values().map(|(size, _)| size).sum()))
+}
+
+/// Taille lisible : « 850 Ko », « 12,4 Mo », « 1,2 Go ».
+pub fn size_text(bytes: u64) -> String {
+    let value = bytes as f64;
+    let text = if value >= 1e9 {
+        format!("{:.1} Go", value / 1e9)
+    } else if value >= 1e6 {
+        format!("{:.1} Mo", value / 1e6)
+    } else {
+        format!("{:.0} Ko", (value / 1e3).ceil())
+    };
+    text.replace('.', ",")
+}
+
+/// Supprime définitivement la corbeille de la référence, verrou posé pour ne
+/// pas croiser une synchronisation. Renvoie ce qui a été supprimé.
+pub fn empty_trash(reference: &Path) -> Result<(usize, u64)> {
+    if !reference.is_dir() {
+        bail!("Lieu de référence inaccessible : {}", reference.display());
+    }
+    let _lock = Lock::acquire(reference)?;
+    let folder = reference.join(TRASH);
+    let contents = trash_contents(reference)?;
+    if folder.exists() {
+        std::fs::remove_dir_all(&folder)
+            .with_context(|| format!("Suppression impossible de {}", folder.display()))?;
+    }
+    Ok(contents)
 }
 
 /// Verrou posé sur la référence pendant une synchronisation.
@@ -766,7 +830,7 @@ pub fn push(
     reference: &Path,
     settings_path: &Path,
     keep_previous: bool,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: &mut dyn FnMut(Progress),
 ) -> Result<Report> {
     if !reference.is_dir() {
         bail!("Lieu de référence inaccessible : {}", reference.display());
@@ -774,14 +838,14 @@ pub fn push(
     let lock = Lock::acquire(reference)?;
     let when = stamp();
     let mut touched = Instant::now();
-    let mut progress = |done: usize, total: usize| {
+    let mut progress = |state: Progress| {
         if touched.elapsed() > LOCK_REFRESH {
             lock.touch();
             touched = Instant::now();
         }
-        progress(done, total);
+        progress(state);
     };
-    let progress: &mut dyn FnMut(usize, usize) = &mut progress;
+    let progress: &mut dyn FnMut(Progress) = &mut progress;
 
     // 1. Instantané local, hors du lieu de référence.
     let snapshot = std::env::temp_dir().join(format!("papier-envoi-{}.sqlite3", uuid::Uuid::new_v4()));
@@ -799,7 +863,7 @@ pub fn push(
         }
 
         // 2. Pages : d'abord, pour que la base envoyée ne désigne jamais une page absente.
-        let trash = reference.join("_corbeille").join(&when);
+        let trash = reference.join(TRASH).join(&when);
         let pages = mirror(&root.join(PAGES), &reference.join(PAGES), &trash.join(PAGES), progress)?;
 
         // 3. Base : version précédente conservée en cas de conflit, puis remplacement.
@@ -867,7 +931,7 @@ pub fn pull(
     reference: &Path,
     settings_path: &Path,
     accept_other_library: bool,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: &mut dyn FnMut(Progress),
 ) -> Result<Report> {
     let marker = read_marker(reference).context("Lieu de référence introuvable ou non reconnu")?;
     let remote_db = reference.join(DATABASE);
@@ -885,14 +949,14 @@ pub fn pull(
     let when = stamp();
     std::fs::create_dir_all(root)?;
     let mut touched = Instant::now();
-    let mut progress = |done: usize, total: usize| {
+    let mut progress = |state: Progress| {
         if touched.elapsed() > LOCK_REFRESH {
             lock.touch();
             touched = Instant::now();
         }
-        progress(done, total);
+        progress(state);
     };
-    let progress: &mut dyn FnMut(usize, usize) = &mut progress;
+    let progress: &mut dyn FnMut(Progress) = &mut progress;
 
     // 1. Copie de la base distante en local (fichiers bruts, puis mise au propre
     //    hors réseau) : SQLite ne travaille jamais à travers le réseau.
@@ -931,7 +995,7 @@ pub fn pull(
         }
 
         // 3. Pages (avant la base : la base reçue ne doit pas désigner de page absente).
-        let trash = root.join("_corbeille").join(&when);
+        let trash = root.join(TRASH).join(&when);
         let pages = mirror(&reference.join(PAGES), &root.join(PAGES), &trash.join(PAGES), progress)?;
 
         // 4. Remplacement de la base.
@@ -969,7 +1033,7 @@ pub enum Status {
     UpToDate { le: Option<String> },
     /// Modifications locales en attente d'envoi (référence joignable).
     Pending,
-    Sending { done: usize, total: usize },
+    Sending(Progress),
     /// Référence injoignable ; `pending` : des modifications attendent.
     Offline { pending: bool },
     /// Référence plus récente : récupération au redémarrage.
@@ -996,8 +1060,13 @@ impl Status {
                 None => "Synchronisé".into(),
             },
             Status::Pending => "Modifications à envoyer…".into(),
-            Status::Sending { done, total } if *total > 0 => format!("Envoi vers la référence ({done}/{total})"),
-            Status::Sending { .. } => "Envoi vers la référence…".into(),
+            Status::Sending(state) if state.total() > 0 => format!(
+                "Envoi vers la référence : {}/{} fichiers ({})",
+                state.done,
+                state.total(),
+                state.detail()
+            ),
+            Status::Sending(_) => "Envoi vers la référence…".into(),
             Status::Offline { pending: true } => "Référence hors ligne · modifications en attente".into(),
             Status::Offline { pending: false } => "Référence hors ligne".into(),
             Status::NewerOnReference => "La référence est plus récente".into(),
@@ -1122,17 +1191,17 @@ fn run(
                                     || matches!(plan, Plan::Initialize);
                                 if go {
                                     let conflict = matches!(plan, Plan::Push { conflict: true });
-                                    send(Status::Sending { done: 0, total: 0 });
+                                    send(Status::Sending(Progress::default()));
                                     let mut last_report = Instant::now();
                                     let mut last_presence = Instant::now();
-                                    let result = push(&root, &reference, &settings_path, conflict, &mut |done, total| {
+                                    let result = push(&root, &reference, &settings_path, conflict, &mut |state| {
                                         if last_presence.elapsed() > PRESENCE_REFRESH {
                                             last_presence = Instant::now();
                                             let _ = refresh_presence(&reference, &since);
                                         }
-                                        if last_report.elapsed() > Duration::from_millis(500) || done == total {
+                                        if last_report.elapsed() > Duration::from_millis(500) || state.done == state.total() {
                                             last_report = Instant::now();
-                                            let _ = status.send(Status::Sending { done, total });
+                                            let _ = status.send(Status::Sending(state));
                                             notify();
                                         }
                                     });
@@ -1306,7 +1375,7 @@ mod tests {
         // Dossier présent et vide : premier envoi.
         std::fs::create_dir_all(&reference).unwrap();
         assert_eq!(plan(&root, &reference, &settings_path), Plan::Initialize);
-        let report = push(&root, &reference, &settings_path, false, &mut |_, _| {}).unwrap();
+        let report = push(&root, &reference, &settings_path, false, &mut |_| {}).unwrap();
         assert_eq!(report.pages.copied, 1);
         assert_eq!(titles(&reference.join(DATABASE)), ["a"]);
         assert!(reference.join(PAGES).join("a").join("p.png").is_file());
@@ -1318,13 +1387,24 @@ mod tests {
         conn.execute("DELETE FROM documents WHERE id='a'", []).unwrap();
         std::fs::remove_dir_all(root.join(PAGES).join("a")).unwrap();
         assert_eq!(plan(&root, &reference, &settings_path), Plan::Push { conflict: false });
-        let report = push(&root, &reference, &settings_path, false, &mut |_, _| {}).unwrap();
+        let mut seen = Vec::new();
+        let report = push(&root, &reference, &settings_path, false, &mut |state| seen.push(state)).unwrap();
         assert_eq!(report.pages, MirrorReport { copied: 1, trashed: 1 });
+        assert_eq!(seen.last(), Some(&Progress { done: 2, copy: 1, trash: 1 }));
+        assert_eq!(seen[0].detail(), "1 à copier · 1 à mettre à la corbeille");
         assert_eq!(titles(&reference.join(DATABASE)), ["b"]);
         // La page retirée est dans la corbeille de la référence, pas effacée.
         let trash: Vec<_> = std::fs::read_dir(reference.join("_corbeille")).unwrap().collect();
         assert_eq!(trash.len(), 1);
         assert!(!reference.join(PAGES).join("a").exists());
+        assert_eq!(plan(&root, &reference, &settings_path), Plan::UpToDate);
+        // Vider la corbeille ne touche ni aux pages ni à la base.
+        assert_eq!(trash_contents(&reference).unwrap().0, 1);
+        assert_eq!(empty_trash(&reference).unwrap().0, 1);
+        assert!(!reference.join(TRASH).exists());
+        assert_eq!(trash_contents(&reference).unwrap(), (0, 0));
+        assert!(reference.join(PAGES).join("b").join("p.png").is_file());
+        assert!(!reference.join(LOCK).exists());
         assert_eq!(plan(&root, &reference, &settings_path), Plan::UpToDate);
 
         // La référence change ailleurs (plus récente) : récupération.
@@ -1337,7 +1417,7 @@ mod tests {
         std::fs::write(reference.join(PAGES).join("c").join("p.png"), b"c").unwrap();
         assert_eq!(plan(&root, &reference, &settings_path), Plan::Pull { conflict: false });
         drop(conn);
-        let report = pull(&root, &reference, &settings_path, false, &mut |_, _| {}).unwrap();
+        let report = pull(&root, &reference, &settings_path, false, &mut |_| {}).unwrap();
         assert!(report.kept.is_some());
         assert_eq!(titles(&root.join(DATABASE)), ["b", "c"]);
         assert!(root.join(PAGES).join("c").join("p.png").is_file());
@@ -1353,7 +1433,7 @@ mod tests {
         let conn = Connection::open(root.join(DATABASE)).unwrap();
         conn.execute("INSERT INTO documents VALUES('e','e')", []).unwrap();
         assert_eq!(plan(&root, &reference, &settings_path), Plan::Push { conflict: true });
-        let report = push(&root, &reference, &settings_path, true, &mut |_, _| {}).unwrap();
+        let report = push(&root, &reference, &settings_path, true, &mut |_| {}).unwrap();
         let kept = report.kept.unwrap();
         assert_eq!(titles(&kept.join(DATABASE)), ["b", "c", "d"]);
         assert_eq!(titles(&reference.join(DATABASE)), ["b", "c", "e"]);
@@ -1379,14 +1459,14 @@ mod tests {
             add_document(&root, &conn, &format!("doc{i:02}"));
         }
         std::fs::create_dir_all(&reference).unwrap();
-        push(&root, &reference, &settings_path, false, &mut |_, _| {}).unwrap();
+        push(&root, &reference, &settings_path, false, &mut |_| {}).unwrap();
 
         // Une base neuve (autre identité) ne remplace jamais la référence.
         let other = dir.path().join("autre");
         let other_conn = library(&other);
         add_document(&other, &other_conn, "x");
         assert_eq!(plan(&other, &reference, &settings_path), Plan::Foreign);
-        assert!(push(&other, &reference, &settings_path, false, &mut |_, _| {}).is_err());
+        assert!(push(&other, &reference, &settings_path, false, &mut |_| {}).is_err());
         assert!(reference_target(&other, &reference, &local_identity(&other).unwrap()).is_err());
         assert_eq!(
             reference_target(&root, &reference, &local_identity(&root).unwrap()).unwrap(),
@@ -1394,7 +1474,7 @@ mod tests {
         );
         // … mais on peut volontairement la remplacer par la référence.
         drop(other_conn);
-        pull(&other, &reference, &settings_path, true, &mut |_, _| {}).unwrap();
+        pull(&other, &reference, &settings_path, true, &mut |_| {}).unwrap();
         assert_eq!(titles(&other.join(DATABASE)).len(), 12);
 
         // Beaucoup moins de documents en local : envoi suspendu.
@@ -1450,21 +1530,21 @@ mod tests {
         let conn = library(&fixe);
         add_document(&fixe, &conn, "a");
         Settings { dossier: Some(reference.clone()), etat: None }.save(&fixe_settings).unwrap();
-        push(&fixe, &reference, &fixe_settings, false, &mut |_, _| {}).unwrap();
+        push(&fixe, &reference, &fixe_settings, false, &mut |_| {}).unwrap();
         // Portable : installé depuis la référence.
         let portable = dir.path().join("portable");
         let portable_settings = dir.path().join("portable.json");
         Settings { dossier: Some(reference.clone()), etat: None }.save(&portable_settings).unwrap();
-        pull(&portable, &reference, &portable_settings, true, &mut |_, _| {}).unwrap();
+        pull(&portable, &reference, &portable_settings, true, &mut |_| {}).unwrap();
         let check = startup_check(&portable, &portable_settings).unwrap();
         assert_eq!(check.pull, None);
 
         // Le fixe travaille puis envoie : à l'ouverture, le portable récupère.
         add_document(&fixe, &conn, "b");
-        push(&fixe, &reference, &fixe_settings, false, &mut |_, _| {}).unwrap();
+        push(&fixe, &reference, &fixe_settings, false, &mut |_| {}).unwrap();
         let check = startup_check(&portable, &portable_settings).unwrap();
         assert_eq!(check.pull, Some(false));
-        pull(&portable, &reference, &portable_settings, false, &mut |_, _| {}).unwrap();
+        pull(&portable, &reference, &portable_settings, false, &mut |_| {}).unwrap();
         assert_eq!(titles(&portable.join(DATABASE)), ["a", "b"]);
         assert_eq!(startup_check(&portable, &portable_settings).unwrap().pull, None);
         // Et le fixe, lui, est à jour.

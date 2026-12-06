@@ -550,12 +550,13 @@ fn closing_window(app: &mut Papier, ctx: &egui::Context) {
                     heading(ui, "Fermeture de Papier", 20.0);
                     space(ui, 14.0);
                     match app.reference_status {
-                        Status::Sending { done, total } if total > 0 => {
+                        Status::Sending(state) if state.total() > 0 => {
                             muted(ui, "Envoi des derniers changements vers le lieu de référence…");
                             space(ui, 8.0);
-                            progress_bar(ui, done, total, "fichiers ");
+                            progress_bar(ui, state.done, state.total(), "fichiers ");
+                            muted(ui, state.detail());
                         }
-                        Status::Sending { .. } => {
+                        Status::Sending(_) => {
                             ui.horizontal(|ui| {
                                 ui.spinner();
                                 muted(ui, "Envoi des derniers changements vers le lieu de référence…");
@@ -703,7 +704,7 @@ fn reference_color(status: &crate::reference::Status) -> Color32 {
     use crate::reference::Status;
     match status {
         Status::Off | Status::UpToDate { .. } | Status::Finished => colors::GREEN,
-        Status::Checking | Status::Pending | Status::Sending { .. } => colors::PRIMARY,
+        Status::Checking | Status::Pending | Status::Sending(_) => colors::PRIMARY,
         Status::Offline { pending: false } => colors::MUTED,
         Status::Offline { pending: true } => Color32::from_rgb(190, 120, 40),
         Status::NewerOnReference
@@ -2901,6 +2902,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 app.storage_move_target = None;
                 app.storage_switch_target = None;
                 app.reference_recover_confirm = None;
+                app.reference_trash_confirm = None;
             }
             Some("ref-choisir") => app.choose_reference(),
             Some("ref-sync") => {
@@ -2917,6 +2919,8 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 );
                 app.reference_recover_confirm = Some(other);
             }
+            Some("ref-corbeille") => app.ask_empty_reference_trash(),
+            Some("ref-corbeille-ok") => app.empty_reference_trash(),
             Some("ref-confirmer") => {
                 let other = app.reference_recover_confirm.unwrap_or(false);
                 app.recover_reference(other);
@@ -3201,6 +3205,32 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
             ui.horizontal(|ui| {
                 if primary(ui, "Remplacer et redémarrer", true).clicked() {
                     *action = Some("ref-confirmer");
+                }
+                if outline(ui, "Annuler").clicked() {
+                    *action = Some("annuler");
+                }
+            });
+        }
+    }
+    space(ui, 8.0);
+    match app.reference_trash_confirm {
+        None => {
+            if subtle(ui, "Vider la corbeille du lieu de référence…")
+                .on_hover_text("Fichiers retirés de la référence par les synchronisations, rangés dans son dossier « _corbeille ».")
+                .clicked()
+            {
+                *action = Some("ref-corbeille");
+            }
+        }
+        Some((files, bytes)) => {
+            muted(ui, format!(
+                "La corbeille du lieu de référence contient {files} fichier(s), {}. Ils seront supprimés définitivement ; vos documents ne sont pas touchés.",
+                crate::reference::size_text(bytes)
+            ));
+            space(ui, 8.0);
+            ui.horizontal(|ui| {
+                if primary(ui, "Vider la corbeille", true).clicked() {
+                    *action = Some("ref-corbeille-ok");
                 }
                 if outline(ui, "Annuler").clicked() {
                     *action = Some("annuler");
