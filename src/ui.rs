@@ -988,6 +988,22 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
     if response.drag_started() {
         drag_pdf_out(app, doc, None);
     }
+    // Info-bulle au survol : titre complet quand il est tronqué sur la carte,
+    // et toutes les étiquettes quand il y en a plusieurs (seule la première est affichée).
+    // egui la masque pendant un glisser ou quand un menu contextuel est ouvert.
+    let title_cut = doc.title.chars().count() > 22;
+    let response = if title_cut || doc.tags.len() > 1 {
+        response.on_hover_ui(|ui| {
+            ui.set_max_width(320.0);
+            ui.label(egui::RichText::new(&doc.title).strong());
+            if doc.tags.len() > 1 {
+                let names: Vec<&str> = doc.tags.iter().map(|t| t.name.as_str()).collect();
+                ui.label(egui::RichText::new(names.join(", ")).small().color(colors::MUTED));
+            }
+        })
+    } else {
+        response
+    };
     ui.painter().rect(
         rect,
         8.0,
