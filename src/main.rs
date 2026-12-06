@@ -112,6 +112,9 @@ pub struct Papier {
     pub collections: Vec<Collection>,
     pub selected: Option<String>,
     pub page_index: usize,
+    /// Coche « Filtre » des vignettes : n'afficher que les pages qui contiennent
+    /// un mot recherché (l'aperçu et la navigation restent sur tout le document).
+    pub rail_filter: bool,
     /// Flèches haut/bas : parcourent la liste des documents (dernier clic dans
     /// cette colonne) plutôt que les pages du document (dernier clic côté pages).
     pub arrows_on_documents: bool,
@@ -374,6 +377,7 @@ impl Papier {
             collections,
             selected,
             page_index: 0,
+            rail_filter: false,
             arrows_on_documents: false,
             arrows_used_by_list: false,
             scroll_to_selected_doc: false,

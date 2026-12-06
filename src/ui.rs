@@ -1658,13 +1658,39 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 ui.set_width(rail_width);
                 ui.set_height(body_height);
                 label(ui, "PAGES DU DOCUMENT", 9.5, if app.arrows_on_documents { colors::MUTED } else { colors::PRIMARY });
-                space(ui, 12.0);
+                // Coche « Filtre » : ne garder que les vignettes des pages touchées par la recherche.
+                let hits: Vec<bool> = doc
+                    .pages
+                    .iter()
+                    .map(|p| crate::words::page_matches(p, &search_terms))
+                    .collect();
+                let hit_count = hits.iter().filter(|h| **h).count();
+                let searching = !search_terms.is_empty();
+                let filter_text = if searching {
+                    format!("Filtre ({hit_count}/{})", doc.pages.len())
+                } else {
+                    "Filtre".to_string()
+                };
+                ui.add_enabled_ui(searching, |ui| {
+                    ui.checkbox(&mut app.rail_filter, egui::RichText::new(filter_text).size(11.0))
+                })
+                .inner
+                .on_hover_text("N'afficher que les vignettes des pages qui contiennent un mot recherché. Les pages du document restent toutes consultables à droite.")
+                .on_disabled_hover_text("Saisir une recherche pour filtrer les vignettes.");
+                let filtering = searching && app.rail_filter;
+                space(ui, 6.0);
                 egui::ScrollArea::vertical()
                     .id_salt(("rail", &doc.id))
                     .auto_shrink([false, false])
-                    .max_height(body_height - 26.0)
+                    .max_height(body_height - 52.0)
                     .show(ui, |ui| {
+                        if filtering && hit_count == 0 {
+                            muted(ui, "Aucune page ne contient les mots recherchés.");
+                        }
                         for (i, _page) in doc.pages.iter().enumerate() {
+                            if filtering && !hits[i] {
+                                continue;
+                            }
                             let selected = i == index;
                             let (rect, response) =
                                 ui.allocate_exact_size(Vec2::new(128.0, 165.0), Sense::click_and_drag());
@@ -1692,7 +1718,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                     .paint_at(ui, target);
                             }
                             // Page qui contient un mot recherché : cadre rouge.
-                            if crate::words::page_matches(&doc.pages[i], &search_terms) {
+                            if hits[i] {
                                 ui.painter().rect_stroke(
                                     rect.expand(2.0),
                                     5.0,
