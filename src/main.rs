@@ -44,6 +44,10 @@ enum Event {
     ExportedNative(Result<(usize, PathBuf), String>),
     Paperwork(paperwork_import::Event),
     OcrReread(ocr_reread::Event),
+    /// Tesseract trouvés lors d'une vérification (Préférences, démarrage).
+    OcrEngines(Vec<platform::TesseractInfo>),
+    /// Dernière version de Tesseract publiée.
+    TesseractLatest(Result<String, String>),
     StorageProgress(usize, usize),
     StorageMoved {
         from: PathBuf,
@@ -59,6 +63,17 @@ enum Event {
         words: Vec<words::WordBox>,
     },
     UpdateFinished(Result<String, String>),
+}
+
+/// Pages relues par « Relecture OCR ».
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RereadScope {
+    /// Le document affiché.
+    Selected,
+    /// Les documents importés de Paperwork.
+    Paperwork,
+    /// Tous les documents de la base.
+    All,
 }
 
 type WatchHandles = (
@@ -259,6 +274,26 @@ pub struct Papier {
     pub closing: Closing,
     pub check_updates: bool,
     pub skipped_version: Option<String>,
+    /// Exécutable Tesseract choisi à la main dans les Préférences.
+    pub tesseract_program: Option<PathBuf>,
+    /// Tesseract utilisable à la dernière vérification (mémorisé entre les sessions).
+    tesseract_ready: Option<bool>,
+    /// Résultat de la dernière vérification des Tesseract présents.
+    pub ocr_engines: Option<Vec<platform::TesseractInfo>>,
+    pub ocr_engines_checking: bool,
+    ocr_engines_checked_at: Option<std::time::Instant>,
+    /// Le lien de téléchargement a été ouvert : on guette l'installation.
+    pub tesseract_watch: bool,
+    /// Tesseract vient d'apparaître : proposer de relire tous les documents.
+    pub tesseract_new_modal: bool,
+    /// Version plus récente de Tesseract disponible (installé à la main).
+    pub tesseract_newer: Option<String>,
+    /// Dernière version de Tesseract publiée, une fois connue.
+    pub tesseract_latest: Option<String>,
+    pub tesseract_skipped_version: Option<String>,
+    /// Dernière version déjà demandée à GitHub pendant cette session.
+    tesseract_latest_asked: bool,
+    tesseract_latest_manual: bool,
     /// Nouvelle version proposée dans le bandeau.
     pub update_available: Option<update::Available>,
     pub update_installing: bool,
@@ -336,6 +371,7 @@ impl Papier {
             }
         }
         let settings = model::AppSettings::load(&store.root);
+        platform::set_tesseract_program(settings.tesseract_program.clone());
         let tags = store.all_tags().unwrap_or_default();
         let collections = store.all_collections().unwrap_or_default();
         {
@@ -352,7 +388,7 @@ impl Papier {
         let (watch_commands, watch_events, watch_thread) = start_watch(
             store.root.clone(),
             settings.scan_folder.clone(),
-            settings.auto_import && read_only.is_none(),
+            false, // dossier surveillé retiré des Préférences (0.7.3)
             settings.ocr_language,
         );
         // Lieu de référence : pas de synchronisation d'une base temporaire.
@@ -489,6 +525,18 @@ impl Papier {
             closing: Closing::Open,
             check_updates: settings.check_updates,
             skipped_version: settings.skipped_version.clone(),
+            tesseract_program: settings.tesseract_program.clone(),
+            tesseract_ready: settings.tesseract_ready,
+            ocr_engines: None,
+            ocr_engines_checking: false,
+            ocr_engines_checked_at: None,
+            tesseract_watch: false,
+            tesseract_new_modal: false,
+            tesseract_newer: None,
+            tesseract_latest: None,
+            tesseract_skipped_version: settings.tesseract_skipped_version.clone(),
+            tesseract_latest_asked: false,
+            tesseract_latest_manual: false,
             update_available: None,
             update_installing: false,
             #[cfg(windows)]
@@ -511,24 +559,9 @@ impl Papier {
             app.storage_error = Some(error.clone());
             app.notify(error, true);
         }
+        // Tesseract installé depuis la dernière session ? Vérifié sans bloquer l'ouverture.
+        app.check_ocr_engines();
         app
-    }
-
-    pub fn save_watch_settings(&mut self) {
-        let path = PathBuf::from(self.scan_folder_draft.trim());
-        if path.as_os_str().is_empty() {
-            self.notify("Choisissez un dossier de numérisation.", true);
-            return;
-        }
-        self.scan_folder = path;
-        self.persist_preferences();
-        let _ = self
-            .watch_commands
-            .send(watch_import::WatchCommand::Settings(
-                self.scan_folder.clone(),
-                self.auto_import,
-            ));
-        self.notify("Préférences enregistrées.", false);
     }
 
     fn persist_preferences(&self) {
@@ -546,6 +579,15 @@ impl Papier {
             scan_source: Some(self.scan_source),
             check_updates: self.check_updates,
             skipped_version: self.skipped_version.clone(),
+            tesseract_program: self.tesseract_program.clone(),
+            // En mode test (sans Tesseract), l'état réel du PC n'est pas modifié :
+            // sinon le lancement normal suivant croirait à une nouvelle installation.
+            tesseract_ready: if platform::tesseract_ignored() {
+                model::AppSettings::load(&self.store.root).tesseract_ready
+            } else {
+                self.tesseract_ready
+            },
+            tesseract_skipped_version: self.tesseract_skipped_version.clone(),
         }
         .save();
     }
@@ -558,17 +600,6 @@ impl Papier {
         self.preferred_scanner = Some(device.id.clone());
         self.preferred_scanner_name = Some(device.name.clone());
         self.persist_preferences();
-    }
-
-    pub fn toggle_auto_import(&mut self) {
-        self.auto_import = !self.auto_import;
-        self.persist_preferences();
-        let _ = self
-            .watch_commands
-            .send(watch_import::WatchCommand::Settings(
-                self.scan_folder.clone(),
-                self.auto_import,
-            ));
     }
 
     pub fn start_paperwork_import(&mut self) {
@@ -612,7 +643,159 @@ impl Papier {
         }
     }
 
-    pub fn start_ocr_reread(&mut self, paperwork_only: bool) {
+    /// Vérifie en arrière-plan quels Tesseract sont présents (et leurs langues).
+    pub fn check_ocr_engines(&mut self) {
+        if self.ocr_engines_checking {
+            return;
+        }
+        self.ocr_engines_checking = true;
+        self.ocr_engines_checked_at = Some(std::time::Instant::now());
+        let (tx, ctx, language) = (self.events_tx.clone(), self.egui_context.clone(), self.ocr_language);
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::OcrEngines(platform::tesseract_report(language)));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Tesseract utilisable avec les langues choisies (dernière vérification).
+    pub fn tesseract_usable(&self) -> bool {
+        self.ocr_engines.as_ref().is_some_and(|engines| engines.iter().any(|engine| engine.usable))
+    }
+
+    fn ocr_engines_found(&mut self, engines: Vec<platform::TesseractInfo>) {
+        self.ocr_engines_checking = false;
+        self.ocr_engines_checked_at = Some(std::time::Instant::now());
+        let usable = engines.iter().any(|engine| engine.usable);
+        self.ocr_engines = Some(engines);
+        if usable {
+            self.tesseract_watch = false;
+        }
+        // Absent (ou sans les langues) à la vérification précédente, présent maintenant.
+        if self.tesseract_ready == Some(false) && usable {
+            self.notify("Tesseract est prêt : les prochaines reconnaissances l’utiliseront.", false);
+            if self.documents.iter().any(|document| !document.pages.is_empty()) && self.read_only.is_none() {
+                self.tesseract_new_modal = true;
+            }
+        }
+        if self.tesseract_ready != Some(usable) {
+            self.tesseract_ready = Some(usable);
+            self.persist_preferences();
+        }
+        self.check_tesseract_latest();
+    }
+
+    /// Version du Tesseract utilisé (Windows seulement : ailleurs, le gestionnaire
+    /// de paquets s'occupe des mises à jour).
+    pub fn updatable_tesseract(&self) -> Option<String> {
+        let engine = self.ocr_engines.as_ref()?.iter().find(|engine| engine.usable)?;
+        cfg!(windows).then(|| engine.version.clone()).flatten()
+    }
+
+    /// « Vérifier à nouveau » : Tesseract présents et dernière version publiée.
+    pub fn recheck_ocr(&mut self) {
+        self.tesseract_latest_asked = false;
+        self.tesseract_latest_manual = true;
+        self.check_ocr_engines();
+    }
+
+    /// Une fois par session, si « Vérifier au démarrage » est coché : Tesseract
+    /// a-t-il une version plus récente ? Ceux de NAPS2 et Paperwork suivent leur logiciel.
+    fn check_tesseract_latest(&mut self) {
+        if self.tesseract_latest_asked
+            || !(self.check_updates || self.tesseract_latest_manual)
+            || self.updatable_tesseract().is_none()
+        {
+            return;
+        }
+        self.tesseract_latest_asked = true;
+        let (tx, ctx) = (self.events_tx.clone(), self.egui_context.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::TesseractLatest(update::latest_tesseract().map_err(|error| format!("{error:#}"))));
+            ctx.request_repaint();
+        });
+    }
+
+    fn tesseract_latest_found(&mut self, latest: Result<String, String>) {
+        let manual = std::mem::take(&mut self.tesseract_latest_manual);
+        let latest = match latest {
+            Ok(latest) => latest,
+            Err(error) => {
+                eprintln!("Dernière version de Tesseract : {error}");
+                if manual {
+                    self.notify(format!("Dernière version de Tesseract inconnue : {error}"), true);
+                }
+                return;
+            }
+        };
+        self.tesseract_latest = Some(latest.clone());
+        let Some(installed) = self.updatable_tesseract() else {
+            return;
+        };
+        if update::is_newer(&latest, &installed) && self.tesseract_skipped_version.as_deref() != Some(latest.as_str()) {
+            if self.tesseract_newer.is_none() {
+                self.notify(
+                    format!("Nouvelle version de Tesseract disponible : {latest} (installée : {installed}). Voir Préférences › Reconnaissance de texte."),
+                    false,
+                );
+            }
+            self.tesseract_newer = Some(latest);
+        } else {
+            self.tesseract_newer = None;
+        }
+    }
+
+    /// Ne plus signaler cette version de Tesseract.
+    pub fn skip_tesseract_version(&mut self) {
+        self.tesseract_skipped_version = self.tesseract_newer.take();
+        self.persist_preferences();
+    }
+
+    /// Ouvre la page de téléchargement officielle et guette l'installation.
+    pub fn open_tesseract_download(&mut self) {
+        if let Err(error) = open::that_detached(platform::tesseract_download_page()) {
+            self.notify(format!("Impossible d’ouvrir le navigateur : {error}"), true);
+            return;
+        }
+        self.tesseract_watch = true;
+    }
+
+    /// Désigne à la main l'exécutable Tesseract.
+    pub fn choose_tesseract_program(&mut self) {
+        let mut dialog = rfd::FileDialog::new().set_title("Où se trouve Tesseract ?");
+        if cfg!(windows) {
+            dialog = dialog.add_filter("tesseract.exe", &["exe"]);
+        }
+        if let Some(folder) = self.tesseract_program.as_ref().and_then(|path| path.parent()) {
+            dialog = dialog.set_directory(folder);
+        }
+        let Some(mut program) = dialog.pick_file() else {
+            return;
+        };
+        // Un dossier choisi par erreur à la place du programme : on cherche dedans.
+        if program.is_dir() {
+            program = program.join(if cfg!(windows) { "tesseract.exe" } else { "tesseract" });
+        }
+        let name = program.file_stem().map(|stem| stem.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if name != "tesseract" {
+            self.notify("Choisissez le programme tesseract (tesseract.exe sous Windows).", true);
+            return;
+        }
+        self.tesseract_program = Some(program.clone());
+        platform::set_tesseract_program(Some(program));
+        self.persist_preferences();
+        self.check_ocr_engines();
+    }
+
+    /// Revient à la recherche automatique.
+    pub fn forget_tesseract_program(&mut self) {
+        self.tesseract_program = None;
+        platform::set_tesseract_program(None);
+        self.persist_preferences();
+        self.check_ocr_engines();
+    }
+
+    pub fn start_ocr_reread(&mut self, scope: RereadScope) {
+        let paperwork_only = scope == RereadScope::Paperwork;
         if self.refuse_in_read_only() {
             return;
         }
@@ -629,18 +812,22 @@ impl Papier {
                     return;
                 }
             }
+        } else if scope == RereadScope::All {
+            self.documents.clone()
         } else {
             self.selected_doc().cloned().into_iter().collect::<Vec<_>>()
         };
         let total = documents.iter().map(|document| document.pages.len()).sum::<usize>();
         if total == 0 {
-            let message = if paperwork_only {
+            let message = if scope == RereadScope::All {
+                "Aucune page à relire."
+            } else if paperwork_only {
                 "Aucune page importée de Paperwork à relire."
             } else {
                 "Ce document ne contient aucune page à relire."
             };
             self.notify(message, false);
-            if paperwork_only {
+            if scope != RereadScope::Selected {
                 self.ocr_reread_summary = Some(message.to_string());
             }
             return;
@@ -1749,6 +1936,8 @@ impl Papier {
         while let Ok(event) = self.events_rx.try_recv() {
             received_event = true;
             match event {
+                Event::OcrEngines(engines) => self.ocr_engines_found(engines),
+                Event::TesseractLatest(latest) => self.tesseract_latest_found(latest),
                 Event::OcrReread(event) => match event {
                     ocr_reread::Event::Started { total } => {
                         self.ocr_reread_progress = Some((0, total));
@@ -1901,7 +2090,7 @@ impl Papier {
                             let (commands, events, thread) = start_watch(
                                 self.store.root.clone(),
                                 self.scan_folder.clone(),
-                                self.auto_import,
+                                false,
                                 self.ocr_language,
                             );
                             self.watch_commands = commands;
@@ -2196,6 +2385,14 @@ impl eframe::App for Papier {
         }
         self.thumb_results(ctx);
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        // Installation de Tesseract pendant que Papier tourne : nouvelle vérification
+        // toutes les 5 s tant que les Préférences sont ouvertes ou après le lien de téléchargement.
+        if (self.settings_modal || self.tesseract_watch)
+            && !self.tesseract_usable()
+            && self.ocr_engines_checked_at.map_or(true, |when| when.elapsed() > std::time::Duration::from_secs(5))
+        {
+            self.check_ocr_engines();
+        }
         if self.paperwork_progress.is_some() || self.ocr_reread_progress.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
@@ -2460,6 +2657,10 @@ fn window_icon() -> egui::IconData {
 fn main() -> eframe::Result {
     install_panic_hook();
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    if arguments.iter().any(|arg| arg == "--sans-tesseract") {
+        // Transmis aussi aux processus d'OCR lancés par Papier.
+        std::env::set_var("PAPIER_SANS_TESSERACT", "1");
+    }
     if matches!(arguments.first().map(String::as_str), Some("--render-pdf") | Some("--ocr-page")) {
         let error_output = arguments.get(2).map(PathBuf::from);
         let result = (|| -> anyhow::Result<()> {

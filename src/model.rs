@@ -172,6 +172,16 @@ pub struct AppSettings {
     /// Version que l'utilisateur a choisi d'ignorer.
     #[serde(default)]
     pub skipped_version: Option<String>,
+    /// Exécutable Tesseract choisi à la main (sinon recherche automatique).
+    #[serde(default)]
+    pub tesseract_program: Option<PathBuf>,
+    /// Tesseract utilisable lors de la dernière vérification : permet de proposer
+    /// une relecture de tous les documents quand il vient d'être installé.
+    #[serde(default)]
+    pub tesseract_ready: Option<bool>,
+    /// Version de Tesseract que l'utilisateur a choisi d'ignorer.
+    #[serde(default)]
+    pub tesseract_skipped_version: Option<String>,
 }
 
 pub fn default_scan_folder() -> PathBuf {
@@ -211,6 +221,9 @@ impl AppSettings {
                         scan_source: None,
                         check_updates: true,
                         skipped_version: None,
+                        tesseract_program: None,
+                        tesseract_ready: None,
+                        tesseract_skipped_version: None,
                     })
                 })
             })
@@ -225,6 +238,9 @@ impl AppSettings {
                 scan_source: None,
                 check_updates: true,
                 skipped_version: None,
+                tesseract_program: None,
+                tesseract_ready: None,
+                tesseract_skipped_version: None,
             });
         settings.data_dir = root.to_path_buf();
         settings

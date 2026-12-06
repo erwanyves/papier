@@ -346,6 +346,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     modals(app, ctx);
     more_menu(app, ctx);
     ocr_reread_window(app, ctx);
+    tesseract_ready_window(app, ctx);
     if !focus {
         advanced_search_window(app, ctx);
     }
@@ -806,7 +807,18 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             line(ui);
             space(ui, 8.0);
-            if subtle(ui, "Préférences").clicked() {
+            let mut preferences = subtle(ui, "Préférences");
+            if app.tesseract_newer.is_some() {
+                // Pastille dessinée (pas de glyphe) : une mise à jour de Tesseract attend.
+                let rect = preferences.rect;
+                ui.painter().circle_filled(
+                    egui::pos2(rect.right() + 2.0, rect.top() + 7.0),
+                    4.0,
+                    Color32::from_rgb(214, 120, 40),
+                );
+                preferences = preferences.on_hover_text("Nouvelle version de Tesseract disponible");
+            }
+            if preferences.clicked() {
                 app.settings_modal = true;
             }
             muted(ui, "Vos documents ne quittent pas cet appareil.");
@@ -2743,7 +2755,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 }
             }
             space(ui, 10.0);
-            muted(ui, "Vous pouvez numériser dans l'application Microsoft Scanneur : Papier importe automatiquement le fichier enregistré dans le dossier de numérisation choisi.");
+            muted(ui, "Vous pouvez numériser dans l'application Microsoft Scanneur, puis glisser le fichier enregistré dans la fenêtre de Papier pour l'importer.");
             space(ui, 16.0);
             muted(
                 ui,
@@ -2787,7 +2799,6 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     }
     if app.settings_modal {
         let mut open = true;
-        let mut save_watch_settings = false;
         let mut regenerate_titles = false;
         let mut repair_pdf = false;
         let mut storage_action: Option<&'static str> = None;
@@ -2874,10 +2885,11 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
-            heading(ui, "Reconnaissance de texte", 17.0);
+            heading(ui, "Reconnaissance de texte (OCR)", 17.0);
             space(ui, 12.0);
             muted(ui, "Langues utilisées pour les nouvelles reconnaissances.");
             space(ui, 10.0);
+            let language_before = app.ocr_language;
             egui::ComboBox::from_id_salt("lang")
                 .selected_text(match app.ocr_language {
                     crate::model::OcrLanguage::FrenchAndEnglish => "Français + Anglais",
@@ -2901,54 +2913,16 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                         "Anglais",
                     );
                 });
-            space(ui, 20.0);
-            line(ui);
-            space(ui, 15.0);
-            muted(ui, format!("Moteur : {}", crate::platform::ocr_status()));
-            space(ui, 8.0);
+            if app.ocr_language != language_before {
+                app.check_ocr_engines();
+            }
+            space(ui, 16.0);
+            ocr_engine_settings(app, ui);
+            space(ui, 10.0);
             muted(ui, "Le texte est traité localement, sans service en ligne.");
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
-            heading(ui, "Dossier surveillé", 17.0);
-            space(ui, 10.0);
-            muted(ui, "Les nouveaux PDF et images enregistrés ici sont importés avec reconnaissance de texte.");
-            space(ui, 10.0);
-            label(ui, "Dossier de numérisation", 12.0, colors::TEXT);
-            space(ui, 6.0);
-            ui.horizontal(|ui| {
-                ui.add_sized(
-                    [280.0, 36.0],
-                    egui::TextEdit::singleline(&mut app.scan_folder_draft),
-                );
-                if outline(ui, "Parcourir…").clicked() {
-                    if let Some(folder) = rfd::FileDialog::new()
-                        .set_directory(&app.scan_folder)
-                        .pick_folder()
-                    {
-                        app.scan_folder_draft = folder.to_string_lossy().into_owned();
-                    }
-                }
-            });
-            space(ui, 12.0);
-            ui.horizontal(|ui| {
-                if ui
-                    .add(egui::widgets::Button::selectable(
-                        app.auto_import,
-                        "Import automatique",
-                    ))
-                    .clicked()
-                {
-                    app.toggle_auto_import();
-                }
-                muted(
-                    ui,
-                    "Contrôle toutes les 3 secondes · fichiers sources conservés",
-                );
-            });
-            space(ui, 20.0);
-            line(ui);
-            space(ui, 18.0);
             heading(ui, "Bibliothèque Paperwork", 17.0);
             space(ui, 10.0);
             muted(ui, "Importez les pages, le texte existant, les PDF et les étiquettes. Le dossier Paperwork n’est jamais modifié.");
@@ -2977,7 +2951,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 16.0);
             heading(ui, "Relecture OCR", 17.0);
             space(ui, 10.0);
-            muted(ui, "Relit les copies de vos pages avec l’OCR Windows. Un nouveau texte remplace l’ancien seulement s’il contient davantage de lettres et de chiffres.");
+            muted(ui, "Relit les copies de vos pages avec le moteur indiqué plus haut. Un nouveau texte remplace l’ancien seulement s’il contient davantage de lettres et de chiffres.");
             space(ui, 10.0);
             muted(ui, "Chaque amélioration est enregistrée immédiatement. Les originaux Paperwork ne sont jamais modifiés.");
             space(ui, 14.0);
@@ -2986,7 +2960,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 "Relire tous les documents importés de Paperwork",
                 app.ocr_reread_progress.is_none(),
             ).clicked() {
-                app.start_ocr_reread(true);
+                app.start_ocr_reread(crate::RereadScope::Paperwork);
             }
             if let Some(summary) = &app.ocr_reread_summary {
                 space(ui, 10.0);
@@ -3030,14 +3004,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 8.0);
             muted(ui, "Papier interroge uniquement la page GitHub du projet. Chaque mise à jour est signée et vérifiée avant installation.");
             space(ui, 16.0);
-        }, |ui| {
-            if outline(ui, "Enregistrer le dossier").clicked() {
-                save_watch_settings = true;
-            }
-        });
-        if save_watch_settings {
-            app.save_watch_settings();
-        }
+        }, |_| {});
         match storage_action {
             Some("ouvrir") => app.open_storage_folder(),
             Some("deplacer") => app.choose_storage_move(),
@@ -3412,7 +3379,7 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
         }
         space(ui, 8.0);
         if outline(ui, "Relire tout le document").on_hover_text("Garder le nouveau texte OCR seulement s'il est plus complet").clicked() {
-            app.start_ocr_reread(false);
+            app.start_ocr_reread(crate::RereadScope::Selected);
             app.more_menu = false;
         }
         space(ui, 8.0);
@@ -3458,6 +3425,216 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
     }
 }
 
+/// Préférences : moteur OCR utilisé, Tesseract trouvé ou à installer.
+fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
+    let warning = Color32::from_rgb(150, 95, 40);
+    let good = Color32::from_rgb(55, 120, 70);
+    let engines = app.ocr_engines.clone();
+    let usable = engines.as_ref().and_then(|list| list.iter().find(|engine| engine.usable).cloned());
+    if crate::platform::tesseract_ignored() {
+        label(ui, "Mode test : les Tesseract installés sont ignorés (seul un exécutable choisi à la main compte).", 12.5, warning);
+        space(ui, 6.0);
+    }
+    match (&engines, &usable) {
+        (None, _) => muted(ui, "Recherche de Tesseract…"),
+        (Some(_), Some(engine)) => {
+            label(ui, format!("Moteur utilisé : {}", engine.origin), 13.0, good);
+            space(ui, 6.0);
+            ui.add(
+                egui::Label::new(egui::RichText::new(engine.program.to_string_lossy()).size(12.0).color(colors::TEXT).monospace())
+                    .selectable(true)
+                    .wrap(),
+            );
+            space(ui, 4.0);
+            let languages = if engine.languages.is_empty() {
+                "liste illisible".to_string()
+            } else {
+                engine.languages.iter().filter(|code| code.as_str() != "osd").cloned().collect::<Vec<_>>().join(", ")
+            };
+            muted(ui, match &engine.version {
+                Some(version) => format!("Version {version} · langues : {languages}"),
+                None => format!("Langues : {languages}"),
+            });
+            let others: Vec<String> = engines
+                .iter()
+                .flatten()
+                .filter(|other| other.program != engine.program)
+                .map(|other| other.program.to_string_lossy().into_owned())
+                .collect();
+            if !others.is_empty() {
+                space(ui, 4.0);
+                muted(ui, format!("Autre(s) Tesseract présent(s), utilisé(s) en secours : {}", others.join(" · ")));
+            }
+            // Un Tesseract installé à la main mais sans les langues choisies : on dit pourquoi
+            // Papier lui préfère celui de NAPS2 ou de Paperwork.
+            if let Some(skipped) = engines.iter().flatten().find(|other| {
+                !other.usable && (other.origin == "Tesseract" || other.origin == "Tesseract (choisi)")
+            }) {
+                space(ui, 6.0);
+                label(ui, format!(
+                    "Tesseract {} ({}) n’est pas utilisé : il lui manque une langue choisie (langues présentes : {}). Relancez son installeur et cochez « French » dans « Additional language data (download) ».",
+                    skipped.version.clone().unwrap_or_default(),
+                    skipped.program.display(),
+                    if skipped.languages.is_empty() { "aucune".to_string() } else { skipped.languages.join(", ") },
+                ), 12.5, warning);
+            }
+            if let Some(provider) = engine.origin.strip_prefix("Tesseract (").and_then(|rest| rest.strip_suffix(')')) {
+                if provider != "choisi" {
+                    space(ui, 4.0);
+                    muted(ui, format!("Ce Tesseract est fourni par {provider} et se met à jour avec lui."));
+                }
+            }
+            if let Some(latest) = app.tesseract_newer.clone() {
+                space(ui, 10.0);
+                label(ui, format!(
+                    "Nouvelle version de Tesseract disponible : {latest} (installée : {}).",
+                    engine.version.clone().unwrap_or_default()
+                ), 12.5, warning);
+                space(ui, 4.0);
+                muted(ui, if engine.origin == "Tesseract" || engine.origin == "Tesseract (choisi)" {
+                    "Installez-la par-dessus l’ancienne, en cochant de nouveau « French »."
+                } else {
+                    "Vous pouvez installer le Tesseract officiel (en cochant « French ») : Papier l’utilisera en priorité."
+                });
+                space(ui, 6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if outline(ui, "Télécharger la mise à jour…").clicked() {
+                        app.open_tesseract_download();
+                    }
+                    if outline(ui, "Ignorer cette version").clicked() {
+                        app.skip_tesseract_version();
+                    }
+                });
+            } else if let (Some(latest), Some(_)) = (app.tesseract_latest.clone(), app.updatable_tesseract()) {
+                space(ui, 8.0);
+                if app.tesseract_skipped_version.as_deref() == Some(latest.as_str())
+                    && engine.version.as_deref().is_some_and(|installed| crate::update::is_newer(&latest, installed))
+                {
+                    muted(ui, format!("Nouvelle version de Tesseract {latest} ignorée."));
+                } else {
+                    label(ui, "Tesseract à jour", 12.5, good);
+                }
+            }
+        }
+        (Some(list), None) => {
+            let engine_name = crate::platform::ocr_status(app.ocr_language);
+            label(ui, format!("Moteur utilisé : {engine_name}"), 13.0, warning);
+            space(ui, 6.0);
+            if let Some(found) = list.first() {
+                let languages = if found.languages.is_empty() { "aucune".to_string() } else { found.languages.join(", ") };
+                muted(ui, format!(
+                    "Tesseract est installé ({}), mais il lui manque une langue choisie ci-dessus. Langues présentes : {languages}.",
+                    found.program.display()
+                ));
+                space(ui, 4.0);
+                muted(ui, if cfg!(windows) {
+                    "Relancez l’installeur de Tesseract et cochez « French » dans « Additional language data (download) »."
+                } else {
+                    crate::platform::tesseract_install_hint()
+                });
+            } else {
+                muted(ui, if crate::platform::has_fallback_ocr() {
+                    "Tesseract, logiciel libre et gratuit, reconnaît le texte nettement mieux que l’OCR intégré à Windows, surtout sur les pages scannées. Papier ne l’installe pas lui-même : téléchargez-le depuis sa page officielle, puis revenez ici."
+                } else {
+                    "Papier a besoin de Tesseract, logiciel libre et gratuit, pour reconnaître le texte des pages scannées. Installez-le, puis revenez ici."
+                });
+                space(ui, 6.0);
+                muted(ui, crate::platform::tesseract_install_hint());
+            }
+        }
+    }
+    space(ui, 10.0);
+    ui.horizontal_wrapped(|ui| {
+        if usable.is_none() {
+            if primary(ui, "Télécharger Tesseract…", true)
+                .on_hover_text(crate::platform::tesseract_download_page())
+                .clicked()
+            {
+                app.open_tesseract_download();
+            }
+        }
+        let checking = app.ocr_engines_checking;
+        if outline(ui, if checking { "Vérification…" } else { "Vérifier à nouveau" })
+            .on_hover_text("Rechercher Tesseract sur ce PC et sa dernière version")
+            .clicked()
+            && !checking
+        {
+            app.recheck_ocr();
+        }
+        if outline(ui, "Choisir l’exécutable…")
+            .on_hover_text("Indiquer où se trouve tesseract si Papier ne le trouve pas")
+            .clicked()
+        {
+            app.choose_tesseract_program();
+        }
+        if app.tesseract_program.is_some()
+            && outline(ui, "Recherche automatique")
+                .on_hover_text("Oublier l’exécutable choisi à la main")
+                .clicked()
+        {
+            app.forget_tesseract_program();
+        }
+    });
+    if usable.is_none() && app.tesseract_watch {
+        space(ui, 8.0);
+        muted(ui, "Papier vérifie toutes les 5 secondes : il détectera Tesseract dès la fin de l’installation.");
+    }
+    if usable.is_some() {
+        let pages: usize = app.documents.iter().map(|document| document.pages.len()).sum();
+        if pages > 0 {
+            space(ui, 12.0);
+            if primary(
+                ui,
+                &format!("Relire tous les documents ({pages} pages)"),
+                app.ocr_reread_progress.is_none(),
+            )
+            .on_hover_text("Un texte n’est remplacé que si le nouveau contient davantage de lettres et de chiffres")
+            .clicked()
+            {
+                app.start_ocr_reread(crate::RereadScope::All);
+            }
+        }
+    }
+}
+
+/// Tesseract vient d'être installé : proposer de relire toute la base.
+fn tesseract_ready_window(app: &mut Papier, ctx: &egui::Context) {
+    if !app.tesseract_new_modal {
+        return;
+    }
+    let mut open = true;
+    let mut start = false;
+    let pages: usize = app.documents.iter().map(|document| document.pages.len()).sum();
+    dialog(ctx, "Tesseract est prêt", &mut open, |ui| {
+        heading(ui, "Relire vos documents avec Tesseract ?", 18.0);
+        space(ui, 12.0);
+        muted(ui, format!(
+            "Les prochaines reconnaissances utiliseront Tesseract. Vos {} document(s) déjà présents ({pages} pages) ont été lus avec un moteur moins précis.",
+            app.documents.len()
+        ));
+        space(ui, 8.0);
+        muted(ui, "Le nouveau texte remplace l’ancien seulement s’il contient davantage de lettres et de chiffres. Vous pouvez continuer à travailler pendant la relecture, et l’annuler à tout moment.");
+        space(ui, 16.0);
+        ui.horizontal(|ui| {
+            if primary(ui, "Relire tous les documents", app.ocr_reread_progress.is_none()).clicked() {
+                start = true;
+            }
+            if outline(ui, "Plus tard").clicked() {
+                app.tesseract_new_modal = false;
+            }
+        });
+        space(ui, 8.0);
+        muted(ui, "La relecture reste disponible dans Préférences › Reconnaissance de texte.");
+    });
+    if !open {
+        app.tesseract_new_modal = false;
+    }
+    if start {
+        app.tesseract_new_modal = false;
+        app.start_ocr_reread(crate::RereadScope::All);
+    }
+}
+
 fn ocr_reread_window(app: &mut Papier, ctx: &egui::Context) {
     if !app.ocr_reread_modal {
         return;
@@ -3474,7 +3651,7 @@ fn ocr_reread_window(app: &mut Papier, ctx: &egui::Context) {
             if let Some(current) = &app.ocr_reread_current {
                 muted(ui, current.clone());
             } else {
-                muted(ui, "Préparation de la reconnaissance Windows…");
+                muted(ui, "Préparation de la reconnaissance…");
             }
             space(ui, 18.0);
             if outline(ui, "Annuler").clicked() {

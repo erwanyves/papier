@@ -73,8 +73,69 @@ pub fn check() -> Result<Option<Available>> {
     }))
 }
 
+/// Dernière version de Tesseract installable sous Windows : celle de l'installeur
+/// publié par UB Mannheim (le projet Tesseract sort parfois des versions avant
+/// qu'un installeur Windows existe).
+pub fn latest_tesseract() -> Result<String> {
+    let page = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent(concat!("Papier/", env!("CARGO_PKG_VERSION")))
+        .build()?
+        .get(crate::platform::tesseract_download_page())
+        .send()
+        .context("Page d'UB Mannheim injoignable")?
+        .error_for_status()?
+        .text()
+        .context("Page d'UB Mannheim illisible")?;
+    latest_installer_version(&page).context("Aucun installeur trouvé sur la page d'UB Mannheim")
+}
+
+/// Plus grande version des installeurs « tesseract-ocr-w64-setup-5.5.3.20260724.exe » cités.
+fn latest_installer_version(page: &str) -> Option<String> {
+    page.split("tesseract-ocr-w64-setup-")
+        .skip(1)
+        .filter_map(|rest| rest.split(".exe").next())
+        .map(|version| version.trim_start_matches('v'))
+        .filter(|version| version.len() < 40 && version.chars().all(|c| c.is_ascii_digit() || c == '.'))
+        .map(|version| version_parts(version).iter().map(u32::to_string).collect::<Vec<_>>().join("."))
+        .filter(|version| !version.is_empty())
+        .reduce(|best, version| if is_newer(&version, &best) { version } else { best })
+}
+
+/// Les trois premiers nombres d'une version (« 5.5.0.20241111 » → 5, 5, 0).
+fn version_parts(version: &str) -> Vec<u32> {
+    version
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .take(3)
+        .map(|part| part.parse().unwrap_or(0))
+        .collect()
+}
+
+/// Vrai si `latest` est plus récente que `installed`.
+pub fn is_newer(latest: &str, installed: &str) -> bool {
+    let (latest, installed) = (version_parts(latest), version_parts(installed));
+    !latest.is_empty() && !installed.is_empty() && latest > installed
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_latest_installer_is_read_from_the_page() {
+        let page = r#"<a href="https://github.com/tesseract-ocr/tesseract/releases/download/5.5.3/tesseract-ocr-w64-setup-5.5.3.20260724.exe">tesseract-ocr-w64-setup-5.5.3.20260724.exe</a> (64 bit) <a href="x/tesseract-ocr-w64-setup-5.4.0.20240606.exe">"#;
+        assert_eq!(super::latest_installer_version(page).as_deref(), Some("5.5.3"));
+        assert_eq!(super::latest_installer_version("rien"), None);
+    }
+
+    #[test]
+    fn tesseract_versions_are_compared() {
+        assert!(super::is_newer("5.5.3", "5.5.0.20241111"));
+        assert!(super::is_newer("6.0.0", "5.5.1"));
+        assert!(!super::is_newer("5.5.1", "5.5.1"));
+        assert!(!super::is_newer("5.5.0", "5.5.0.20241111"));
+        assert!(!super::is_newer("", "5.5.1"));
+    }
+
     #[test]
     fn the_public_key_is_embedded() {
         assert!(super::PUBLIC_KEY.trim().len() > 40);

@@ -179,6 +179,8 @@ struct Tesseract {
     program: PathBuf,
     tessdata: Option<PathBuf>,
     origin: &'static str,
+    /// Langues installées (codes Tesseract : fra, eng…). Vide si la liste n'a pas pu être lue.
+    languages: Vec<String>,
 }
 
 fn program_files_folders() -> Vec<PathBuf> {
@@ -197,22 +199,151 @@ fn program_files_folders() -> Vec<PathBuf> {
     unique
 }
 
-/// Les Tesseract présents sur ce PC, du préféré au moins préféré.
-/// Recherche faite une fois par session (l'interface interroge l'état à chaque image).
-fn tesseract_candidates() -> &'static [Tesseract] {
-    static FOUND: std::sync::OnceLock<Vec<Tesseract>> = std::sync::OnceLock::new();
-    FOUND.get_or_init(|| {
-        let mut found = Vec::new();
-        // 1. Tesseract installé normalement (PATH ou dossier standard), avec ses propres langues.
-        let standard = which::which("tesseract").ok().or_else(|| {
-            program_files_folders()
-                .into_iter()
-                .map(|folder| folder.join(r"Tesseract-OCR\tesseract.exe"))
-                .find(|path| path.is_file())
-        });
-        if let Some(program) = standard {
-            found.push(Tesseract { program, tessdata: None, origin: "Tesseract" });
+/// Ce que les Préférences affichent d'un Tesseract trouvé.
+#[derive(Clone, Debug)]
+pub struct TesseractInfo {
+    pub program: PathBuf,
+    pub origin: String,
+    pub version: Option<String>,
+    pub languages: Vec<String>,
+    /// Possède les langues de reconnaissance choisies.
+    pub usable: bool,
+}
+
+/// Page officielle de téléchargement adaptée au système.
+pub fn tesseract_download_page() -> &'static str {
+    if cfg!(windows) {
+        // Installeur Windows maintenu par la bibliothèque universitaire de Mannheim,
+        // recommandé par la documentation officielle de Tesseract.
+        "https://github.com/UB-Mannheim/tesseract/wiki"
+    } else {
+        "https://tesseract-ocr.github.io/tessdoc/Installation.html"
+    }
+}
+
+/// Conseils d'installation adaptés au système.
+pub fn tesseract_install_hint() -> &'static str {
+    if cfg!(windows) {
+        "Téléchargez l'installeur 64 bits (tesseract-ocr-w64-setup…exe). Pendant l'installation, dépliez « Additional language data (download) » et cochez « French » : sans cela, seul l'anglais est installé. Gardez le dossier proposé : Papier le trouvera tout seul."
+    } else if cfg!(target_os = "macos") {
+        "Avec Homebrew : brew install tesseract tesseract-lang (tesseract-lang apporte le français)."
+    } else {
+        "Debian, Ubuntu : sudo apt install tesseract-ocr tesseract-ocr-fra. Fedora : sudo dnf install tesseract tesseract-langpack-fra."
+    }
+}
+
+/// L'OCR Windows sert de secours quand aucun Tesseract ne convient.
+pub fn has_fallback_ocr() -> bool {
+    cfg!(windows)
+}
+
+/// Mode test (variable PAPIER_SANS_TESSERACT ou option --sans-tesseract) :
+/// les Tesseract installés sont ignorés, comme sur un PC qui n'en a pas.
+pub fn tesseract_ignored() -> bool {
+    std::env::var_os("PAPIER_SANS_TESSERACT").is_some()
+}
+
+/// Exécutable choisi à la main dans les Préférences (prioritaire).
+static CHOSEN: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+/// Résultat de la dernière recherche ; vidé par `refresh_tesseract`.
+static FOUND: std::sync::RwLock<Option<std::sync::Arc<Vec<Tesseract>>>> = std::sync::RwLock::new(None);
+
+/// Indique l'exécutable choisi à la main (ou aucun) et relance la recherche.
+pub fn set_tesseract_program(program: Option<PathBuf>) {
+    *CHOSEN.write().unwrap_or_else(|e| e.into_inner()) = program;
+    refresh_tesseract();
+}
+
+/// Oublie la recherche précédente : la prochaine reconnaissance cherche à nouveau
+/// (Tesseract installé ou désinstallé pendant que Papier tourne).
+pub fn refresh_tesseract() {
+    *FOUND.write().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn hidden_command(program: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    command
+}
+
+/// Langues d'un Tesseract : fichiers du dossier tessdata, sinon `--list-langs`.
+fn installed_languages(program: &Path, tessdata: Option<&Path>) -> Vec<String> {
+    let mut languages: Vec<String> = match tessdata {
+        Some(folder) => std::fs::read_dir(folder)
+            .map(|entries| {
+                entries
+                    .filter_map(|entry| entry.ok())
+                    .filter_map(|entry| {
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        name.strip_suffix(".traineddata").map(str::to_string)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        None => hidden_command(program)
+            .arg("--list-langs")
+            .output()
+            .map(|output| {
+                // Selon les versions, la liste sort sur stdout ou stderr ; la 1re ligne est un titre.
+                let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+                text.push('\n');
+                text.push_str(&String::from_utf8_lossy(&output.stderr));
+                text.lines()
+                    .map(str::trim)
+                    .filter(|line| {
+                        !line.is_empty()
+                            && line.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                    })
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    languages.sort();
+    languages.dedup();
+    languages
+}
+
+fn standard_locations() -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        // L'installeur ne modifie plus le PATH : on regarde ses dossiers habituels,
+        // ce qui trouve aussi une installation faite pendant que Papier tourne.
+        for folder in program_files_folders() {
+            paths.push(folder.join(r"Tesseract-OCR\tesseract.exe"));
         }
+        if let Some(local) = dirs::data_local_dir() {
+            paths.push(local.join(r"Programs\Tesseract-OCR\tesseract.exe"));
+            paths.push(local.join(r"Tesseract-OCR\tesseract.exe"));
+        }
+    } else {
+        // Une appli lancée depuis le Finder ne voit pas le PATH de Homebrew.
+        for folder in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/opt/local/bin"] {
+            paths.push(Path::new(folder).join("tesseract"));
+        }
+    }
+    paths
+}
+
+fn find_tesseracts() -> Vec<Tesseract> {
+    let mut found = Vec::new();
+    // 0. Exécutable choisi dans les Préférences.
+    if let Some(program) = CHOSEN.read().unwrap_or_else(|e| e.into_inner()).clone() {
+        found.push(Tesseract { program, tessdata: None, origin: "Tesseract (choisi)", languages: Vec::new() });
+    }
+    // 1. Tesseract installé normalement (PATH ou dossier standard), avec ses propres langues.
+    if let Ok(program) = which::which("tesseract") {
+        found.push(Tesseract { program, tessdata: None, origin: "Tesseract", languages: Vec::new() });
+    }
+    for program in standard_locations() {
+        found.push(Tesseract { program, tessdata: None, origin: "Tesseract", languages: Vec::new() });
+    }
+    if cfg!(windows) {
         // 2. Celui de NAPS2 : programme dans Program Files, modèles « best » (les plus précis)
         //    téléchargés dans AppData\Roaming.
         if let Some(roaming) = dirs::data_dir() {
@@ -223,6 +354,7 @@ fn tesseract_candidates() -> &'static [Tesseract] {
                         program: folder.join(program),
                         tessdata: Some(tessdata.clone()),
                         origin: "Tesseract (NAPS2)",
+                        languages: Vec::new(),
                     });
                 }
             }
@@ -233,28 +365,79 @@ fn tesseract_candidates() -> &'static [Tesseract] {
                 program: folder.join(r"Paperwork\Tesseract\tesseract.exe"),
                 tessdata: Some(folder.join(r"Paperwork\data\Tessdata")),
                 origin: "Tesseract (Paperwork)",
+                languages: Vec::new(),
             });
         }
-        found.retain(|candidate| candidate.program.is_file());
-        found
-    })
+    }
+    // Pour essayer Papier comme sur un PC sans Tesseract : seul l'exécutable choisi
+    // à la main dans les Préférences compte.
+    if tesseract_ignored() {
+        found.retain(|candidate| candidate.origin == "Tesseract (choisi)");
+    }
+    found.retain(|candidate| candidate.program.is_file());
+    // Un même exécutable (PATH et dossier standard) n'est gardé qu'une fois.
+    let mut unique: Vec<Tesseract> = Vec::new();
+    for candidate in found {
+        let same = |known: &Tesseract| {
+            known.program == candidate.program
+                || std::fs::canonicalize(&known.program).ok() == std::fs::canonicalize(&candidate.program).ok()
+        };
+        if !unique.iter().any(same) {
+            unique.push(candidate);
+        }
+    }
+    for candidate in &mut unique {
+        candidate.languages = installed_languages(&candidate.program, candidate.tessdata.as_deref());
+    }
+    unique
 }
 
-fn has_languages(tessdata: &Path, language: OcrLanguage) -> bool {
-    language
-        .code()
-        .split('+')
-        .all(|code| tessdata.join(format!("{code}.traineddata")).is_file())
+/// Les Tesseract présents sur ce PC, du préféré au moins préféré.
+/// Recherche mémorisée jusqu'au prochain `refresh_tesseract` (l'interface interroge l'état souvent).
+fn tesseract_candidates() -> std::sync::Arc<Vec<Tesseract>> {
+    if let Some(found) = FOUND.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return found.clone();
+    }
+    let found = std::sync::Arc::new(find_tesseracts());
+    *FOUND.write().unwrap_or_else(|e| e.into_inner()) = Some(found.clone());
+    found
+}
+
+fn has_languages(tesseract: &Tesseract, language: OcrLanguage) -> bool {
+    // Liste illisible : on tente quand même, Tesseract dira ce qui manque.
+    tesseract.languages.is_empty()
+        || language.code().split('+').all(|code| tesseract.languages.iter().any(|known| known == code))
 }
 
 /// Premier Tesseract qui possède les langues demandées.
-fn tesseract_for(language: OcrLanguage) -> Option<&'static Tesseract> {
-    tesseract_candidates().iter().find(|candidate| {
-        candidate
-            .tessdata
-            .as_deref()
-            .map_or(true, |tessdata| has_languages(tessdata, language))
-    })
+fn tesseract_for(language: OcrLanguage) -> Option<Tesseract> {
+    tesseract_candidates().iter().find(|candidate| has_languages(candidate, language)).cloned()
+}
+
+/// Tous les Tesseract trouvés, avec leur version, pour les Préférences.
+/// Lance une nouvelle recherche : à appeler hors du fil de l'interface.
+pub fn tesseract_report(language: OcrLanguage) -> Vec<TesseractInfo> {
+    refresh_tesseract();
+    tesseract_candidates()
+        .iter()
+        .map(|candidate| {
+            let version = hidden_command(&candidate.program).arg("--version").output().ok().and_then(|output| {
+                let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+                text.push('\n');
+                text.push_str(&String::from_utf8_lossy(&output.stderr));
+                text.lines()
+                    .find(|line| line.trim_start().starts_with("tesseract"))
+                    .map(|line| line.trim().trim_start_matches("tesseract").trim().trim_start_matches('v').to_string())
+            });
+            TesseractInfo {
+                program: candidate.program.clone(),
+                origin: candidate.origin.to_string(),
+                version,
+                languages: candidate.languages.clone(),
+                usable: has_languages(candidate, language),
+            }
+        })
+        .collect()
 }
 
 fn windows_ocr(image: &Path, language: OcrLanguage) -> Result<String> {
@@ -558,12 +741,7 @@ fn prepared_for_ocr(image: &Path, max_dimension: Option<u32>) -> Result<(PathBuf
 }
 
 fn run_tesseract(tesseract: &Tesseract, image: &Path, language: OcrLanguage, dpi: u32) -> Result<String> {
-    let mut command = Command::new(&tesseract.program);
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000); // CREATE_NO_WINDOW : pas de console qui clignote
-    }
+    let mut command = hidden_command(&tesseract.program); // pas de console qui clignote
     if let Some(tessdata) = &tesseract.tessdata {
         command.arg("--tessdata-dir").arg(tessdata);
     }
@@ -592,12 +770,12 @@ fn ocr_page(image: &Path, language: OcrLanguage, windows_limit: Option<u32>) -> 
         // Tesseract lit l'image entière : aucune réduction.
         let result = match prepared_for_ocr(image, None) {
             Ok((prepared, dpi)) => {
-                let result = run_tesseract(tesseract, &prepared, language, dpi);
+                let result = run_tesseract(&tesseract, &prepared, language, dpi);
                 cleanup_temporary(&prepared);
                 result
             }
             // Préparation impossible : Tesseract lit l'original.
-            Err(_) => run_tesseract(tesseract, image, language, 300),
+            Err(_) => run_tesseract(&tesseract, image, language, 300),
         };
         match result {
             Ok(text) => return Ok((text, tesseract.origin.to_string())),
@@ -635,12 +813,7 @@ fn resized_for_ocr(image: &Path, max_dimension: u32) -> Result<image::DynamicIma
 }
 
 fn run_tesseract_words(tesseract: &Tesseract, image: &Path, language: OcrLanguage, dpi: u32) -> Result<Vec<crate::words::WordBox>> {
-    let mut command = Command::new(&tesseract.program);
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
+    let mut command = hidden_command(&tesseract.program);
     if let Some(tessdata) = &tesseract.tessdata {
         command.arg("--tessdata-dir").arg(tessdata);
     }
@@ -675,11 +848,11 @@ pub fn ocr_words(image: &Path, language: OcrLanguage) -> Result<Vec<crate::words
     if let Some(tesseract) = tesseract_for(language) {
         let result = match prepared_for_ocr(image, None) {
             Ok((prepared, dpi)) => {
-                let result = run_tesseract_words(tesseract, &prepared, language, dpi);
+                let result = run_tesseract_words(&tesseract, &prepared, language, dpi);
                 cleanup_temporary(&prepared);
                 result
             }
-            Err(_) => run_tesseract_words(tesseract, image, language, 300),
+            Err(_) => run_tesseract_words(&tesseract, image, language, 300),
         };
         match result {
             Ok(words) => return Ok(words),
@@ -705,10 +878,12 @@ pub fn ocr(image: &Path, language: OcrLanguage) -> Result<(String, String)> {
     ocr_page(image, language, None)
 }
 
-pub fn ocr_status() -> String {
-    match tesseract_for(OcrLanguage::FrenchAndEnglish).or_else(|| tesseract_candidates().first()) {
-        Some(tesseract) => format!("OCR · {}", tesseract.origin),
-        None => "OCR · Windows".into(),
+/// Moteur réellement utilisé pour la langue choisie.
+pub fn ocr_status(language: OcrLanguage) -> String {
+    match tesseract_for(language) {
+        Some(tesseract) => tesseract.origin.to_string(),
+        None if has_fallback_ocr() => "OCR Windows (secours, moins précis)".into(),
+        None => "aucun (Tesseract à installer)".into(),
     }
 }
 
