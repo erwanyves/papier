@@ -314,7 +314,7 @@ fn group(items: Vec<String>, all: bool) -> Option<String> {
         0 => None,
         1 => items.into_iter().next(),
         _ if all => Some(items.join(" ")),
-        _ => Some(format!("({})", items.join(" OU "))),
+        _ => Some(format!("({})", items.join(&format!(" {} ", crate::t!("OR"))))),
     }
 }
 

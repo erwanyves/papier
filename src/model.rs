@@ -182,6 +182,10 @@ pub struct AppSettings {
     /// Version de Tesseract que l'utilisateur a choisi d'ignorer.
     #[serde(default)]
     pub tesseract_skipped_version: Option<String>,
+    /// Langue de l'interface choisie dans les Préférences (« en », « fr »…) ;
+    /// absente = langue du système.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 pub fn default_scan_folder() -> PathBuf {
@@ -224,6 +228,7 @@ impl AppSettings {
                         tesseract_program: None,
                         tesseract_ready: None,
                         tesseract_skipped_version: None,
+                        language: None,
                     })
                 })
             })
@@ -241,6 +246,7 @@ impl AppSettings {
                 tesseract_program: None,
                 tesseract_ready: None,
                 tesseract_skipped_version: None,
+                language: None,
             });
         settings.data_dir = root.to_path_buf();
         settings
@@ -253,31 +259,39 @@ impl AppSettings {
     }
 }
 
-pub fn french_month(month: u32) -> &'static str {
+/// Nom du mois (1 à 12) dans la langue de l'interface, tel qu'il s'écrit dans une date.
+pub fn month_name(month: u32) -> &'static str {
+    use crate::t;
     [
-        "Janvier",
-        "Février",
-        "Mars",
-        "Avril",
-        "Mai",
-        "Juin",
-        "Juillet",
-        "Août",
-        "Septembre",
-        "Octobre",
-        "Novembre",
-        "Décembre",
+        t!("January"),
+        t!("February"),
+        t!("March"),
+        t!("April"),
+        t!("May"),
+        t!("June"),
+        t!("July"),
+        t!("August"),
+        t!("September"),
+        t!("October"),
+        t!("November"),
+        t!("December"),
     ][(month.saturating_sub(1).min(11)) as usize]
 }
 
-pub fn french_date(date: DateTime<Utc>) -> String {
+/// Date longue dans la langue de l'interface (« 6 December 2026 », « 6 décembre 2026 »…).
+pub fn long_date(date: DateTime<Utc>) -> String {
     let local = date.with_timezone(&Local);
-    format!(
-        "{} {} {}",
-        local.day(),
-        french_month(local.month()).to_lowercase(),
-        local.year()
+    crate::t!(
+        "{day} {month} {year}",
+        day = local.day(),
+        month = month_name(local.month()),
+        year = local.year()
     )
+}
+
+/// Date courte dans la langue de l'interface (« 2026-12-06 », « 06/12/2026 »…).
+pub fn short_date(date: DateTime<Local>) -> String {
+    date.format(crate::t!("%Y-%m-%d")).to_string()
 }
 
 pub fn month_key(date: DateTime<Utc>) -> String {
@@ -289,5 +303,8 @@ pub fn month_title(key: &str) -> String {
     let mut p = key.split(' ');
     let year = p.next().unwrap_or("");
     let month = p.next().unwrap_or("1").parse::<u32>().unwrap_or(1);
-    format!("{} {}", french_month(month), year)
+    let name = month_name(month);
+    let mut chars = name.chars();
+    let capitalized: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+    format!("{capitalized} {year}")
 }

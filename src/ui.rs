@@ -1,7 +1,7 @@
 use crate::model::{
-    french_date, month_key, month_title, Document, ScanSource, SideTab, Work, PALETTE,
+    long_date, month_key, month_title, Document, ScanSource, SideTab, Work, PALETTE,
 };
-use crate::{pages, AdvancedSearch, Papier};
+use crate::{pages, t, AdvancedSearch, Papier};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Margin, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
@@ -177,16 +177,35 @@ pub fn line(ui: &mut egui::Ui) {
     );
     ui.add_space(1.0);
 }
-/// Historique des versions publiées (historique.txt, une ligne « version<TAB>libellé »,
-/// la plus récente en premier), complété par l'outil de publication à chaque version.
+/// Historique des versions publiées (historique.txt, la plus récente en premier),
+/// complété par l'outil de publication à chaque version. Une ligne :
+/// « version<TAB>en: …<TAB>fr: …<TAB>de: …<TAB>es: …<TAB>it: … » ; un libellé
+/// sans préfixe de langue (tel que saisi à la publication) sert de repli.
 const HISTORIQUE: &str = include_str!("../historique.txt");
+
+/// Libellé d'une ligne de l'historique dans la langue `lang` (sinon anglais,
+/// sinon le libellé sans préfixe).
+pub fn history_label(fields: &str, lang: crate::i18n::Lang) -> &str {
+    let mut plain = None;
+    let mut english = None;
+    for field in fields.split('\t').map(str::trim).filter(|f| !f.is_empty()) {
+        match field.split_once(": ").filter(|(code, _)| crate::i18n::Lang::from_tag(code).is_some_and(|l| l.code() == *code)) {
+            Some((code, text)) if code == lang.code() => return text.trim(),
+            Some(("en", text)) => english = Some(text.trim()),
+            Some(_) => {}
+            None => plain = plain.or(Some(field)),
+        }
+    }
+    english.or(plain).unwrap_or("")
+}
 
 fn version_history(ui: &mut egui::Ui) {
     let current = env!("CARGO_PKG_VERSION");
-    heading(ui, "Versions", 14.0);
+    heading(ui, t!("Versions"), 14.0);
     space(ui, 8.0);
     for entry in HISTORIQUE.lines().filter(|l| !l.trim().is_empty()) {
-        let (version, text) = entry.split_once('\t').unwrap_or((entry, ""));
+        let (version, fields) = entry.split_once('\t').unwrap_or((entry, ""));
+        let text = history_label(fields, crate::i18n::current());
         let version = version.trim();
         let this_one = version == current;
         ui.horizontal_top(|ui| {
@@ -200,7 +219,7 @@ fn version_history(ui: &mut egui::Ui) {
                     egui::RichText::new(text.trim()).size(12.0).color(colors::MUTED),
                 ).wrap());
                 if this_one {
-                    label(ui, "version utilisée", 10.5, colors::GREEN);
+                    label(ui, t!("current version"), 10.5, colors::GREEN);
                 }
             });
         });
@@ -317,7 +336,7 @@ pub fn dialog_with_footer(
                             ui.horizontal(|ui| {
                                 footer(ui);
                                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                    if primary(ui, "Fermer", true).clicked() {
+                                    if primary(ui, t!("Close"), true).clicked() {
                                         close_clicked = true;
                                     }
                                 });
@@ -413,9 +432,9 @@ fn drop_overlay(app: &Papier, ctx: &egui::Context) {
                 screen.center() - Vec2::new(0.0, 18.0),
                 Align2::CENTER_CENTER,
                 if count > 1 {
-                    format!("Déposer pour importer {count} éléments")
+                    t!("Drop to import {count} items", count = count)
                 } else {
-                    "Déposer pour importer".to_string()
+                    t!("Drop to import").to_string()
                 },
                 FontId::proportional(28.0),
                 Color32::WHITE,
@@ -424,9 +443,9 @@ fn drop_overlay(app: &Papier, ctx: &egui::Context) {
                 screen.center() + Vec2::new(0.0, 22.0),
                 Align2::CENTER_CENTER,
                 if app.selected_doc().is_some() {
-                    "PDF, images, Word, OpenDocument, texte ou dossiers · vous choisirez ensuite : nouveau document ou pages ajoutées"
+                    t!("PDF, images, Word, OpenDocument, text or folders · you will then choose: new document or added pages")
                 } else {
-                    "PDF, images, Word, OpenDocument, texte ou dossiers · chaque fichier devient un document"
+                    t!("PDF, images, Word, OpenDocument, text or folders · each file becomes a document")
                 },
                 FontId::proportional(15.0),
                 Color32::from_rgb(225, 231, 240),
@@ -448,7 +467,7 @@ fn drop_choice(app: &mut Papier, ctx: &egui::Context) {
     let mut action: Option<bool> = None; // Some(true) = ajouter des pages
     dialog(
         ctx,
-        &format!("Importer {count} fichier{}", if count > 1 { "s" } else { "" }),
+        &if count > 1 { t!("Import {count} files", count = count) } else { t!("Import 1 file").to_string() },
         &mut open,
         |ui| {
             for path in files.iter().take(8) {
@@ -461,15 +480,15 @@ fn drop_choice(app: &mut Papier, ctx: &egui::Context) {
                 space(ui, 4.0);
             }
             if count > 8 {
-                muted(ui, format!("… et {} autre(s)", count - 8));
+                muted(ui, t!("… and {count} more", count = count - 8));
             }
             space(ui, 18.0);
             if primary(
                 ui,
                 &if count > 1 {
-                    format!("Créer {count} nouveaux documents")
+                    t!("Create {count} new documents", count = count)
                 } else {
-                    "Créer un nouveau document".to_string()
+                    t!("Create a new document").to_string()
                 },
                 true,
             )
@@ -478,7 +497,7 @@ fn drop_choice(app: &mut Papier, ctx: &egui::Context) {
                 action = Some(false);
             }
             space(ui, 10.0);
-            if outline(ui, &format!("Ajouter comme pages à « {} »", truncate(&title, 40)))
+            if outline(ui, &t!("Add as pages to “{title}”", title = truncate(&title, 40)))
                 .clicked()
             {
                 action = Some(true);
@@ -486,7 +505,7 @@ fn drop_choice(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 18.0);
             muted(
                 ui,
-                "Les pages, le texte reconnu et le fichier d'origine (PDF, Word…) sont copiés dans la base de Papier. Les fichiers déposés ne sont ni déplacés ni modifiés.",
+                t!("The pages, the recognized text and the original file (PDF, Word…) are copied into the Papier database. The dropped files are neither moved nor modified."),
             );
         },
     );
@@ -508,18 +527,18 @@ fn drop_choice(app: &mut Papier, ctx: &egui::Context) {
 fn elsewhere_banner(app: &mut Papier, ctx: &egui::Context) {
     let (text, read_only) = match (&app.read_only, &app.reference_elsewhere) {
         (Some(other), _) => (
-            format!(
-                "Lecture seule : Papier est ouvert sur {} depuis {}. Vos modifications ne sont pas enregistrées.",
-                other.poste,
-                other.since_text()
+            t!(
+                "Read-only: Papier is open on {computer} since {since}. Your changes are not saved.",
+                computer = other.poste,
+                since = other.since_text()
             ),
             true,
         ),
         (None, Some(other)) => (
-            format!(
-                "Papier est aussi ouvert sur {} depuis {}. Fermez-le sur l'un des deux PC : sinon, les modifications de l'un remplaceront celles de l'autre.",
-                other.poste,
-                other.since_text()
+            t!(
+                "Papier is also open on {computer} since {since}. Close it on one of the two PCs: otherwise the changes made on one will replace those made on the other.",
+                computer = other.poste,
+                since = other.since_text()
             ),
             false,
         ),
@@ -537,8 +556,8 @@ fn elsewhere_banner(app: &mut Papier, ctx: &egui::Context) {
                 label(ui, text, 13.0, colors::TEXT);
                 if read_only {
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        if outline(ui, "Rouvrir normalement")
-                            .on_hover_text("Relance Papier : s'il a été fermé sur l'autre PC, la base s'ouvre normalement.")
+                        if outline(ui, t!("Reopen normally"))
+                            .on_hover_text(t!("Restarts Papier: if it was closed on the other PC, the database opens normally."))
                             .clicked()
                         {
                             reopen = true;
@@ -579,34 +598,34 @@ fn closing_window(app: &mut Papier, ctx: &egui::Context) {
                 .inner_margin(Margin::same(26))
                 .show(ui, |ui| {
                     ui.set_width(520.0);
-                    heading(ui, "Fermeture de Papier", 20.0);
+                    heading(ui, t!("Closing Papier"), 20.0);
                     space(ui, 14.0);
                     match app.reference_status {
                         Status::Sending(state) if state.total() > 0 => {
-                            muted(ui, "Envoi des derniers changements vers le lieu de référence…");
+                            muted(ui, t!("Sending the latest changes to the reference location…"));
                             space(ui, 8.0);
-                            progress_bar(ui, state.done, state.total(), "fichiers ");
+                            progress_bar(ui, state.done, state.total(), t!("files"));
                             muted(ui, state.detail());
                         }
                         Status::Sending(_) => {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                muted(ui, "Envoi des derniers changements vers le lieu de référence…");
+                                muted(ui, t!("Sending the latest changes to the reference location…"));
                             });
                         }
                         _ => {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                muted(ui, "Vérification du lieu de référence…");
+                                muted(ui, t!("Checking the reference location…"));
                             });
                         }
                     }
                     space(ui, 12.0);
-                    muted(ui, "Papier se fermera une fois l'envoi terminé : l'autre PC trouvera ainsi la base à jour.");
+                    muted(ui, t!("Papier will close once the upload is finished: the other PC will then find the database up to date."));
                     space(ui, 12.0);
                     ui.horizontal(|ui| {
-                        if outline(ui, "Fermer sans attendre")
-                            .on_hover_text("Les changements seront envoyés à la prochaine ouverture de Papier sur ce PC.")
+                        if outline(ui, t!("Close without waiting"))
+                            .on_hover_text(t!("The changes will be sent the next time Papier opens on this PC."))
                             .clicked()
                         {
                             close = true;
@@ -644,15 +663,15 @@ fn storage_progress_window(app: &Papier, ctx: &egui::Context) {
                 .inner_margin(Margin::same(26))
                 .show(ui, |ui| {
                     ui.set_width(520.0);
-                    heading(ui, "Déplacement de la base", 20.0);
+                    heading(ui, t!("Moving the database"), 20.0);
                     space(ui, 14.0);
                     if total == 0 {
-                        muted(ui, "Copie de la base de données…");
+                        muted(ui, t!("Copying the database…"));
                     } else {
-                        progress_bar(ui, done, total, "fichiers ");
+                        progress_bar(ui, done, total, t!("files"));
                     }
                     space(ui, 12.0);
-                    muted(ui, "Papier redémarrera sur le nouvel emplacement une fois la copie vérifiée. Ne fermez pas la fenêtre.");
+                    muted(ui, t!("Papier will restart from the new location once the copy is verified. Do not close the window."));
                 });
         });
 }
@@ -660,7 +679,7 @@ fn storage_progress_window(app: &Papier, ctx: &egui::Context) {
 fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
     ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
         if outline(ui, "≡")
-            .on_hover_text("Afficher ou masquer la liste")
+            .on_hover_text(t!("Show or hide the list"))
             .clicked()
         {
             app.sidebar_open = !app.sidebar_open;
@@ -694,17 +713,17 @@ fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         heading(ui, "Papier", 20.0);
         ui.add_space(5.0);
-        label(ui, "Vos documents, simplement.", 11.5, colors::MUTED);
+        label(ui, t!("Your documents, simply."), 11.5, colors::MUTED);
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             if outline(ui, "?")
-                .on_hover_text("Aide et confidentialité")
+                .on_hover_text(t!("Help and privacy"))
                 .clicked()
             {
                 app.help_modal = true;
             }
             ui.add_space(8.0);
             if matches!(app.reference_status, crate::reference::Status::Off) {
-                label(ui, "Stocké sur cet appareil", 11.5, colors::MUTED);
+                label(ui, t!("Stored on this device"), 11.5, colors::MUTED);
                 ui.add_space(4.0);
                 label(ui, "•", 10.0, colors::GREEN);
             } else {
@@ -718,7 +737,7 @@ fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
                         .sense(Sense::click()),
                     )
                     .on_hover_text(match &app.reference_folder {
-                        Some(folder) => format!("Lieu de référence : {}", folder.display()),
+                        Some(folder) => t!("Reference location: {folder}", folder = folder.display()),
                         None => String::new(),
                     });
                 if response.clicked() {
@@ -749,19 +768,19 @@ fn reference_color(status: &crate::reference::Status) -> Color32 {
 
 fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        if primary(ui, "+  Nouveau document", true).clicked() {
+        if primary(ui, t!("+  New document"), true).clicked() {
             app.new_document_name =
-                format!("Document du {}", chrono::Local::now().format("%d/%m/%Y"));
+                t!("Document of {date}", date = crate::model::short_date(chrono::Local::now()));
             app.new_document_modal = true;
         }
         if outline(ui, "+")
-            .on_hover_text("Importer un PDF, une image, un document Word/OpenDocument ou un texte")
+            .on_hover_text(t!("Import a PDF, an image, a Word/OpenDocument document or a text"))
             .clicked()
         {
             if let Some(paths) = rfd::FileDialog::new()
-                .add_filter("Documents, PDF et images", crate::office::ALL_IMPORT_EXTENSIONS)
-                .add_filter("PDF et images", &["pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"])
-                .add_filter("Word, OpenDocument et texte", crate::office::EXTENSIONS)
+                .add_filter(t!("Documents, PDF and images"), crate::office::ALL_IMPORT_EXTENSIONS)
+                .add_filter(t!("PDF and images"), &["pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"])
+                .add_filter(t!("Word, OpenDocument and text"), crate::office::EXTENSIONS)
                 .pick_files()
             {
                 app.spawn_import(paths);
@@ -770,7 +789,7 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     });
     space(ui, 10.0);
     let search = egui::TextEdit::singleline(&mut app.search)
-        .hint_text("Rechercher un document…")
+        .hint_text(t!("Search for a document…"))
         .desired_width(f32::INFINITY)
         .margin(Vec2::new(11.0, 7.0));
     let response = ui.add(search);
@@ -790,8 +809,8 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     // est ouvert ; ce bouton ne reste que s'il n'y a aucun document affiché.
     if app.selected_doc().is_none() {
         space(ui, 6.0);
-        if outline(ui, "Scanner depuis…")
-            .on_hover_text("Choisir un scanner Windows et la source")
+        if outline(ui, t!("Scan from…"))
+            .on_hover_text(t!("Choose a Windows scanner and the source"))
             .clicked()
         {
             app.open_scan_modal();
@@ -804,14 +823,14 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.spacing_mut().button_padding.x = 2.0;
         let width = ((ui.available_width() - 8.0) / 3.0).floor().max(40.0);
-        if side_tab(ui, "Documents", app.side_tab == SideTab::Documents, width).clicked() {
+        if side_tab(ui, t!("Documents"), app.side_tab == SideTab::Documents, width).clicked() {
             app.side_tab = SideTab::Documents;
             app.tag_filter = None;
         }
-        if side_tab(ui, "Étiquettes", app.side_tab == SideTab::Tags, width).clicked() {
+        if side_tab(ui, t!("Tags"), app.side_tab == SideTab::Tags, width).clicked() {
             app.side_tab = SideTab::Tags;
         }
-        if side_tab(ui, "Collections", app.side_tab == SideTab::Collections, width).clicked() {
+        if side_tab(ui, t!("Collections"), app.side_tab == SideTab::Collections, width).clicked() {
             app.side_tab = SideTab::Collections;
         }
     });
@@ -838,7 +857,7 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             line(ui);
             space(ui, 8.0);
-            let mut preferences = subtle(ui, "Préférences");
+            let mut preferences = subtle(ui, t!("Preferences"));
             if app.tesseract_newer.is_some() {
                 // Pastille dessinée (pas de glyphe) : une mise à jour de Tesseract attend.
                 let rect = preferences.rect;
@@ -847,17 +866,17 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
                     4.0,
                     Color32::from_rgb(214, 120, 40),
                 );
-                preferences = preferences.on_hover_text("Nouvelle version de Tesseract disponible");
+                preferences = preferences.on_hover_text(t!("New version of Tesseract available"));
             }
             if preferences.clicked() {
                 app.settings_modal = true;
             }
-            muted(ui, "Vos documents ne quittent pas cet appareil.");
+            muted(ui, t!("Your documents never leave this device."));
             ui.horizontal(|ui| {
                 label(ui, "•", 9.0, colors::GREEN);
                 muted(
                     ui,
-                    format!("{} document(s) · stockage local", app.documents.len()),
+                    t!("{count} document(s) · local storage", count = app.documents.len()),
                 );
             });
         });
@@ -939,7 +958,7 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
     {
         let response = ui.add(
             egui::Button::new(
-                egui::RichText::new(format!("Limité à : {}   ×", truncate(&active.name, 24)))
+                egui::RichText::new(t!("Limited to: {name}   ×", name = truncate(&active.name, 24)))
                     .size(12.5)
                     .color(readable_on(collection_color(&active), tint(collection_color(&active), 0.18))),
             )
@@ -947,7 +966,7 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
             .corner_radius(7)
             .min_size(Vec2::new(ui.available_width(), 32.0)),
         );
-        if response.on_hover_text("Revenir à tous les documents").clicked() {
+        if response.on_hover_text(t!("Back to all documents")).clicked() {
             app.collection_filter = None;
         }
         space(ui, 8.0);
@@ -956,14 +975,14 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
         app.multi.clear();
     }
     ui.horizontal(|ui| {
-        label(ui, "MES DOCUMENTS", 10.0, if app.arrows_on_documents { colors::PRIMARY } else { colors::MUTED });
+        label(ui, t!("MY DOCUMENTS"), 10.0, if app.arrows_on_documents { colors::PRIMARY } else { colors::MUTED });
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             label(ui, filtered.len().to_string(), 10.0, colors::MUTED);
             if app.multi.len() > 1 {
-                let text = format!("{} sélectionnés ×", app.multi.len());
+                let text = t!("{count} selected ×", count = app.multi.len());
                 if ui
                     .add(egui::Button::new(egui::RichText::new(text).size(10.0).color(colors::PRIMARY_DARK)).frame(false))
-                    .on_hover_text("Annuler la sélection multiple (Échap)")
+                    .on_hover_text(t!("Cancel the multiple selection (Esc)"))
                     .clicked()
                 {
                     app.multi.clear();
@@ -979,11 +998,11 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
             if filtered.is_empty() {
                 space(ui, 36.0);
                 ui.vertical_centered(|ui| {
-                    label(ui, "Recherche", 32.0, colors::MUTED);
+                    label(ui, t!("Search"), 32.0, colors::MUTED);
                     space(ui, 8.0);
-                    heading(ui, "Aucun document trouvé", 14.0);
+                    heading(ui, t!("No document found"), 14.0);
                     space(ui, 5.0);
-                    muted(ui, "Essayez un autre mot-clé ou une autre étiquette.");
+                    muted(ui, t!("Try another keyword or another tag."));
                 });
                 return;
             }
@@ -1106,18 +1125,14 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
     ui.painter().text(
         egui::pos2(x, top + 24.0),
         Align2::LEFT_TOP,
-        french_date(doc.created_at),
+        long_date(doc.created_at),
         FontId::proportional(10.5),
         colors::MUTED,
     );
     ui.painter().text(
         egui::pos2(x, top + 45.0),
         Align2::LEFT_TOP,
-        format!(
-            "{} page{}",
-            doc.pages.len(),
-            if doc.pages.len() > 1 { "s" } else { "" }
-        ),
+        page_count(doc.pages.len()),
         FontId::proportional(10.5),
         colors::MUTED,
     );
@@ -1224,7 +1239,7 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
     response.context_menu(|ui| {
         ui.set_min_width(230.0);
         if many {
-            ui.label(egui::RichText::new(format!("{} documents sélectionnés", targets.len())).color(colors::MUTED));
+            ui.label(egui::RichText::new(t!("{count} documents selected", count = targets.len())).color(colors::MUTED));
             ui.separator();
         }
         // Étiquettes : ajouter celles qui manquent à au moins un document,
@@ -1237,16 +1252,16 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
             .iter()
             .filter(|t| targets.iter().any(|d| d.tags.iter().any(|x| x.id == t.id)))
             .collect();
-        ui.menu_button("Ajouter une étiquette", |ui| {
+        ui.menu_button(t!("Add a tag"), |ui| {
             ui.set_min_width(200.0);
             let mut draft: String = ui.data(|d| d.get_temp(draft_id)).unwrap_or_default();
             let field = ui.add(
                 egui::TextEdit::singleline(&mut draft)
-                    .hint_text("Nouvelle étiquette…")
+                    .hint_text(t!("New tag…"))
                     .desired_width(180.0),
             );
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if (ui.add_enabled(!draft.trim().is_empty(), egui::Button::new("Créer et ajouter")).clicked() || enter)
+            if (ui.add_enabled(!draft.trim().is_empty(), egui::Button::new(t!("Create and add"))).clicked() || enter)
                 && !draft.trim().is_empty()
             {
                 new_tag = Some(draft.trim().to_string());
@@ -1257,7 +1272,7 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
             ui.separator();
             egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 if tag_addable.is_empty() {
-                    ui.label(egui::RichText::new("Aucune autre étiquette.").color(colors::MUTED));
+                    ui.label(egui::RichText::new(t!("No other tag.")).color(colors::MUTED));
                 }
                 for tag in &tag_addable {
                     let text = egui::RichText::new(&tag.name).color(readable_on(tag_color(tag), colors::SURFACE));
@@ -1269,7 +1284,7 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
             });
         });
         if !tag_removable.is_empty() {
-            ui.menu_button("Retirer une étiquette", |ui| {
+            ui.menu_button(t!("Remove a tag"), |ui| {
                 ui.set_min_width(200.0);
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                     for tag in &tag_removable {
@@ -1293,12 +1308,12 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
             .iter()
             .filter(|c| targets.iter().any(|t| t.collections.iter().any(|d| d.id == c.id)))
             .collect();
-        ui.menu_button("Ajouter à une collection", |ui| {
+        ui.menu_button(t!("Add to a collection"), |ui| {
             ui.set_min_width(200.0);
             if collections.is_empty() {
-                ui.label(egui::RichText::new("Aucune collection pour l’instant.").color(colors::MUTED));
+                ui.label(egui::RichText::new(t!("No collection yet.")).color(colors::MUTED));
             } else if addable.is_empty() {
-                ui.label(egui::RichText::new("Déjà dans toutes les collections.").color(colors::MUTED));
+                ui.label(egui::RichText::new(t!("Already in every collection.")).color(colors::MUTED));
             }
             for collection in &addable {
                 let text = egui::RichText::new(&collection.name)
@@ -1309,13 +1324,13 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
                 }
             }
             ui.separator();
-            if ui.button("Nouvelle collection…").clicked() {
+            if ui.button(t!("New collection…")).clicked() {
                 open_dialog = true;
                 ui.close();
             }
         });
         if !removable.is_empty() {
-            ui.menu_button("Retirer d’une collection", |ui| {
+            ui.menu_button(t!("Remove from a collection"), |ui| {
                 ui.set_min_width(200.0);
                 for collection in &removable {
                     let text = egui::RichText::new(&collection.name)
@@ -1327,19 +1342,19 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
                 }
             });
         }
-        if !many && ui.button("Collections du document…").clicked() {
+        if !many && ui.button(t!("Collections of the document…")).clicked() {
             open_dialog = true;
             ui.close();
         }
         ui.separator();
-        if many && ui.button(format!("Fusionner les {} documents…", targets.len())).clicked() {
+        if many && ui.button(t!("Merge the {count} documents…", count = targets.len())).clicked() {
             merge = true;
             ui.close();
         }
         let label = if many {
-            format!("Supprimer les {} documents…", targets.len())
+            t!("Delete the {count} documents…", count = targets.len())
         } else {
-            "Supprimer le document…".to_string()
+            t!("Delete the document…").to_string()
         };
         if ui.button(egui::RichText::new(label).color(Color32::from_rgb(176, 48, 48))).clicked() {
             delete = true;
@@ -1347,16 +1362,17 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
         }
     });
     let ids: Vec<String> = targets.iter().map(|t| t.id.clone()).collect();
-    let what = if many { format!("{} documents", targets.len()) } else { "Document".to_string() };
+    let count = targets.len();
     if let Some((collection, inside)) = toggle {
         for target in &targets {
             app.set_in_collection(&target.id, &collection, inside);
         }
         app.notify(
-            if inside {
-                format!("{what} ajouté(s) à la collection « {} ».", collection.name)
-            } else {
-                format!("{what} retiré(s) de la collection « {} ».", collection.name)
+            match (inside, many) {
+                (true, true) => t!("{count} documents added to the collection “{name}”.", count = count, name = collection.name),
+                (true, false) => t!("Document added to the collection “{name}”.", name = collection.name),
+                (false, true) => t!("{count} documents removed from the collection “{name}”.", count = count, name = collection.name),
+                (false, false) => t!("Document removed from the collection “{name}”.", name = collection.name),
             },
             false,
         );
@@ -1368,16 +1384,17 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
                 app.tags = app.store.all_tags().unwrap_or_default();
                 tag_toggle = Some((tag, true));
             }
-            Err(error) => app.notify(format!("Création impossible : {error}"), true),
+            Err(error) => app.notify(t!("Could not create: {error}", error = error), true),
         }
     }
     if let Some((tag, on)) = tag_toggle {
         app.set_tag_on(&ids, &tag, on);
         app.notify(
-            if on {
-                format!("{what} : étiquette « {} » ajoutée.", tag.name)
-            } else {
-                format!("{what} : étiquette « {} » retirée.", tag.name)
+            match (on, many) {
+                (true, true) => t!("{count} documents: tag “{name}” added.", count = count, name = tag.name),
+                (true, false) => t!("Document: tag “{name}” added.", name = tag.name),
+                (false, true) => t!("{count} documents: tag “{name}” removed.", count = count, name = tag.name),
+                (false, false) => t!("Document: tag “{name}” removed.", name = tag.name),
             },
             false,
         );
@@ -1414,15 +1431,15 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
 
 fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        label(ui, "COLLECTIONS", 10.0, colors::MUTED);
+        label(ui, t!("COLLECTIONS"), 10.0, colors::MUTED);
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            if subtle(ui, "+ Nouvelle").clicked() {
+            if subtle(ui, t!("+ New")).clicked() {
                 app.collection_management = true;
             }
         });
     });
     space(ui, 12.0);
-    if app.collection_filter.is_some() && outline(ui, "Tous les documents  ×").clicked() {
+    if app.collection_filter.is_some() && outline(ui, t!("All documents  ×")).clicked() {
         app.collection_filter = None;
     }
     let collections = app.collections.clone();
@@ -1471,16 +1488,35 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
             }
             space(ui, 24.0);
             if app.collections.is_empty() {
-                muted(ui, "Une collection regroupe des documents choisis à la main, quelles que soient leurs étiquettes.");
+                muted(ui, t!("A collection groups documents chosen by hand, whatever their tags."));
                 space(ui, 8.0);
             }
-            muted(ui, "Cliquez sur une collection pour y limiter la liste et la recherche. Clic droit sur un document : « Ajouter à une collection ». Dans la recherche, @nom désigne une collection.");
+            muted(ui, t!("Click a collection to limit the list and the search to it. Right-click a document: “Add to a collection”. In the search, @name refers to a collection."));
             space(ui, 12.0);
-            if outline(ui, "Gérer les collections").clicked() {
+            if outline(ui, t!("Manage collections")).clicked() {
                 app.collection_management = true;
             }
         });
 }
+/// Langue(s) de reconnaissance OCR, dans la langue de l'interface.
+pub fn ocr_language_name(language: crate::model::OcrLanguage) -> &'static str {
+    use crate::model::OcrLanguage;
+    match language {
+        OcrLanguage::FrenchAndEnglish => t!("French + English"),
+        OcrLanguage::French => t!("French"),
+        OcrLanguage::English => t!("English"),
+    }
+}
+
+/// « 1 page », « 3 pages » dans la langue de l'interface.
+pub fn page_count(count: usize) -> String {
+    if count == 1 {
+        t!("1 page").to_string()
+    } else {
+        t!("{count} pages", count = count)
+    }
+}
+
 fn truncate(text: &str, length: usize) -> String {
     if text.chars().count() > length {
         format!("{}…", text.chars().take(length - 1).collect::<String>())
@@ -1491,15 +1527,15 @@ fn truncate(text: &str, length: usize) -> String {
 
 fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        label(ui, "ÉTIQUETTES", 10.0, colors::MUTED);
+        label(ui, t!("TAGS"), 10.0, colors::MUTED);
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            if subtle(ui, "+ Nouveau").clicked() {
+            if subtle(ui, t!("+ New")).clicked() {
                 app.tag_management = true;
             }
         });
     });
     space(ui, 12.0);
-    if app.tag_filter.is_some() && outline(ui, "Toutes les étiquettes  ×").clicked() {
+    if app.tag_filter.is_some() && outline(ui, t!("All tags  ×")).clicked() {
         app.tag_filter = None;
     }
     let tags = app.tags.clone();
@@ -1555,9 +1591,9 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
         }
     }
     space(ui, 24.0);
-    muted(ui, "Cliquez sur une étiquette pour filtrer vos documents.");
+    muted(ui, t!("Click a tag to filter your documents."));
     space(ui, 12.0);
-    if outline(ui, "Gérer les étiquettes").clicked() {
+    if outline(ui, t!("Manage tags")).clicked() {
         app.tag_management = true;
     }
         });
@@ -1624,7 +1660,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 response.request_focus();
             } else {
                 let response = heading(ui, &truncate(&doc.title, title_chars), 19.0)
-                    .on_hover_text(format!("{}\nDouble-clic pour renommer", doc.title));
+                    .on_hover_text(format!("{}\n{}", doc.title, t!("Double-click to rename")));
                 if response.double_clicked() {
                     app.title_draft = doc.title.clone();
                     app.editing_title = true;
@@ -1636,36 +1672,31 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 ui.spacing_mut().button_padding.x = 3.0;
                 muted(
                     ui,
-                    format!(
-                        "{}  ·  {} page{}",
-                        french_date(doc.created_at),
-                        doc.pages.len(),
-                        if doc.pages.len() > 1 { "s" } else { "" }
-                    ),
+                    format!("{}  ·  {}", long_date(doc.created_at), page_count(doc.pages.len())),
                 );
                 for tag in doc.tags.iter().take(4) {
                     pill(ui, &tag.name, tag_color(tag), true);
                 }
                 let selection = selection_for(app, &doc.id).len();
-                let tag_text = if selection > 1 { format!("+ Étiquette ({selection} docs)") } else { "+ Étiquette".to_string() };
+                let tag_text = if selection > 1 { t!("+ Tag ({count} docs)", count = selection) } else { t!("+ Tag").to_string() };
                 if subtle(ui, &tag_text).clicked() {
                     app.tag_modal = true;
                 }
                 // Collections : un seul bouton compact (« @Maison +1 » ou « + Collection »).
                 let text = if selection > 1 {
-                    format!("+ Collection ({selection} docs)")
+                    t!("+ Collection ({count} docs)", count = selection)
                 } else {
                     match doc.collections.split_first() {
                     Some((first, rest)) if rest.is_empty() => format!("@{}", truncate(&first.name, 18)),
                     Some((first, rest)) => format!("@{} +{}", truncate(&first.name, 14), rest.len()),
-                    None => "+ Collection".to_string(),
+                    None => t!("+ Collection").to_string(),
                     }
                 };
                 let names = doc.collections.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ");
                 let hover = if names.is_empty() {
-                    "Ajouter ce document à une collection".to_string()
+                    t!("Add this document to a collection").to_string()
                 } else {
-                    format!("Collections : {names}")
+                    t!("Collections: {names}", names = names)
                 };
                 if subtle(ui, &text).on_hover_text(hover).clicked() {
                     app.collection_target = Some(doc.id.clone());
@@ -1673,26 +1704,26 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             });
         });
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            if outline(ui, "Actions")
-                .on_hover_text("Plus d'actions")
+            if outline(ui, t!("Actions"))
+                .on_hover_text(t!("More actions"))
                 .clicked()
             {
                 app.more_menu = true;
             }
-            if outline(ui, "Exporter en PDF").clicked() {
+            if outline(ui, t!("Export as PDF")).clicked() {
                 app.export_modal = true;
             }
             let useful = app.native_export_useful();
             let clicked = ui
-                .add_enabled_ui(useful, |ui| outline(ui, "Exporter format natif"))
+                .add_enabled_ui(useful, |ui| outline(ui, t!("Export native format")))
                 .inner
-                .on_hover_text("Copie à l'identique du ou des fichiers importés (Word, ODT, images…)")
-                .on_disabled_hover_text("Document importé en PDF : son original s'ouvre avec Actions › Ouvrir le fichier original.")
+                .on_hover_text(t!("Exact copy of the imported file(s) (Word, ODT, images…)"))
+                .on_disabled_hover_text(t!("Document imported as PDF: its original opens with Actions › Open the original file."))
                 .clicked();
             if clicked {
                 app.export_native();
             }
-            if primary(ui, "Scanner", true).clicked() {
+            if primary(ui, t!("Scan"), true).clicked() {
                 app.open_scan_modal();
             }
             let width = ui.min_rect().width();
@@ -1744,7 +1775,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             |ui| {
                 ui.set_width(rail_width);
                 ui.set_height(body_height);
-                label(ui, "PAGES DU DOCUMENT", 9.5, if app.arrows_on_documents { colors::MUTED } else { colors::PRIMARY });
+                label(ui, t!("DOCUMENT PAGES"), 9.5, if app.arrows_on_documents { colors::MUTED } else { colors::PRIMARY });
                 // Coche « Filtre » : ne garder que les vignettes des pages touchées par la recherche.
                 let hits: Vec<bool> = doc
                     .pages
@@ -1754,16 +1785,16 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 let hit_count = hits.iter().filter(|h| **h).count();
                 let searching = !search_terms.is_empty();
                 let filter_text = if searching {
-                    format!("Filtre ({hit_count}/{})", doc.pages.len())
+                    t!("Filter ({found}/{total})", found = hit_count, total = doc.pages.len())
                 } else {
-                    "Filtre".to_string()
+                    t!("Filter").to_string()
                 };
                 ui.add_enabled_ui(searching, |ui| {
                     ui.checkbox(&mut app.rail_filter, egui::RichText::new(filter_text).size(11.0))
                 })
                 .inner
-                .on_hover_text("N'afficher que les vignettes des pages qui contiennent un mot recherché. Les pages du document restent toutes consultables à droite.")
-                .on_disabled_hover_text("Saisir une recherche pour filtrer les vignettes.");
+                .on_hover_text(t!("Only show the thumbnails of the pages that contain a searched word. All the pages of the document can still be viewed on the right."))
+                .on_disabled_hover_text(t!("Type a search to filter the thumbnails."));
                 let filtering = searching && app.rail_filter;
                 space(ui, 6.0);
                 egui::ScrollArea::vertical()
@@ -1772,7 +1803,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                     .max_height(body_height - 52.0)
                     .show(ui, |ui| {
                         if filtering && hit_count == 0 {
-                            muted(ui, "Aucune page ne contient les mots recherchés.");
+                            muted(ui, t!("No page contains the searched words."));
                         }
                         // Glisser une vignette : verticalement dans la colonne, elle change
                         // de place ; sortie de la colonne, elle part en PDF vers une autre
@@ -1850,7 +1881,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                             response.context_menu(|ui| {
                                 ui.set_min_width(180.0);
                                 if ui
-                                    .button(egui::RichText::new(format!("Supprimer la page {}…", i + 1)).color(Color32::from_rgb(176, 48, 48)))
+                                    .button(egui::RichText::new(t!("Delete page {number}…", number = i + 1)).color(Color32::from_rgb(176, 48, 48)))
                                     .clicked()
                                 {
                                     delete_page = true;
@@ -1980,15 +2011,15 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                         let zoom_steps = [1.0_f32, 1.5, 2.0, 3.0, 4.0];
                         let fit_name = |z: f32| {
                             if (z - 1.0).abs() < 0.01 {
-                                "Largeur".to_string()
+                                t!("Width").to_string()
                             } else if (z - whole_page).abs() < 0.01 {
-                                "Page entière".to_string()
+                                t!("Whole page").to_string()
                             } else {
                                 format!("{:.0} %", z * 100.0)
                             }
                         };
                         ui.horizontal(|ui| {
-                            if outline(ui, "−").on_hover_text("Dézoomer").clicked() {
+                            if outline(ui, "−").on_hover_text(t!("Zoom out")).clicked() {
                                 app.preview_zoom = zoom_steps
                                     .iter()
                                     .rev()
@@ -1997,33 +2028,33 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                     .unwrap_or(whole_page);
                             }
                             label(ui, fit_name(app.preview_zoom), 12.0, colors::TEXT);
-                            if outline(ui, "+").on_hover_text("Zoomer (aussi : Ctrl + molette, double-clic)").clicked() {
+                            if outline(ui, "+").on_hover_text(t!("Zoom in (also: Ctrl + wheel, double-click)")).clicked() {
                                 app.preview_zoom = zoom_steps
                                     .iter()
                                     .copied()
                                     .find(|z| *z > app.preview_zoom + 0.01)
                                     .unwrap_or(4.0);
                             }
-                            if (app.preview_zoom - 1.0).abs() > 0.01 && subtle(ui, "Largeur").clicked() {
+                            if (app.preview_zoom - 1.0).abs() > 0.01 && subtle(ui, t!("Width")).clicked() {
                                 app.preview_zoom = 1.0;
                             }
                             if whole_page < 0.99
                                 && (app.preview_zoom - whole_page).abs() > 0.01
-                                && subtle(ui, "Page entière").clicked()
+                                && subtle(ui, t!("Whole page")).clicked()
                             {
                                 app.preview_zoom = whole_page;
                             }
                             if !focus {
                                 // Boutons OCR sur la même ligne que le zoom (gain de hauteur).
                                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                    if outline(ui, "Relire le texte")
-                                        .on_hover_text("Lancer la reconnaissance de cette page")
+                                    if outline(ui, t!("Re-read the text"))
+                                        .on_hover_text(t!("Run text recognition on this page"))
                                         .clicked()
                                     {
                                         app.spawn_ocr(true);
                                     }
-                                    if outline(ui, "✓  Texte OCR")
-                                        .on_hover_text("Afficher et modifier le texte de cette page")
+                                    if outline(ui, t!("✓  OCR text"))
+                                        .on_hover_text(t!("Show and edit the text of this page"))
                                         .clicked()
                                     {
                                         app.ocr_view = true;
@@ -2033,18 +2064,18 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                             if focus {
                                 // Mode lecture : navigation et sortie regroupées sur la même ligne.
                                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                    if outline(ui, "Quitter le plein écran")
-                                        .on_hover_text("Revenir à l'affichage normal (Échap ou F11)")
+                                    if outline(ui, t!("Exit full screen"))
+                                        .on_hover_text(t!("Back to the normal view (Esc or F11)"))
                                         .clicked()
                                     {
                                         app.fullscreen = false;
                                     }
                                     ui.add_space(14.0);
-                                    if outline(ui, "→").on_hover_text("Page suivante").clicked() {
+                                    if outline(ui, "→").on_hover_text(t!("Next page")).clicked() {
                                         app.page_index = (app.page_index + 1).min(doc.pages.len() - 1);
                                     }
                                     label(ui, format!("{} / {}", index + 1, doc.pages.len()), 12.5, colors::TEXT);
-                                    if outline(ui, "←").on_hover_text("Page précédente").clicked() {
+                                    if outline(ui, "←").on_hover_text(t!("Previous page")).clicked() {
                                         app.page_index = app.page_index.saturating_sub(1);
                                     }
                                 });
@@ -2156,11 +2187,11 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                 .collect::<Vec<_>>()
                                 .join(" ");
                             ui.horizontal_wrapped(|ui| {
-                                label(ui, "Texte détecté", 10.5, colors::GREEN);
+                                label(ui, t!("Text detected"), 10.5, colors::GREEN);
                                 label(ui, truncate(&text, 100), 10.5, colors::MUTED);
                             });
                         } else {
-                            muted(ui, "Aucun texte détecté · lancez la reconnaissance OCR");
+                            muted(ui, t!("No text detected · run OCR recognition"));
                         }
                         }
             },
@@ -2173,7 +2204,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
     line(ui);
     space(ui, 9.0);
     ui.horizontal(|ui| {
-        if outline(ui, "←  Précédente").clicked() {
+        if outline(ui, t!("←  Previous")).clicked() {
             app.page_index = app.page_index.saturating_sub(1);
         }
         ui.add_space(7.0);
@@ -2184,22 +2215,22 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             colors::TEXT,
         );
         ui.add_space(7.0);
-        if outline(ui, "Suivante  →").clicked() {
+        if outline(ui, t!("Next  →")).clicked() {
             app.page_index = (app.page_index + 1).min(doc.pages.len() - 1);
         }
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            if outline(ui, "Actions")
-                .on_hover_text("Supprimer le document")
+            if outline(ui, t!("Actions"))
+                .on_hover_text(t!("Delete the document"))
                 .clicked()
             {
                 app.delete_page_modal = false;
                 app.delete_modal = true;
             }
-            if primary(ui, "Édition  Éditer la page", true).clicked() {
+            if primary(ui, t!("Edit the page"), true).clicked() {
                 app.editor = true;
             }
-            if subtle(ui, "[ ]  Plein écran")
-                .on_hover_text("Document seul, sur tout l'écran (F11 ; Échap pour quitter)")
+            if subtle(ui, t!("[ ]  Full screen"))
+                .on_hover_text(t!("Document only, on the whole screen (F11; Esc to exit)"))
                 .clicked()
             {
                 app.fullscreen = !app.fullscreen;
@@ -2213,21 +2244,21 @@ fn empty_document(ui: &mut egui::Ui) {
         ui.add_space(170.0);
         label(ui, "Papier", 48.0, colors::PRIMARY);
         space(ui, 16.0);
-        heading(ui, "Bienvenue dans Papier", 27.0);
+        heading(ui, t!("Welcome to Papier"), 27.0);
         space(ui, 10.0);
-        muted(ui, "Créez votre premier document pour commencer à classer.");
+        muted(ui, t!("Create your first document to start filing."));
     });
 }
 fn empty_pages(ui: &mut egui::Ui) {
     ui.vertical_centered(|ui| {
         space(ui, 140.0);
-        label(ui, "Document", 48.0, colors::MUTED);
+        label(ui, t!("Document"), 48.0, colors::MUTED);
         space(ui, 14.0);
-        heading(ui, "Ce document est encore vide", 20.0);
+        heading(ui, t!("This document is still empty"), 20.0);
         space(ui, 8.0);
         muted(
             ui,
-            "Utilisez « Scanner » ou le bouton + pour ajouter des pages.",
+            t!("Use “Scan” or the + button to add pages."),
         );
     });
 }
@@ -2294,53 +2325,53 @@ fn editor(app: &mut Papier, ui: &mut egui::Ui) {
     }
     let index = app.page_index;
     ui.horizontal(|ui| {
-        if outline(ui, "←  Retour au document").clicked() {
+        if outline(ui, t!("←  Back to the document")).clicked() {
             app.editor = false;
         }
         ui.add_space(14.0);
-        heading(ui, "Éditer la page", 25.0);
+        heading(ui, t!("Edit the page"), 25.0);
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            if primary(ui, "Terminer", true).clicked() {
+            if primary(ui, t!("Done"), true).clicked() {
                 app.editor = false;
             }
         });
     });
     space(ui, 10.0);
-    muted(ui,"Les modifications sont enregistrées sur cet appareil. La page d’origine reste dans votre dossier de travail.");
+    muted(ui, t!("Changes are saved on this device. The original page stays in your working folder."));
     space(ui, 22.0);
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_width(215.0);
-            heading(ui, "Outils de la page", 15.0);
+            heading(ui, t!("Page tools"), 15.0);
             space(ui, 18.0);
-            if primary(ui, "Pivoter à droite", true).clicked() {
+            if primary(ui, t!("Rotate right"), true).clicked() {
                 rotate(app, 90);
             }
-            if outline(ui, "Pivoter à gauche").clicked() {
+            if outline(ui, t!("Rotate left")).clicked() {
                 rotate(app, 270);
             }
             space(ui, 20.0);
-            label(ui, "ROGNER LA PAGE", 10.0, colors::MUTED);
+            label(ui, t!("CROP THE PAGE"), 10.0, colors::MUTED);
             space(ui, 6.0);
             muted(
                 ui,
-                "Définissez les bords à conserver, en pourcentage de la page.",
+                t!("Set the edges to keep, as a percentage of the page."),
             );
             space(ui, 8.0);
-            if primary(ui, "Rogner les marges blanches", true)
-                .on_hover_text("Détecte et retire les bords blancs du scan sur cette page")
+            if primary(ui, t!("Crop the white margins"), true)
+                .on_hover_text(t!("Detects and removes the white edges of the scan on this page"))
                 .clicked()
             {
                 auto_crop(app, &[index]);
             }
             if doc.pages.len() > 1
-                && outline(ui, "Rogner toutes les pages").on_hover_text("Même traitement sur chaque page du document").clicked()
+                && outline(ui, t!("Crop all pages")).on_hover_text(t!("Same treatment on every page of the document")).clicked()
             {
                 auto_crop(app, &(0..doc.pages.len()).collect::<Vec<_>>());
             }
             space(ui, 6.0);
             let mut crop_changed = false;
-            for (name, i) in [("Gauche", 0), ("Haut", 1), ("Droite", 2), ("Bas", 3)] {
+            for (name, i) in [(t!("Left"), 0), (t!("Top"), 1), (t!("Right"), 2), (t!("Bottom"), 3)] {
                 space(ui, 8.0);
                 ui.horizontal(|ui| {
                     label(ui, name, 12.0, colors::TEXT);
@@ -2372,7 +2403,7 @@ fn editor(app: &mut Papier, ui: &mut egui::Ui) {
                 app.persist_selected();
             }
             space(ui, 12.0);
-            if outline(ui, "Réinitialiser le cadrage").clicked() {
+            if outline(ui, t!("Reset the cropping")).clicked() {
                 if let Some(id) = app
                     .selected_doc_mut()
                     .and_then(|d| d.pages.get_mut(index))
@@ -2388,14 +2419,14 @@ fn editor(app: &mut Papier, ui: &mut egui::Ui) {
             space(ui, 28.0);
             line(ui);
             space(ui, 18.0);
-            if outline(ui, "Supprimer cette page").clicked() {
+            if outline(ui, t!("Delete this page")).clicked() {
                 app.delete_page_modal = true;
                 app.delete_modal = true;
             }
             space(ui, 10.0);
             muted(
                 ui,
-                "Vous pouvez aussi modifier le texte reconnu depuis la vue du document.",
+                t!("You can also edit the recognized text from the document view."),
             );
         });
         ui.add_space(38.0);
@@ -2422,7 +2453,7 @@ fn editor(app: &mut Papier, ui: &mut egui::Ui) {
                     .paint_at(ui, rect);
                 crop_canvas(app, ui, rect, area, &response, index);
                 space(ui, 8.0);
-                muted(ui, "Faites glisser un bord ou un coin du cadre, déplacez-le, ou tracez un nouveau cadre sur la page.");
+                muted(ui, t!("Drag an edge or a corner of the frame, move it, or draw a new frame on the page."));
             }
         });
     });
@@ -2454,18 +2485,18 @@ fn ocr_view(app: &mut Papier, ui: &mut egui::Ui) {
     let index = app.page_index.min(doc.pages.len() - 1);
     app.page_index = index;
     ui.horizontal(|ui| {
-        if outline(ui, "←  Retour au document").clicked() {
+        if outline(ui, t!("←  Back to the document")).clicked() {
             app.ocr_view = false;
         }
-        heading(ui, "Texte reconnu", 25.0);
+        heading(ui, t!("Recognized text"), 25.0);
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            if primary(ui, "Relire cette page", true).clicked() {
+            if primary(ui, t!("Re-read this page"), true).clicked() {
                 app.spawn_ocr(true);
             }
         });
     });
     space(ui, 10.0);
-    muted(ui,"Corrigez le texte si nécessaire. Il sera utilisé par la recherche et l’export PDF avec texte.");
+    muted(ui, t!("Correct the text if needed. It will be used by the search and by the PDF export with text."));
     space(ui, 20.0);
     // L'image et le texte défilent chacun dans la hauteur restante de la fenêtre.
     let body_height = ui.available_height().max(200.0);
@@ -2502,7 +2533,7 @@ fn ocr_view(app: &mut Papier, ui: &mut egui::Ui) {
             egui::Layout::top_down(Align::LEFT),
             |ui| {
                 ui.set_width(right_width);
-                heading(ui, &format!("Page {}", index + 1), 16.0);
+                heading(ui, &t!("Page {number}", number = index + 1), 16.0);
                 space(ui, 10.0);
                 // Place gardée sous le texte pour le compteur de caractères.
                 let text_height = (body_height - 75.0).max(120.0);
@@ -2532,7 +2563,11 @@ fn ocr_view(app: &mut Papier, ui: &mut egui::Ui) {
                 space(ui, 10.0);
                 muted(
                     ui,
-                    format!("{} caractères · français + anglais", characters),
+                    t!(
+                        "{count} characters · {language}",
+                        count = characters,
+                        language = ocr_language_name(app.ocr_language).to_lowercase()
+                    ),
                 );
             },
         );
@@ -2542,8 +2577,8 @@ fn ocr_view(app: &mut Papier, ui: &mut egui::Ui) {
 fn modals(app: &mut Papier, ctx: &egui::Context) {
     if app.new_document_modal {
         let mut open = true;
-        dialog(ctx, "Nouveau document", &mut open, |ui| {
-            muted(ui, "Donnez un nom à votre nouveau document.");
+        dialog(ctx, t!("New document"), &mut open, |ui| {
+            muted(ui, t!("Give your new document a name."));
             space(ui, 18.0);
             ui.add(
                 egui::TextEdit::singleline(&mut app.new_document_name).desired_width(f32::INFINITY),
@@ -2552,7 +2587,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             ui.horizontal(|ui| {
                 if primary(
                     ui,
-                    "Créer le document",
+                    t!("Create the document"),
                     !app.new_document_name.trim().is_empty(),
                 )
                 .clicked()
@@ -2578,14 +2613,14 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
         // Sélection multiple : la fenêtre agit sur tous les documents choisis.
         let ids = app.selected.clone().map(|id| selection_for(app, &id)).unwrap_or_default();
         let many = ids.len() > 1;
-        let title = if many { format!("Étiquettes de {} documents", ids.len()) } else { "Étiquettes du document".to_string() };
+        let title = if many { t!("Tags of {count} documents", count = ids.len()) } else { t!("Tags of the document").to_string() };
         dialog(ctx, &title, &mut open, |ui| {
             muted(
                 ui,
                 if many {
-                    "Cliquez sur une étiquette pour l’ajouter à tous les documents choisis (ou la leur retirer s’ils l’ont tous). ✓ tous, – certains."
+                    t!("Click a tag to add it to all the chosen documents (or to remove it if they all have it). ✓ all, – some.")
                 } else {
-                    "Cliquez sur une étiquette pour l’ajouter ou la retirer."
+                    t!("Click a tag to add or remove it.")
                 },
             );
             space(ui, 16.0);
@@ -2626,11 +2661,11 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 18.0);
             line(ui);
             space(ui, 15.0);
-            label(ui, "NOUVELLE ÉTIQUETTE", 10.0, colors::MUTED);
+            label(ui, t!("NEW TAG"), 10.0, colors::MUTED);
             space(ui, 10.0);
             ui.add(
                 egui::TextEdit::singleline(&mut app.tag_draft)
-                    .hint_text("Nom de l’étiquette")
+                    .hint_text(t!("Tag name"))
                     .desired_width(f32::INFINITY),
             );
             space(ui, 12.0);
@@ -2655,7 +2690,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 }
             });
             space(ui, 20.0);
-            if primary(ui, "Créer et ajouter", !app.tag_draft.trim().is_empty()).clicked() {
+            if primary(ui, t!("Create and add"), !app.tag_draft.trim().is_empty()).clicked() {
                 let name = app.tag_draft.trim().to_string();
                 match app.store.create_tag(&name, PALETTE[app.tag_color]) {
                     Ok(tag) => {
@@ -2680,17 +2715,17 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     }
     if app.scan_modal {
         let mut open = true;
-        dialog(ctx, "Scanner un document", &mut open, |ui| {
+        dialog(ctx, t!("Scan a document"), &mut open, |ui| {
             ui.set_min_width(500.0);
             muted(
                 ui,
-                "Numérisez une ou plusieurs pages avec votre scanner Windows.",
+                t!("Scan one or more pages with your Windows scanner."),
             );
             space(ui, 22.0);
-            label(ui, "SCANNER", 10.0, colors::MUTED);
+            label(ui, t!("SCANNER"), 10.0, colors::MUTED);
             space(ui, 7.0);
             if app.scanners.is_empty() {
-                Frame::NONE.fill(colors::BACKGROUND).corner_radius(6).inner_margin(14).show(ui,|ui|{ui.horizontal(|ui|{if app.scanner_checking{ui.spinner();muted(ui,"Recherche des scanners Windows…");}else{label(ui,"i",14.0,colors::PRIMARY);muted(ui,"Aucun scanner Windows détecté. Vérifiez le branchement et le pilote.");}});});
+                Frame::NONE.fill(colors::BACKGROUND).corner_radius(6).inner_margin(14).show(ui,|ui|{ui.horizontal(|ui|{if app.scanner_checking{ui.spinner();muted(ui,t!("Looking for Windows scanners…"));}else{label(ui,"i",14.0,colors::PRIMARY);muted(ui,t!("No Windows scanner detected. Check the connection and the driver."));}});});
             } else {
                 let selected = app
                     .scanners
@@ -2713,19 +2748,19 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             let active_title = app.selected_doc().map(|d| d.title.clone());
             if let Some(title) = active_title {
                 space(ui, 18.0);
-                label(ui, "DESTINATION", 10.0, colors::MUTED);
+                label(ui, t!("DESTINATION"), 10.0, colors::MUTED);
                 space(ui, 7.0);
-                ui.radio_value(&mut app.scan_append, false, "Nouveau document");
+                ui.radio_value(&mut app.scan_append, false, t!("New document"));
                 ui.radio_value(
                     &mut app.scan_append,
                     true,
-                    format!("Ajouter au document actif « {title} »"),
+                    t!("Add to the active document “{title}”", title = title),
                 );
             } else {
                 app.scan_append = false;
             }
             space(ui, 18.0);
-            label(ui, "SOURCE", 10.0, colors::MUTED);
+            label(ui, t!("SOURCE"), 10.0, colors::MUTED);
             space(ui, 7.0);
             ui.horizontal(|ui| {
                 if app
@@ -2737,7 +2772,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                     ui.radio_value(
                         &mut app.scan_source,
                         ScanSource::Flatbed,
-                        "Plateau (une page)",
+                        t!("Flatbed (one page)"),
                     );
                 }
                 if app
@@ -2749,19 +2784,19 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                     ui.radio_value(
                         &mut app.scan_source,
                         ScanSource::Feeder,
-                        "Chargeur (plusieurs pages)",
+                        t!("Feeder (several pages)"),
                     );
                 }
             });
             space(ui, 18.0);
             ui.horizontal(|ui| {
-                if outline(ui, "Actualiser la liste").clicked() {
+                if outline(ui, t!("Refresh the list")).clicked() {
                     app.discover_scanners();
                 }
                 ui.add_space(12.0);
                 if primary(
                     ui,
-                    "Lancer la numérisation",
+                    t!("Start scanning"),
                     !app.scanners.is_empty() && !matches!(app.work, Work::Scanning(_)),
                 )
                 .clicked()
@@ -2774,23 +2809,24 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 ui.colored_label(colors::PRIMARY_DARK, error);
             }
             space(ui, 16.0);
-            if outline(ui, "Ouvrir l'appli Scanneur").clicked() {
+            if outline(ui, t!("Open the Windows Scan app")).clicked() {
                 #[cfg(target_os = "windows")]
                 if let Err(error) = std::process::Command::new("explorer.exe")
                     .arg("ms-scan:")
                     .spawn()
                 {
-                    app.scanner_error = Some(format!(
-                        "Impossible d'ouvrir l'application Scanneur : {error}"
+                    app.scanner_error = Some(t!(
+                        "Could not open the Windows Scan app: {error}",
+                        error = error
                     ));
                 }
             }
             space(ui, 10.0);
-            muted(ui, "Vous pouvez numériser dans l'application Microsoft Scanneur, puis glisser le fichier enregistré dans la fenêtre de Papier pour l'importer.");
+            muted(ui, t!("You can scan in Microsoft's Windows Scan app, then drag the saved file into the Papier window to import it."));
             space(ui, 16.0);
             muted(
                 ui,
-                "Scanner Windows · API moderne WinRT prioritaire, WIA uniquement en secours.",
+                t!("Windows scanner · modern WinRT API first, WIA only as a fallback."),
             );
         });
         if !open {
@@ -2799,20 +2835,20 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     }
     if app.export_modal {
         let mut open = true;
-        dialog(ctx, "Exporter le document", &mut open, |ui| {
-            heading(ui, "Un PDF prêt à partager", 18.0);
+        dialog(ctx, t!("Export the document"), &mut open, |ui| {
+            heading(ui, t!("A PDF ready to share"), 18.0);
             space(ui, 14.0);
-            muted(ui,"Toutes les pages seront exportées dans leur ordre actuel, avec les rotations et le cadrage appliqués.");
+            muted(ui, t!("All pages will be exported in their current order, with rotations and cropping applied."));
             space(ui, 17.0);
             ui.checkbox(
                 &mut app.export_searchable,
-                "Inclure une couche de texte OCR pour la recherche",
+                t!("Include an OCR text layer for searching"),
             );
             space(ui, 22.0);
             ui.horizontal(|ui| {
                 if primary(
                     ui,
-                    "Choisir l’emplacement et exporter",
+                    t!("Choose the location and export"),
                     app.selected_doc()
                         .map(|d| !d.pages.is_empty())
                         .unwrap_or(false),
@@ -2833,10 +2869,14 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
         let mut regenerate_titles = false;
         let mut repair_pdf = false;
         let mut storage_action: Option<&'static str> = None;
-        dialog_with_footer(ctx, "Préférences", &mut open, |ui| {
-            heading(ui, "Stockage des documents", 17.0);
+        dialog_with_footer(ctx, t!("Preferences"), &mut open, |ui| {
+            interface_language_settings(app, ui);
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 16.0);
+            heading(ui, t!("Document storage"), 17.0);
             space(ui, 10.0);
-            muted(ui, "La base de données, les pages et les fichiers d'origine importés sont rangés dans ce dossier.");
+            muted(ui, t!("The database, the pages and the imported original files are stored in this folder."));
             space(ui, 10.0);
             let root = app.root().to_path_buf();
             ui.add(
@@ -2852,17 +2892,17 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             }
             space(ui, 10.0);
             ui.horizontal(|ui| {
-                if outline(ui, "Ouvrir le dossier").clicked() {
+                if outline(ui, t!("Open the folder")).clicked() {
                     storage_action = Some("ouvrir");
                 }
-                if outline(ui, "Déplacer vers…")
-                    .on_hover_text("Copier la base dans un autre dossier, vérifier la copie, puis l'utiliser")
+                if outline(ui, t!("Move to…"))
+                    .on_hover_text(t!("Copy the database to another folder, check the copy, then use it"))
                     .clicked()
                 {
                     storage_action = Some("deplacer");
                 }
-                if outline(ui, "Ouvrir une autre base…")
-                    .on_hover_text("Utiliser une base Papier déjà présente dans un autre dossier")
+                if outline(ui, t!("Open another database…"))
+                    .on_hover_text(t!("Use a Papier database already present in another folder"))
                     .clicked()
                 {
                     storage_action = Some("autre");
@@ -2870,11 +2910,11 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             });
             if let Some(target) = app.storage_move_target.clone() {
                 space(ui, 12.0);
-                label(ui, format!("Nouveau dossier : {}", target.display()), 12.5, colors::TEXT);
+                label(ui, t!("New folder: {folder}", folder = target.display()), 12.5, colors::TEXT);
                 space(ui, 4.0);
-                muted(ui, format!(
-                    "{} document(s) seront copiés et vérifiés, puis Papier redémarrera sur ce dossier. L'ancien dossier est conservé tel quel : vous le supprimerez vous-même après vérification.",
-                    app.documents.len()
+                muted(ui, t!(
+                    "{count} document(s) will be copied and checked, then Papier will restart from this folder. The old folder is kept as is: you will delete it yourself after checking.",
+                    count = app.documents.len()
                 ));
                 if let Some(warning) = crate::storage::synced_folder_warning(&target) {
                     space(ui, 4.0);
@@ -2882,25 +2922,25 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 }
                 space(ui, 8.0);
                 ui.horizontal(|ui| {
-                    if primary(ui, "Copier et utiliser ce dossier", true).clicked() {
+                    if primary(ui, t!("Copy and use this folder"), true).clicked() {
                         storage_action = Some("confirmer-deplacement");
                     }
-                    if outline(ui, "Annuler").clicked() {
+                    if outline(ui, t!("Cancel")).clicked() {
                         storage_action = Some("annuler");
                     }
                 });
             }
             if let Some(target) = app.storage_switch_target.clone() {
                 space(ui, 12.0);
-                label(ui, format!("Base trouvée : {}", target.display()), 12.5, colors::TEXT);
+                label(ui, t!("Database found: {folder}", folder = target.display()), 12.5, colors::TEXT);
                 space(ui, 4.0);
-                muted(ui, "Papier va redémarrer sur cette base. La base actuelle n'est pas modifiée.");
+                muted(ui, t!("Papier will restart on this database. The current database is not modified."));
                 space(ui, 8.0);
                 ui.horizontal(|ui| {
-                    if primary(ui, "Utiliser cette base", true).clicked() {
+                    if primary(ui, t!("Use this database"), true).clicked() {
                         storage_action = Some("confirmer-autre");
                     }
-                    if outline(ui, "Annuler").clicked() {
+                    if outline(ui, t!("Cancel")).clicked() {
                         storage_action = Some("annuler");
                     }
                 });
@@ -2916,32 +2956,28 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
-            heading(ui, "Reconnaissance de texte (OCR)", 17.0);
+            heading(ui, t!("Text recognition (OCR)"), 17.0);
             space(ui, 12.0);
-            muted(ui, "Langues utilisées pour les nouvelles reconnaissances.");
+            muted(ui, t!("Languages used for new recognitions."));
             space(ui, 10.0);
             let language_before = app.ocr_language;
             egui::ComboBox::from_id_salt("lang")
-                .selected_text(match app.ocr_language {
-                    crate::model::OcrLanguage::FrenchAndEnglish => "Français + Anglais",
-                    crate::model::OcrLanguage::French => "Français",
-                    crate::model::OcrLanguage::English => "Anglais",
-                })
+                .selected_text(ocr_language_name(app.ocr_language))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut app.ocr_language,
                         crate::model::OcrLanguage::FrenchAndEnglish,
-                        "Français + Anglais",
+                        ocr_language_name(crate::model::OcrLanguage::FrenchAndEnglish),
                     );
                     ui.selectable_value(
                         &mut app.ocr_language,
                         crate::model::OcrLanguage::French,
-                        "Français",
+                        ocr_language_name(crate::model::OcrLanguage::French),
                     );
                     ui.selectable_value(
                         &mut app.ocr_language,
                         crate::model::OcrLanguage::English,
-                        "Anglais",
+                        ocr_language_name(crate::model::OcrLanguage::English),
                     );
                 });
             if app.ocr_language != language_before {
@@ -2950,19 +2986,19 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 16.0);
             ocr_engine_settings(app, ui);
             space(ui, 10.0);
-            muted(ui, "Le texte est traité localement, sans service en ligne.");
+            muted(ui, t!("The text is processed locally, without any online service."));
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
-            heading(ui, "Bibliothèque Paperwork", 17.0);
+            heading(ui, t!("Paperwork library"), 17.0);
             space(ui, 10.0);
-            muted(ui, "Importez les pages, le texte existant, les PDF et les étiquettes. Le dossier Paperwork n’est jamais modifié.");
+            muted(ui, t!("Import the pages, the existing text, the PDFs and the tags. The Paperwork folder is never modified."));
             space(ui, 10.0);
             ui.horizontal(|ui| {
-                if primary(ui, "Importer une bibliothèque Paperwork", app.paperwork_progress.is_none()).clicked() {
+                if primary(ui, t!("Import a Paperwork library"), app.paperwork_progress.is_none()).clicked() {
                     app.start_paperwork_import();
                 }
-                if app.paperwork_progress.is_some() && outline(ui, "Annuler").clicked() {
+                if app.paperwork_progress.is_some() && outline(ui, t!("Cancel")).clicked() {
                     app.cancel_paperwork_import();
                 }
             });
@@ -2970,7 +3006,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 space(ui, 10.0);
                 progress_bar(ui, done, total, "");
                 if let Some(current) = &app.paperwork_current {
-                    muted(ui, format!("Dossier en cours : {current}"));
+                    muted(ui, t!("Current folder: {folder}", folder = current));
                 }
             }
             if let Some(summary) = &app.paperwork_summary {
@@ -2980,15 +3016,15 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
-            heading(ui, "Relecture OCR", 17.0);
+            heading(ui, t!("OCR re-reading"), 17.0);
             space(ui, 10.0);
-            muted(ui, "Relit les copies de vos pages avec le moteur indiqué plus haut. Un nouveau texte remplace l’ancien seulement s’il contient davantage de lettres et de chiffres.");
+            muted(ui, t!("Re-reads the copies of your pages with the engine shown above. A new text replaces the old one only if it contains more letters and digits."));
             space(ui, 10.0);
-            muted(ui, "Chaque amélioration est enregistrée immédiatement. Les originaux Paperwork ne sont jamais modifiés.");
+            muted(ui, t!("Each improvement is saved immediately. The Paperwork originals are never modified."));
             space(ui, 14.0);
             if primary(
                 ui,
-                "Relire tous les documents importés de Paperwork",
+                t!("Re-read all the documents imported from Paperwork"),
                 app.ocr_reread_progress.is_none(),
             ).clicked() {
                 app.start_ocr_reread(crate::RereadScope::Paperwork);
@@ -2998,42 +3034,42 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 muted(ui, summary.clone());
             }
             space(ui, 12.0);
-            if outline(ui, "Régénérer les titres des documents importés").clicked() {
+            if outline(ui, t!("Regenerate the titles of imported documents")).clicked() {
                 regenerate_titles = true;
             }
             space(ui, 10.0);
-            muted(ui, "Les titres que vous avez modifiés à la main sont conservés.");
+            muted(ui, t!("The titles you changed by hand are kept."));
             space(ui, 12.0);
-            if outline(ui, "Réparer le texte des PDF importés").clicked() {
+            if outline(ui, t!("Repair the text of imported PDFs")).clicked() {
                 repair_pdf = true;
             }
             space(ui, 10.0);
-            muted(ui, "Les anciennes versions rangeaient tout le texte d’un PDF sur sa page 1. Chaque page reprend son propre texte, lu dans le PDF d’origine conservé.");
+            muted(ui, t!("Older versions put all the text of a PDF on its page 1. Each page gets back its own text, read from the original PDF that was kept."));
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
-            heading(ui, "Mises à jour", 17.0);
+            heading(ui, t!("Updates"), 17.0);
             space(ui, 10.0);
-            muted(ui, format!("Version installée : {}", crate::update::current_version()));
+            muted(ui, t!("Installed version: {version}", version = crate::update::current_version()));
             space(ui, 10.0);
             ui.horizontal(|ui| {
                 if ui
                     .add(egui::widgets::Button::selectable(
                         app.check_updates,
-                        "Vérifier au démarrage",
+                        t!("Check at startup"),
                     ))
                     .clicked()
                 {
                     app.toggle_check_updates();
                 }
-                if outline(ui, "Vérifier maintenant").clicked() {
+                if outline(ui, t!("Check now")).clicked() {
                     app.skipped_version = None;
                     app.start_update_check(true);
-                    app.notify("Recherche d’une nouvelle version…", false);
+                    app.notify(t!("Looking for a new version…"), false);
                 }
             });
             space(ui, 8.0);
-            muted(ui, "Papier interroge uniquement la page GitHub du projet. Chaque mise à jour est signée et vérifiée avant installation.");
+            muted(ui, t!("Papier only queries the project's GitHub page. Each update is signed and checked before installation."));
             space(ui, 16.0);
         }, |_| {});
         match storage_action {
@@ -3087,25 +3123,25 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     }
     if app.help_modal {
         let mut open = true;
-        dialog(ctx, "Bienvenue dans Papier", &mut open, |ui| {
-            heading(ui, "Vos papiers, bien rangés.", 20.0);
+        dialog(ctx, t!("Welcome to Papier"), &mut open, |ui| {
+            heading(ui, t!("Your papers, neatly filed."), 20.0);
             space(ui, 18.0);
             for (title, body) in [
                 (
-                    "1. Rassemblez",
-                    "Importez PDF, images et documents Word, OpenDocument, RTF ou texte, ou numérisez avec votre scanner. Chaque fichier d’origine est conservé.",
+                    t!("1. Gather"),
+                    t!("Import PDFs, images and Word, OpenDocument, RTF or text documents, or scan with your scanner. Each original file is kept."),
                 ),
                 (
-                    "2. Retrouvez",
-                    "L’OCR rend le texte de vos pages recherchable. Combinez les mots, #étiquette, @collection, OU et -exclure, ou ouvrez la recherche avancée.",
+                    t!("2. Find"),
+                    t!("OCR makes the text of your pages searchable. Combine words, #tag, @collection, OR and -exclude, or open the advanced search."),
                 ),
                 (
-                    "3. Classez",
-                    "Ajoutez des étiquettes colorées, regroupez vos documents en collections (clic droit), fusionnez-en plusieurs et réordonnez les pages par glisser.",
+                    t!("3. File"),
+                    t!("Add colored tags, group your documents into collections (right-click), merge several of them and reorder the pages by dragging."),
                 ),
                 (
-                    "4. Partagez",
-                    "Exportez en PDF ou au format d’origine, ou glissez un document ou une page hors de Papier pour le déposer en PDF.",
+                    t!("4. Share"),
+                    t!("Export as PDF or in the original format, or drag a document or a page out of Papier to drop it as a PDF."),
                 ),
             ] {
                 heading(ui, title, 14.0);
@@ -3115,7 +3151,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             }
             line(ui);
             space(ui, 12.0);
-            muted(ui, "Vos documents sont enregistrés sur cet ordinateur. Une copie de référence sur un NAS ou un disque externe peut être synchronisée et partagée entre deux PC (Préférences).");
+            muted(ui, t!("Your documents are saved on this computer. A reference copy on a NAS or an external drive can be synchronized and shared between two PCs (Preferences)."));
             space(ui, 18.0);
             version_history(ui);
         });
@@ -3125,14 +3161,14 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     }
     if app.collection_target.is_some() {
         let mut open = true;
-        dialog(ctx, "Collections du document", &mut open, |ui| document_collections(app, ui));
+        dialog(ctx, t!("Collections of the document"), &mut open, |ui| document_collections(app, ui));
         if !open {
             app.collection_target = None;
         }
     }
     if app.collection_management {
         let mut open = true;
-        dialog(ctx, "Gérer les collections", &mut open, |ui| collection_management(app, ui));
+        dialog(ctx, t!("Manage collections"), &mut open, |ui| collection_management(app, ui));
         if !open {
             app.collection_management = false;
             app.collection_edit = None;
@@ -3141,7 +3177,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     }
     if app.tag_management {
         let mut open = true;
-        dialog(ctx, "Gérer les étiquettes", &mut open, |ui| tag_management(app, ui));
+        dialog(ctx, t!("Manage tags"), &mut open, |ui| tag_management(app, ui));
         if !open {
             app.tag_management = false;
             app.tag_edit = None;
@@ -3155,24 +3191,24 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
         let mut open = true;
         let page_mode = app.delete_page_modal;
         let many = app.delete_many.clone();
-        let many_title = format!("Supprimer {} documents ?", many.len());
+        let many_title = t!("Delete {count} documents?", count = many.len());
         dialog(
             ctx,
             if page_mode {
-                "Supprimer cette page ?"
+                t!("Delete this page?")
             } else if !many.is_empty() {
                 &many_title
             } else {
-                "Supprimer ce document ?"
+                t!("Delete this document?")
             },
             &mut open,
             |ui| {
                 muted(
                     ui,
                     if page_mode {
-                        "Cette page et son texte associé seront retirés du document."
+                        t!("This page and its text will be removed from the document.")
                     } else {
-                        "Le document, ses pages, ses fichiers d’origine et ses associations d’étiquettes et de collections seront supprimés. Cette action est définitive."
+                        t!("The document, its pages, its original files and its tag and collection links will be deleted. This cannot be undone.")
                     },
                 );
                 if !page_mode && !many.is_empty() {
@@ -3182,31 +3218,31 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                         .iter()
                         .filter(|d| many.contains(&d.id))
                         .take(6)
-                        .map(|d| format!("« {} »", truncate(&d.title, 50)))
+                        .map(|d| t!("“{title}”", title = truncate(&d.title, 50)))
                         .collect();
                     for title in titles {
                         label(ui, title, 12.5, colors::TEXT);
                     }
                     if many.len() > 6 {
-                        muted(ui, format!("… et {} autre(s)", many.len() - 6));
+                        muted(ui, t!("… and {count} more", count = many.len() - 6));
                     }
                 } else if let Some(doc) = app.selected_doc() {
                     space(ui, 8.0);
                     let text = if page_mode {
-                        format!("Page {} sur {} de « {} »", app.page_index + 1, doc.pages.len(), truncate(&doc.title, 50))
+                        t!("Page {number} of {total} of “{title}”", number = app.page_index + 1, total = doc.pages.len(), title = truncate(&doc.title, 50))
                     } else {
-                        format!("« {} »", truncate(&doc.title, 60))
+                        t!("“{title}”", title = truncate(&doc.title, 60))
                     };
                     label(ui, text, 13.0, colors::TEXT);
                 }
                 space(ui, 22.0);
                 ui.horizontal(|ui| {
-                    if outline(ui, "Annuler").clicked() {
+                    if outline(ui, t!("Cancel")).clicked() {
                         app.delete_modal = false;
                         app.delete_page_modal = false;
                         app.delete_many.clear();
                     }
-                    if primary(ui, "Supprimer", true).clicked() {
+                    if primary(ui, t!("Delete"), true).clicked() {
                         if page_mode {
                             let removed = {
                                 let index = app.page_index;
@@ -3245,9 +3281,9 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                             }
                             app.page_index = 0;
                             if failed > 0 {
-                                app.notify(format!("{failed} document(s) n’ont pas pu être supprimés."), true);
+                                app.notify(t!("{count} document(s) could not be deleted.", count = failed), true);
                             } else {
-                                app.notify(format!("{} documents supprimés.", doomed.len()), false);
+                                app.notify(t!("{count} documents deleted.", count = doomed.len()), false);
                             }
                         } else if let Some(doc) = app.selected_doc().cloned() {
                             let _ = app.store.delete_document(&doc);
@@ -3271,14 +3307,40 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
 }
 
 /// Préférences : lieu de référence (NAS, disque externe).
+/// Préférences › Langue : automatique (langue du système) ou une des 5 langues.
+fn interface_language_settings(app: &mut Papier, ui: &mut egui::Ui) {
+    use crate::i18n::Lang;
+    heading(ui, t!("Language"), 17.0);
+    space(ui, 10.0);
+    let automatic = t!("Automatic ({language})", language = crate::i18n::system_language().native_name());
+    let mut choice = app.ui_language;
+    egui::ComboBox::from_id_salt("langue-interface")
+        .width(260.0)
+        .selected_text(match choice {
+            Some(lang) => lang.native_name().to_string(),
+            None => automatic.clone(),
+        })
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut choice, None, automatic.clone());
+            for lang in Lang::ALL {
+                ui.selectable_value(&mut choice, Some(lang), lang.native_name());
+            }
+        });
+    if choice != app.ui_language {
+        app.set_ui_language(choice);
+    }
+    space(ui, 8.0);
+    muted(ui, t!("Automatic follows the language of the system, or English if it is not available."));
+}
+
 fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&'static str>) {
     use crate::reference::Status;
-    heading(ui, "Lieu de référence", 17.0);
+    heading(ui, t!("Reference location"), 17.0);
     space(ui, 10.0);
-    muted(ui, "Une copie maîtresse de la base sur un NAS ou un disque externe. Papier travaille toujours sur la base locale : dès que le lieu de référence est joignable, vos modifications y sont recopiées. Hors réseau, elles sont envoyées à la connexion suivante.");
+    muted(ui, t!("A master copy of the database on a NAS or an external drive. Papier always works on the local database: as soon as the reference location can be reached, your changes are copied there. When offline, they are sent at the next connection."));
     space(ui, 10.0);
     let Some(folder) = app.reference_folder.clone() else {
-        if outline(ui, "Choisir un lieu de référence…").clicked() {
+        if outline(ui, t!("Choose a reference location…")).clicked() {
             *action = Some("ref-choisir");
         }
         if let Some(error) = &app.reference_error {
@@ -3301,14 +3363,14 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
     });
     space(ui, 10.0);
     ui.horizontal(|ui| {
-        if outline(ui, "Synchroniser maintenant").clicked() {
+        if outline(ui, t!("Synchronize now")).clicked() {
             *action = Some("ref-sync");
         }
-        if outline(ui, "Changer…").clicked() {
+        if outline(ui, t!("Change…")).clicked() {
             *action = Some("ref-choisir");
         }
-        if outline(ui, "Ne plus utiliser")
-            .on_hover_text("Arrête la synchronisation. Le dossier de référence est laissé tel quel.")
+        if outline(ui, t!("Stop using"))
+            .on_hover_text(t!("Stops the synchronization. The reference folder is left as is."))
             .clicked()
         {
             *action = Some("ref-retirer");
@@ -3317,45 +3379,45 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
     match &app.reference_status {
         Status::NewerOnReference => {
             space(ui, 12.0);
-            muted(ui, "Le lieu de référence contient une version plus récente de la base. Papier va redémarrer pour la récupérer ; la base locale actuelle est conservée dans le dossier « _avant-recuperation » de la base.");
+            muted(ui, t!("The reference location holds a more recent version of the database. Papier will restart to retrieve it; the current local database is kept in the “_avant-recuperation” folder of the database."));
             space(ui, 8.0);
-            if primary(ui, "Récupérer et redémarrer", true).clicked() {
+            if primary(ui, t!("Retrieve and restart"), true).clicked() {
                 *action = Some("ref-recuperer");
             }
         }
         Status::NeedsConfirmation { .. } => {
             space(ui, 12.0);
-            muted(ui, "Par prudence, l'envoi automatique est suspendu : la base locale contient beaucoup moins de documents que la référence. Si c'est voulu, envoyez-la ; la version actuelle de la référence sera conservée dans son dossier « _conflits ».");
+            muted(ui, t!("As a precaution, automatic sending is paused: the local database contains far fewer documents than the reference. If this is intended, send it; the current version of the reference will be kept in its “_conflits” folder."));
             space(ui, 8.0);
-            if outline(ui, "Envoyer quand même").clicked() {
+            if outline(ui, t!("Send anyway")).clicked() {
                 *action = Some("ref-forcer");
             }
         }
         Status::Foreign => {
             space(ui, 12.0);
-            muted(ui, "Ce dossier contient la référence d'une autre base Papier : rien n'y est envoyé. Après une réinstallation, vous pouvez remplacer la base locale par celle de la référence.");
+            muted(ui, t!("This folder contains the reference of another Papier database: nothing is sent to it. After a reinstallation, you can replace the local database with the one from the reference."));
         }
         Status::Unrecognized => {
             space(ui, 12.0);
-            muted(ui, "Ce dossier contient une base Papier qui n'est pas un lieu de référence : Papier n'y touche pas. Choisissez un autre dossier.");
+            muted(ui, t!("This folder contains a Papier database that is not a reference location: Papier leaves it alone. Choose another folder."));
         }
         _ => {}
     }
     space(ui, 12.0);
     match app.reference_recover_confirm {
         None => {
-            if subtle(ui, "Remplacer ma base locale par celle de la référence…").clicked() {
+            if subtle(ui, t!("Replace my local database with the reference one…")).clicked() {
                 *action = Some("ref-demande");
             }
         }
         Some(_) => {
-            muted(ui, "Papier va redémarrer et remplacer la base locale par celle du lieu de référence. La base locale actuelle n'est pas effacée : elle est conservée dans le dossier « _avant-recuperation » de la base.");
+            muted(ui, t!("Papier will restart and replace the local database with the one from the reference location. The current local database is not erased: it is kept in the “_avant-recuperation” folder of the database."));
             space(ui, 8.0);
             ui.horizontal(|ui| {
-                if primary(ui, "Remplacer et redémarrer", true).clicked() {
+                if primary(ui, t!("Replace and restart"), true).clicked() {
                     *action = Some("ref-confirmer");
                 }
-                if outline(ui, "Annuler").clicked() {
+                if outline(ui, t!("Cancel")).clicked() {
                     *action = Some("annuler");
                 }
             });
@@ -3364,24 +3426,25 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
     space(ui, 8.0);
     match app.reference_trash_confirm {
         None => {
-            if subtle(ui, "Vider la corbeille du lieu de référence…")
-                .on_hover_text("Fichiers retirés de la référence par les synchronisations, rangés dans son dossier « _corbeille ».")
+            if subtle(ui, t!("Empty the trash of the reference location…"))
+                .on_hover_text(t!("Files removed from the reference by synchronizations, stored in its “_corbeille” folder."))
                 .clicked()
             {
                 *action = Some("ref-corbeille");
             }
         }
         Some((files, bytes)) => {
-            muted(ui, format!(
-                "La corbeille du lieu de référence contient {files} fichier(s), {}. Ils seront supprimés définitivement ; vos documents ne sont pas touchés.",
-                crate::reference::size_text(bytes)
+            muted(ui, t!(
+                "The trash of the reference location contains {files} file(s), {size}. They will be deleted permanently; your documents are not affected.",
+                files = files,
+                size = crate::reference::size_text(bytes)
             ));
             space(ui, 8.0);
             ui.horizontal(|ui| {
-                if primary(ui, "Vider la corbeille", true).clicked() {
+                if primary(ui, t!("Empty the trash"), true).clicked() {
                     *action = Some("ref-corbeille-ok");
                 }
-                if outline(ui, "Annuler").clicked() {
+                if outline(ui, t!("Cancel")).clicked() {
                     *action = Some("annuler");
                 }
             });
@@ -3398,12 +3461,12 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
         return;
     }
     let mut open = true;
-    dialog(ctx, "Actions du document", &mut open, |ui| {
-        if outline(ui, "+  Ajouter des pages (PDF, images, documents)").clicked() {
+    dialog(ctx, t!("Document actions"), &mut open, |ui| {
+        if outline(ui, t!("+  Add pages (PDF, images, documents)")).clicked() {
             if let Some(paths) = rfd::FileDialog::new()
-                .add_filter("Documents, PDF et images", crate::office::ALL_IMPORT_EXTENSIONS)
-                .add_filter("PDF et images", &["pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"])
-                .add_filter("Word, OpenDocument et texte", crate::office::EXTENSIONS)
+                .add_filter(t!("Documents, PDF and images"), crate::office::ALL_IMPORT_EXTENSIONS)
+                .add_filter(t!("PDF and images"), &["pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"])
+                .add_filter(t!("Word, OpenDocument and text"), crate::office::EXTENSIONS)
                 .pick_files()
             {
                 app.append_import(paths);
@@ -3411,34 +3474,34 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
             app.more_menu = false;
         }
         space(ui, 8.0);
-        if outline(ui, "Relire tout le document").on_hover_text("Garder le nouveau texte OCR seulement s'il est plus complet").clicked() {
+        if outline(ui, t!("Re-read the whole document")).on_hover_text(t!("Keep the new OCR text only if it is more complete")).clicked() {
             app.start_ocr_reread(crate::RereadScope::Selected);
             app.more_menu = false;
         }
         space(ui, 8.0);
-        if outline(ui, "✓  Reconnaître le texte de toutes les pages").clicked() {
+        if outline(ui, t!("✓  Recognize the text of all pages")).clicked() {
             app.spawn_ocr(false);
             app.more_menu = false;
         }
         space(ui, 8.0);
         if app.selected_doc().and_then(|doc| doc.source_pdf.as_ref()).is_some()
-            && outline(ui, "Ouvrir le fichier original").clicked()
+            && outline(ui, t!("Open the original file")).clicked()
         {
             app.open_source_pdf();
             app.more_menu = false;
         }
         space(ui, 8.0);
-        if outline(ui, "Exporter en PDF").clicked() {
+        if outline(ui, t!("Export as PDF")).clicked() {
             app.export_modal = true;
             app.more_menu = false;
         }
         space(ui, 8.0);
-        if app.native_export_useful() && outline(ui, "Exporter format natif").clicked() {
+        if app.native_export_useful() && outline(ui, t!("Export native format")).clicked() {
             app.export_native();
             app.more_menu = false;
         }
         space(ui, 8.0);
-        if outline(ui, "Édition  Modifier le titre du document").clicked() {
+        if outline(ui, t!("Edit the title of the document")).clicked() {
             app.title_draft = app
                 .selected_doc()
                 .map(|d| d.title.clone())
@@ -3447,7 +3510,7 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
             app.more_menu = false;
         }
         space(ui, 8.0);
-        if outline(ui, "Supprimer le document").clicked() {
+        if outline(ui, t!("Delete the document")).clicked() {
             app.delete_page_modal = false;
             app.delete_modal = true;
             app.more_menu = false;
@@ -3465,13 +3528,13 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
     let engines = app.ocr_engines.clone();
     let usable = engines.as_ref().and_then(|list| list.iter().find(|engine| engine.usable).cloned());
     if crate::platform::tesseract_ignored() {
-        label(ui, "Mode test : les Tesseract installés sont ignorés (seul un exécutable choisi à la main compte).", 12.5, warning);
+        label(ui, t!("Test mode: installed Tesseract engines are ignored (only an executable chosen by hand counts)."), 12.5, warning);
         space(ui, 6.0);
     }
     match (&engines, &usable) {
-        (None, _) => muted(ui, "Recherche de Tesseract…"),
+        (None, _) => muted(ui, t!("Looking for Tesseract…")),
         (Some(_), Some(engine)) => {
-            label(ui, format!("Moteur utilisé : {}", engine.origin), 13.0, good);
+            label(ui, t!("Engine used: {engine}", engine = engine_origin(&engine.origin)), 13.0, good);
             space(ui, 6.0);
             ui.add(
                 egui::Label::new(egui::RichText::new(engine.program.to_string_lossy()).size(12.0).color(colors::TEXT).monospace())
@@ -3480,13 +3543,13 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
             );
             space(ui, 4.0);
             let languages = if engine.languages.is_empty() {
-                "liste illisible".to_string()
+                t!("unreadable list").to_string()
             } else {
                 engine.languages.iter().filter(|code| code.as_str() != "osd").cloned().collect::<Vec<_>>().join(", ")
             };
             muted(ui, match &engine.version {
-                Some(version) => format!("Version {version} · langues : {languages}"),
-                None => format!("Langues : {languages}"),
+                Some(version) => t!("Version {version} · languages: {languages}", version = version, languages = languages),
+                None => t!("Languages: {languages}", languages = languages),
             });
             let others: Vec<String> = engines
                 .iter()
@@ -3496,7 +3559,7 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
                 .collect();
             if !others.is_empty() {
                 space(ui, 4.0);
-                muted(ui, format!("Autre(s) Tesseract présent(s), utilisé(s) en secours : {}", others.join(" · ")));
+                muted(ui, t!("Other Tesseract engine(s) present, used as a fallback: {list}", list = others.join(" · ")));
             }
             // Un Tesseract installé à la main mais sans les langues choisies : on dit pourquoi
             // Papier lui préfère celui de NAPS2 ou de Paperwork.
@@ -3504,37 +3567,38 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
                 !other.usable && (other.origin == "Tesseract" || other.origin == "Tesseract (choisi)")
             }) {
                 space(ui, 6.0);
-                label(ui, format!(
-                    "Tesseract {} ({}) n’est pas utilisé : il lui manque une langue choisie (langues présentes : {}). Relancez son installeur et cochez « French » dans « Additional language data (download) ».",
-                    skipped.version.clone().unwrap_or_default(),
-                    skipped.program.display(),
-                    if skipped.languages.is_empty() { "aucune".to_string() } else { skipped.languages.join(", ") },
+                label(ui, t!(
+                    "Tesseract {version} ({program}) is not used: it lacks a chosen language (languages present: {languages}). Run its installer again and tick “French” in “Additional language data (download)”.",
+                    version = skipped.version.clone().unwrap_or_default(),
+                    program = skipped.program.display(),
+                    languages = if skipped.languages.is_empty() { t!("none").to_string() } else { skipped.languages.join(", ") },
                 ), 12.5, warning);
             }
             if let Some(provider) = engine.origin.strip_prefix("Tesseract (").and_then(|rest| rest.strip_suffix(')')) {
                 if provider != "choisi" {
                     space(ui, 4.0);
-                    muted(ui, format!("Ce Tesseract est fourni par {provider} et se met à jour avec lui."));
+                    muted(ui, t!("This Tesseract is provided by {provider} and is updated with it.", provider = provider));
                 }
             }
             if let Some(latest) = app.tesseract_newer.clone() {
                 space(ui, 10.0);
-                label(ui, format!(
-                    "Nouvelle version de Tesseract disponible : {latest} (installée : {}).",
-                    engine.version.clone().unwrap_or_default()
+                label(ui, t!(
+                    "New version of Tesseract available: {latest} (installed: {installed}).",
+                    latest = latest,
+                    installed = engine.version.clone().unwrap_or_default()
                 ), 12.5, warning);
                 space(ui, 4.0);
                 muted(ui, if engine.origin == "Tesseract" || engine.origin == "Tesseract (choisi)" {
-                    "Installez-la par-dessus l’ancienne, en cochant de nouveau « French »."
+                    t!("Install it over the old one, ticking “French” again.")
                 } else {
-                    "Vous pouvez installer le Tesseract officiel (en cochant « French ») : Papier l’utilisera en priorité."
+                    t!("You can install the official Tesseract (ticking “French”): Papier will use it first.")
                 });
                 space(ui, 6.0);
                 ui.horizontal_wrapped(|ui| {
-                    if outline(ui, "Télécharger la mise à jour…").clicked() {
+                    if outline(ui, t!("Download the update…")).clicked() {
                         app.open_tesseract_download();
                     }
-                    if outline(ui, "Ignorer cette version").clicked() {
+                    if outline(ui, t!("Skip this version")).clicked() {
                         app.skip_tesseract_version();
                     }
                 });
@@ -3543,33 +3607,34 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
                 if app.tesseract_skipped_version.as_deref() == Some(latest.as_str())
                     && engine.version.as_deref().is_some_and(|installed| crate::update::is_newer(&latest, installed))
                 {
-                    muted(ui, format!("Nouvelle version de Tesseract {latest} ignorée."));
+                    muted(ui, t!("New version of Tesseract {latest} skipped.", latest = latest));
                 } else {
-                    label(ui, "Tesseract à jour", 12.5, good);
+                    label(ui, t!("Tesseract up to date"), 12.5, good);
                 }
             }
         }
         (Some(list), None) => {
             let engine_name = crate::platform::ocr_status(app.ocr_language);
-            label(ui, format!("Moteur utilisé : {engine_name}"), 13.0, warning);
+            label(ui, t!("Engine used: {engine}", engine = engine_name), 13.0, warning);
             space(ui, 6.0);
             if let Some(found) = list.first() {
-                let languages = if found.languages.is_empty() { "aucune".to_string() } else { found.languages.join(", ") };
-                muted(ui, format!(
-                    "Tesseract est installé ({}), mais il lui manque une langue choisie ci-dessus. Langues présentes : {languages}.",
-                    found.program.display()
+                let languages = if found.languages.is_empty() { t!("none").to_string() } else { found.languages.join(", ") };
+                muted(ui, t!(
+                    "Tesseract is installed ({program}), but it lacks a language chosen above. Languages present: {languages}.",
+                    program = found.program.display(),
+                    languages = languages
                 ));
                 space(ui, 4.0);
                 muted(ui, if cfg!(windows) {
-                    "Relancez l’installeur de Tesseract et cochez « French » dans « Additional language data (download) »."
+                    t!("Run the Tesseract installer again and tick “French” in “Additional language data (download)”.")
                 } else {
                     crate::platform::tesseract_install_hint()
                 });
             } else {
                 muted(ui, if crate::platform::has_fallback_ocr() {
-                    "Tesseract, logiciel libre et gratuit, reconnaît le texte nettement mieux que l’OCR intégré à Windows, surtout sur les pages scannées. Papier ne l’installe pas lui-même : téléchargez-le depuis sa page officielle, puis revenez ici."
+                    t!("Tesseract, free and open-source software, recognizes text much better than the OCR built into Windows, especially on scanned pages. Papier does not install it itself: download it from its official page, then come back here.")
                 } else {
-                    "Papier a besoin de Tesseract, logiciel libre et gratuit, pour reconnaître le texte des pages scannées. Installez-le, puis revenez ici."
+                    t!("Papier needs Tesseract, free and open-source software, to recognize the text of scanned pages. Install it, then come back here.")
                 });
                 space(ui, 6.0);
                 muted(ui, crate::platform::tesseract_install_hint());
@@ -3579,7 +3644,7 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
     space(ui, 10.0);
     ui.horizontal_wrapped(|ui| {
         if usable.is_none() {
-            if primary(ui, "Télécharger Tesseract…", true)
+            if primary(ui, t!("Download Tesseract…"), true)
                 .on_hover_text(crate::platform::tesseract_download_page())
                 .clicked()
             {
@@ -3587,22 +3652,22 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
             }
         }
         let checking = app.ocr_engines_checking;
-        if outline(ui, if checking { "Vérification…" } else { "Vérifier à nouveau" })
-            .on_hover_text("Rechercher Tesseract sur ce PC et sa dernière version")
+        if outline(ui, if checking { t!("Checking…") } else { t!("Check again") })
+            .on_hover_text(t!("Look for Tesseract on this PC and for its latest version"))
             .clicked()
             && !checking
         {
             app.recheck_ocr();
         }
-        if outline(ui, "Choisir l’exécutable…")
-            .on_hover_text("Indiquer où se trouve tesseract si Papier ne le trouve pas")
+        if outline(ui, t!("Choose the executable…"))
+            .on_hover_text(t!("Show where tesseract is if Papier cannot find it"))
             .clicked()
         {
             app.choose_tesseract_program();
         }
         if app.tesseract_program.is_some()
-            && outline(ui, "Recherche automatique")
-                .on_hover_text("Oublier l’exécutable choisi à la main")
+            && outline(ui, t!("Automatic search"))
+                .on_hover_text(t!("Forget the executable chosen by hand"))
                 .clicked()
         {
             app.forget_tesseract_program();
@@ -3610,7 +3675,7 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
     });
     if usable.is_none() && app.tesseract_watch {
         space(ui, 8.0);
-        muted(ui, "Papier vérifie toutes les 5 secondes : il détectera Tesseract dès la fin de l’installation.");
+        muted(ui, t!("Papier checks every 5 seconds: it will detect Tesseract as soon as the installation is finished."));
     }
     if usable.is_some() {
         let pages: usize = app.documents.iter().map(|document| document.pages.len()).sum();
@@ -3618,15 +3683,24 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
             space(ui, 12.0);
             if primary(
                 ui,
-                &format!("Relire tous les documents ({pages} pages)"),
+                &t!("Re-read all documents ({pages} pages)", pages = pages),
                 app.ocr_reread_progress.is_none(),
             )
-            .on_hover_text("Un texte n’est remplacé que si le nouveau contient davantage de lettres et de chiffres")
+            .on_hover_text(t!("A text is only replaced if the new one contains more letters and digits"))
             .clicked()
             {
                 app.start_ocr_reread(crate::RereadScope::All);
             }
         }
+    }
+}
+
+/// Origine d'un Tesseract pour l'affichage (« Tesseract (choisi) » est une valeur interne).
+fn engine_origin(origin: &str) -> String {
+    if origin == "Tesseract (choisi)" {
+        t!("Tesseract (chosen)").to_string()
+    } else {
+        origin.to_string()
     }
 }
 
@@ -3638,26 +3712,27 @@ fn tesseract_ready_window(app: &mut Papier, ctx: &egui::Context) {
     let mut open = true;
     let mut start = false;
     let pages: usize = app.documents.iter().map(|document| document.pages.len()).sum();
-    dialog(ctx, "Tesseract est prêt", &mut open, |ui| {
-        heading(ui, "Relire vos documents avec Tesseract ?", 18.0);
+    dialog(ctx, t!("Tesseract is ready"), &mut open, |ui| {
+        heading(ui, t!("Re-read your documents with Tesseract?"), 18.0);
         space(ui, 12.0);
-        muted(ui, format!(
-            "Les prochaines reconnaissances utiliseront Tesseract. Vos {} document(s) déjà présents ({pages} pages) ont été lus avec un moteur moins précis.",
-            app.documents.len()
+        muted(ui, t!(
+            "The next recognitions will use Tesseract. Your {count} existing document(s) ({pages} pages) were read with a less accurate engine.",
+            count = app.documents.len(),
+            pages = pages
         ));
         space(ui, 8.0);
-        muted(ui, "Le nouveau texte remplace l’ancien seulement s’il contient davantage de lettres et de chiffres. Vous pouvez continuer à travailler pendant la relecture, et l’annuler à tout moment.");
+        muted(ui, t!("The new text replaces the old one only if it contains more letters and digits. You can keep working during the re-reading, and cancel it at any time."));
         space(ui, 16.0);
         ui.horizontal(|ui| {
-            if primary(ui, "Relire tous les documents", app.ocr_reread_progress.is_none()).clicked() {
+            if primary(ui, t!("Re-read all documents"), app.ocr_reread_progress.is_none()).clicked() {
                 start = true;
             }
-            if outline(ui, "Plus tard").clicked() {
+            if outline(ui, t!("Later")).clicked() {
                 app.tesseract_new_modal = false;
             }
         });
         space(ui, 8.0);
-        muted(ui, "La relecture reste disponible dans Préférences › Reconnaissance de texte.");
+        muted(ui, t!("Re-reading remains available in Preferences › Text recognition."));
     });
     if !open {
         app.tesseract_new_modal = false;
@@ -3673,27 +3748,27 @@ fn ocr_reread_window(app: &mut Papier, ctx: &egui::Context) {
         return;
     }
     let mut open = true;
-    dialog(ctx, "Relecture OCR", &mut open, |ui| {
-        heading(ui, "Un texte plus complet, sans risque", 18.0);
+    dialog(ctx, t!("OCR re-reading"), &mut open, |ui| {
+        heading(ui, t!("A more complete text, without risk"), 18.0);
         space(ui, 12.0);
-        muted(ui, "Le nouveau texte est utilisé uniquement s’il contient plus de lettres et de chiffres. Un texte existant n’est jamais vidé.");
+        muted(ui, t!("The new text is used only if it contains more letters and digits. An existing text is never emptied."));
         space(ui, 16.0);
         if let Some((done, total)) = app.ocr_reread_progress {
-            progress_bar(ui, done, total, "pages ");
+            progress_bar(ui, done, total, t!("pages"));
             space(ui, 10.0);
             if let Some(current) = &app.ocr_reread_current {
                 muted(ui, current.clone());
             } else {
-                muted(ui, "Préparation de la reconnaissance…");
+                muted(ui, t!("Preparing the recognition…"));
             }
             space(ui, 18.0);
-            if outline(ui, "Annuler").clicked() {
+            if outline(ui, t!("Cancel")).clicked() {
                 app.cancel_ocr_reread();
             }
             space(ui, 8.0);
-            muted(ui, "Les pages déjà enregistrées seront conservées en cas d’annulation.");
+            muted(ui, t!("Pages already saved will be kept if you cancel."));
         } else {
-            muted(ui, "Aucune relecture en cours.");
+            muted(ui, t!("No re-reading in progress."));
             if let Some(summary) = &app.ocr_reread_summary {
                 space(ui, 10.0);
                 muted(ui, summary.clone());
@@ -3806,20 +3881,20 @@ fn background_progress(app: &mut Papier, ctx: &egui::Context) {
             }
             if let Some((done, total)) = import {
                 ui.horizontal(|ui| {
-                    label(ui, "Import Paperwork", 12.5, colors::TEXT);
+                    label(ui, t!("Paperwork import"), 12.5, colors::TEXT);
                     let current = app.paperwork_current.clone().unwrap_or_default();
                     progress_bar(ui, done, total, "");
                     muted(ui, current);
-                    if outline(ui, "Annuler").clicked() {
+                    if outline(ui, t!("Cancel")).clicked() {
                         app.cancel_paperwork_import();
                     }
                 });
             }
             if let Some((done, total)) = reread {
                 ui.horizontal(|ui| {
-                    label(ui, "Relecture OCR", 12.5, colors::TEXT);
-                    progress_bar(ui, done, total, "pages ");
-                    if outline(ui, "Annuler").clicked() {
+                    label(ui, t!("OCR re-reading"), 12.5, colors::TEXT);
+                    progress_bar(ui, done, total, t!("pages"));
+                    if outline(ui, t!("Cancel")).clicked() {
                         app.cancel_ocr_reread();
                     }
                 });
@@ -3835,15 +3910,15 @@ fn file_import_progress(app: &mut Papier, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.spinner();
         let title = match &state {
-            Some(s) if s.files > 1 => format!("Import en cours · fichier {} / {}", s.file, s.files),
-            _ => "Import en cours".to_string(),
+            Some(s) if s.files > 1 => t!("Importing · file {number} / {total}", number = s.file, total = s.files),
+            _ => t!("Importing").to_string(),
         };
         label(ui, title, 12.5, colors::TEXT);
         match &state {
             Some(s) if s.pages > 0 => {
-                progress_bar(ui, s.page, s.pages, "pages ");
+                progress_bar(ui, s.page, s.pages, t!("pages"));
                 let step = if s.page >= s.pages {
-                    "Enregistrement…".to_string()
+                    t!("Saving…").to_string()
                 } else {
                     match s.step {
                         pages::ImportStep::Rendering | pages::ImportStep::Ocr => {
@@ -3855,9 +3930,9 @@ fn file_import_progress(app: &mut Papier, ui: &mut egui::Ui) {
                 muted(ui, format!("{step} · {}", s.name));
             }
             Some(s) => muted(ui, format!("{} · {}", s.step.label(), s.name)),
-            None => muted(ui, "Préparation…"),
+            None => muted(ui, t!("Preparing…")),
         }
-        if app.import_cancel_available() && outline(ui, "Annuler").clicked() {
+        if app.import_cancel_available() && outline(ui, t!("Cancel")).clicked() {
             app.cancel_import();
         }
     });
@@ -3877,6 +3952,7 @@ fn progress_bar(ui: &mut egui::Ui, done: usize, total: usize, prefix: &str) {
             painter.rect_filled(filled, 6.0, colors::PRIMARY);
         }
         ui.add_space(8.0);
+        let prefix = if prefix.is_empty() { String::new() } else { format!("{prefix} ") };
         label(ui, format!("{prefix}{done} / {total} · {:.0} %", fraction * 100.0), 12.5, colors::TEXT);
     });
 }
@@ -3913,9 +3989,9 @@ fn auto_crop(app: &mut Papier, indexes: &[usize]) {
     for id in ids { app.invalidate(&id); }
     app.persist_selected();
     if changed == 0 {
-        app.notify("Aucune marge blanche à retirer.", false);
+        app.notify(t!("No white margin to remove."), false);
     } else {
-        app.notify(format!("{changed} page(s) rognée(s). « Réinitialiser le cadrage » pour annuler."), false);
+        app.notify(t!("{count} page(s) cropped. “Reset the cropping” to undo.", count = changed), false);
     }
 }
 
@@ -4063,7 +4139,7 @@ fn update_banner(app: &mut Papier, ctx: &egui::Context) {
         )
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                label(ui, format!("Papier {} est disponible.", found.version), 13.0, colors::TEXT);
+                label(ui, t!("Papier {version} is available.", version = found.version), 13.0, colors::TEXT);
                 if let Some(notes) = &found.notes {
                     let first = notes.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
                     if !first.is_empty() {
@@ -4072,16 +4148,16 @@ fn update_banner(app: &mut Papier, ctx: &egui::Context) {
                 }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if app.update_installing {
-                        muted(ui, "Téléchargement et vérification…");
+                        muted(ui, t!("Downloading and checking…"));
                         return;
                     }
-                    if outline(ui, "Ignorer cette version").clicked() {
+                    if outline(ui, t!("Skip this version")).clicked() {
                         action = Some("ignorer");
                     }
-                    if outline(ui, "Plus tard").clicked() {
+                    if outline(ui, t!("Later")).clicked() {
                         action = Some("plus-tard");
                     }
-                    let text = if found.can_install() { "Installer" } else { "Télécharger" };
+                    let text = if found.can_install() { t!("Install") } else { t!("Download") };
                     if primary(ui, text, true).clicked() {
                         action = Some("installer");
                     }
@@ -4106,7 +4182,7 @@ fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], u
             ui.painter().text(
                 page_rect.right_top() + Vec2::new(-8.0, 8.0),
                 Align2::RIGHT_TOP,
-                "Repérage des mots…",
+                t!("Locating the words…"),
                 FontId::proportional(11.0),
                 colors::MUTED,
             );
@@ -4118,9 +4194,9 @@ fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], u
         // Mot présent dans le texte mais pas dans les positions : on refait le
         // repérage une fois ; s'il ne le localise toujours pas, on le signale.
         let message = if app.retry_words(page) || app.words_pending(&page.id) {
-            "Repérage des mots…"
+            t!("Locating the words…")
         } else {
-            "Mot trouvé dans le texte, mais pas localisé sur l'image"
+            t!("Word found in the text, but not located on the image")
         };
         ui.painter().text(
             page_rect.right_top() + Vec2::new(-8.0, 8.0),
@@ -4149,7 +4225,7 @@ fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], u
 /// Le formulaire n'est plus déplié dans le panneau : la liste des documents
 /// garde toute sa hauteur.
 fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
-    let text = if app.advanced.open { "Fermer la recherche avancée" } else { "Recherche avancée…" };
+    let text = if app.advanced.open { t!("Close the advanced search") } else { t!("Advanced search…") };
     if subtle(ui, text).clicked() {
         app.advanced.open = !app.advanced.open;
     }
@@ -4173,7 +4249,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
     let left = if app.sidebar_open { 294.0 + 14.0 } else { 16.0 };
     let width = 360.0_f32.min((screen.width() - left - 16.0).max(240.0));
     let mut open = true;
-    egui::Window::new("Recherche avancée")
+    egui::Window::new(t!("Advanced search"))
         .id(egui::Id::new("fenetre_recherche_avancee"))
         .collapsible(false)
         .resizable(false)
@@ -4195,10 +4271,10 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
         )
         .show(ctx, |ui| {
             ui.set_width(width - 28.0);
-            label(ui, "ÉTIQUETTES", 10.0, colors::MUTED);
+            label(ui, t!("TAGS"), 10.0, colors::MUTED);
             space(ui, 4.0);
             if app.tags.is_empty() {
-                muted(ui, "Aucune étiquette pour l’instant.");
+                muted(ui, t!("No tag yet."));
             }
             // Liste d'étiquettes limitée en hauteur, avec son propre défilement.
             egui::ScrollArea::vertical()
@@ -4220,25 +4296,25 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
             });
                 });
             ui.horizontal(|ui| {
-                ui.radio_value(&mut app.advanced.all_tags, true, "toutes");
-                ui.radio_value(&mut app.advanced.all_tags, false, "au moins une");
+                ui.radio_value(&mut app.advanced.all_tags, true, t!("all of them"));
+                ui.radio_value(&mut app.advanced.all_tags, false, t!("at least one"));
             });
             space(ui, 8.0);
-            label(ui, "MOTS-CLÉS", 10.0, colors::MUTED);
+            label(ui, t!("KEYWORDS"), 10.0, colors::MUTED);
             space(ui, 4.0);
-            field(ui, &mut app.advanced.words, "contrat emploi \"mode d’emploi\"");
+            field(ui, &mut app.advanced.words, t!("contract job \"user guide\""));
             ui.horizontal(|ui| {
-                ui.radio_value(&mut app.advanced.all_words, true, "tous (ET)");
-                ui.radio_value(&mut app.advanced.all_words, false, "au moins un (OU)");
+                ui.radio_value(&mut app.advanced.all_words, true, t!("all (AND)"));
+                ui.radio_value(&mut app.advanced.all_words, false, t!("at least one (OR)"));
             });
             space(ui, 8.0);
-            label(ui, "EXCLURE", 10.0, colors::MUTED);
+            label(ui, t!("EXCLUDE"), 10.0, colors::MUTED);
             space(ui, 4.0);
-            let exclude = field(ui, &mut app.advanced.exclude, "brouillon");
+            let exclude = field(ui, &mut app.advanced.exclude, t!("draft"));
             space(ui, 10.0);
             ui.horizontal(|ui| {
                 let enter = exclude.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if primary(ui, "Rechercher", true).clicked() || enter {
+                if primary(ui, t!("Search"), true).clicked() || enter {
                     app.search = crate::query::compose(
                         &app.advanced.tags,
                         app.advanced.all_tags,
@@ -4250,13 +4326,13 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                     // La fenêtre se ferme pour laisser voir les documents trouvés.
                     app.advanced.open = false;
                 }
-                if outline(ui, "Effacer").clicked() {
+                if outline(ui, t!("Clear")).clicked() {
                     app.advanced = AdvancedSearch { open: true, ..AdvancedSearch::default() };
                     app.search.clear();
                 }
             });
             space(ui, 8.0);
-            muted(ui, "Dans la barre : mots = ET · OU · \"expression\" · #étiquette · @collection · -exclure · ( )");
+            muted(ui, t!("In the bar: words = AND · OR · \"phrase\" · #tag · @collection · -exclude · ( )"));
         });
     if !open {
         app.advanced.open = false;
@@ -4288,12 +4364,12 @@ fn color_picker(ui: &mut egui::Ui, selected: &mut String) {
 
 /// Fenêtre « Gérer les étiquettes » : créer, modifier (nom, couleur), supprimer.
 fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
-    label(ui, "NOUVELLE ÉTIQUETTE", 10.0, colors::MUTED);
+    label(ui, t!("NEW TAG"), 10.0, colors::MUTED);
     space(ui, 8.0);
     let mut new_color = PALETTE[app.tag_color % PALETTE.len()].to_string();
     let name = ui.add(
         egui::TextEdit::singleline(&mut app.tag_draft)
-            .hint_text("Nom de l’étiquette")
+            .hint_text(t!("Tag name"))
             .desired_width(f32::INFINITY),
     );
     space(ui, 8.0);
@@ -4303,29 +4379,29 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
     }
     space(ui, 10.0);
     let enter = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    if (primary(ui, "Créer l’étiquette", !app.tag_draft.trim().is_empty()).clicked() || enter)
+    if (primary(ui, t!("Create the tag"), !app.tag_draft.trim().is_empty()).clicked() || enter)
         && !app.tag_draft.trim().is_empty()
     {
         let draft = app.tag_draft.trim().to_string();
         match app.store.create_tag(&draft, &new_color) {
             Ok(tag) if tag.name.eq_ignore_ascii_case(&draft) && app.tags.iter().any(|t| t.id == tag.id) => {
-                app.notify(format!("L’étiquette « {} » existe déjà.", tag.name), true);
+                app.notify(t!("The tag “{name}” already exists.", name = tag.name), true);
             }
             Ok(tag) => {
-                app.notify(format!("Étiquette « {} » créée.", tag.name), false);
+                app.notify(t!("Tag “{name}” created.", name = tag.name), false);
                 app.tag_draft.clear();
                 app.reload_tags();
             }
-            Err(error) => app.notify(format!("Création impossible : {error}"), true),
+            Err(error) => app.notify(t!("Could not create: {error}", error = error), true),
         }
     }
     space(ui, 18.0);
     line(ui);
     space(ui, 14.0);
-    label(ui, "ÉTIQUETTES EXISTANTES", 10.0, colors::MUTED);
+    label(ui, t!("EXISTING TAGS"), 10.0, colors::MUTED);
     space(ui, 6.0);
     if app.tags.is_empty() {
-        muted(ui, "Aucune étiquette pour l’instant.");
+        muted(ui, t!("No tag yet."));
     }
     for tag in app.tags.clone() {
         let count = app.documents.iter().filter(|d| d.tags.iter().any(|t| t.id == tag.id)).count();
@@ -4342,8 +4418,8 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
             let mut save = enter;
             let mut cancel = false;
             ui.horizontal(|ui| {
-                save |= primary(ui, "Enregistrer", true).clicked();
-                cancel = outline(ui, "Annuler").clicked();
+                save |= primary(ui, t!("Save"), true).clicked();
+                cancel = outline(ui, t!("Cancel")).clicked();
             });
             if save {
                 if let Some((id, name, color)) = app.tag_edit.take() {
@@ -4352,16 +4428,16 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
                         Ok(_) => {
                             app.notify(
                                 if merging {
-                                    format!("Étiquette fusionnée avec « {} » existante.", name.trim())
+                                    t!("Tag merged with the existing “{name}”.", name = name.trim())
                                 } else {
-                                    format!("Étiquette « {} » modifiée.", name.trim())
+                                    t!("Tag “{name}” changed.", name = name.trim())
                                 },
                                 false,
                             );
                             app.reload_tags();
                         }
                         Err(error) => {
-                            app.notify(format!("Modification impossible : {error}"), true);
+                            app.notify(t!("Could not change: {error}", error = error), true);
                             app.tag_edit = Some((id, name, color));
                         }
                     }
@@ -4370,20 +4446,20 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
                 app.tag_edit = None;
             }
         } else if confirming {
-            muted(ui, format!("Supprimer « {} » ? {count} document(s) la perdront ; les documents eux-mêmes sont conservés.", tag.name));
+            muted(ui, t!("Delete “{name}”? {count} document(s) will lose it; the documents themselves are kept.", name = tag.name, count = count));
             space(ui, 6.0);
             ui.horizontal(|ui| {
-                if primary(ui, "Supprimer", true).clicked() {
+                if primary(ui, t!("Delete"), true).clicked() {
                     match app.store.delete_tag(&tag.id) {
                         Ok(()) => {
-                            app.notify(format!("Étiquette « {} » supprimée.", tag.name), false);
+                            app.notify(t!("Tag “{name}” deleted.", name = tag.name), false);
                             app.reload_tags();
                         }
-                        Err(error) => app.notify(format!("Suppression impossible : {error}"), true),
+                        Err(error) => app.notify(t!("Could not delete: {error}", error = error), true),
                     }
                     app.tag_delete = None;
                 }
-                if outline(ui, "Annuler").clicked() {
+                if outline(ui, t!("Cancel")).clicked() {
                     app.tag_delete = None;
                 }
             });
@@ -4394,11 +4470,11 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
                 label(ui, &tag.name, 13.0, colors::TEXT);
                 muted(ui, format!("· {count}"));
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if subtle(ui, "Supprimer").clicked() {
+                    if subtle(ui, t!("Delete")).clicked() {
                         app.tag_delete = Some(tag.id.clone());
                         app.tag_edit = None;
                     }
-                    if subtle(ui, "Modifier").clicked() {
+                    if subtle(ui, t!("Edit")).clicked() {
                         app.tag_edit = Some((tag.id.clone(), tag.name.clone(), tag.color.clone()));
                         app.tag_delete = None;
                     }
@@ -4409,7 +4485,7 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
         line(ui);
     }
     space(ui, 14.0);
-    muted(ui, "Supprimer une étiquette ne supprime aucun document. Donner à une étiquette le nom d’une autre les fusionne.");
+    muted(ui, t!("Deleting a tag deletes no document. Giving a tag the name of another one merges them."));
 }
 
 /// Documents visés par une action sur `doc_id` : toute la sélection multiple
@@ -4442,9 +4518,9 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
     };
     let ids = selection_for(app, &doc.id);
     if ids.len() > 1 {
-        muted(ui, format!("{} documents sélectionnés : cliquez sur une collection pour les y ajouter tous (ou les en retirer s’ils y sont tous). ✓ tous, – certains.", ids.len()));
+        muted(ui, t!("{count} documents selected: click a collection to add them all to it (or to remove them if they are all in it). ✓ all, – some.", count = ids.len()));
     } else {
-        muted(ui, format!("« {} » : cliquez sur une collection pour l’y ajouter ou l’en retirer. Ses étiquettes ne changent pas.", truncate(&doc.title, 40)));
+        muted(ui, t!("“{title}”: click a collection to add it or remove it. Its tags do not change.", title = truncate(&doc.title, 40)));
     }
     space(ui, 16.0);
     for collection in app.collections.clone() {
@@ -4472,11 +4548,11 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
     space(ui, 18.0);
     line(ui);
     space(ui, 15.0);
-    label(ui, "NOUVELLE COLLECTION", 10.0, colors::MUTED);
+    label(ui, t!("NEW COLLECTION"), 10.0, colors::MUTED);
     space(ui, 10.0);
     let field = ui.add(
         egui::TextEdit::singleline(&mut app.collection_draft)
-            .hint_text("Nom de la collection")
+            .hint_text(t!("Collection name"))
             .desired_width(f32::INFINITY),
     );
     space(ui, 8.0);
@@ -4488,7 +4564,7 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
     space(ui, 12.0);
     let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     let ready = !app.collection_draft.trim().is_empty();
-    if (primary(ui, "Créer et ajouter", ready).clicked() || enter) && ready {
+    if (primary(ui, t!("Create and add"), ready).clicked() || enter) && ready {
         let name = app.collection_draft.trim().to_string();
         match app.store.create_collection(&name, &color) {
             Ok(collection) => {
@@ -4498,23 +4574,23 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
                 }
                 app.collection_draft.clear();
             }
-            Err(error) => app.notify(format!("Création impossible : {error}"), true),
+            Err(error) => app.notify(t!("Could not create: {error}", error = error), true),
         }
     }
     space(ui, 12.0);
-    if subtle(ui, "Gérer les collections").clicked() {
+    if subtle(ui, t!("Manage collections")).clicked() {
         app.collection_target = None;
         app.collection_management = true;
     }
 }
 
 fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
-    label(ui, "NOUVELLE COLLECTION", 10.0, colors::MUTED);
+    label(ui, t!("NEW COLLECTION"), 10.0, colors::MUTED);
     space(ui, 8.0);
     let mut new_color = PALETTE[app.collection_color % PALETTE.len()].to_string();
     let name = ui.add(
         egui::TextEdit::singleline(&mut app.collection_draft)
-            .hint_text("Nom de la collection")
+            .hint_text(t!("Collection name"))
             .desired_width(f32::INFINITY),
     );
     space(ui, 8.0);
@@ -4525,29 +4601,29 @@ fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
     space(ui, 10.0);
     let enter = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     let ready = !app.collection_draft.trim().is_empty();
-    if (primary(ui, "Créer la collection", ready).clicked() || enter) && ready {
+    if (primary(ui, t!("Create the collection"), ready).clicked() || enter) && ready {
         let draft = app.collection_draft.trim().to_string();
         let exists = app.collections.iter().any(|c| c.name.eq_ignore_ascii_case(&draft));
         if exists {
-            app.notify(format!("La collection « {draft} » existe déjà."), true);
+            app.notify(t!("The collection “{name}” already exists.", name = draft), true);
         } else {
             match app.store.create_collection(&draft, &new_color) {
                 Ok(collection) => {
-                    app.notify(format!("Collection « {} » créée.", collection.name), false);
+                    app.notify(t!("Collection “{name}” created.", name = collection.name), false);
                     app.collection_draft.clear();
                     app.reload_collections();
                 }
-                Err(error) => app.notify(format!("Création impossible : {error}"), true),
+                Err(error) => app.notify(t!("Could not create: {error}", error = error), true),
             }
         }
     }
     space(ui, 18.0);
     line(ui);
     space(ui, 14.0);
-    label(ui, "COLLECTIONS EXISTANTES", 10.0, colors::MUTED);
+    label(ui, t!("EXISTING COLLECTIONS"), 10.0, colors::MUTED);
     space(ui, 6.0);
     if app.collections.is_empty() {
-        muted(ui, "Aucune collection pour l’instant.");
+        muted(ui, t!("No collection yet."));
     }
     for collection in app.collections.clone() {
         let count = app
@@ -4568,18 +4644,18 @@ fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
             let mut save = enter;
             let mut cancel = false;
             ui.horizontal(|ui| {
-                save |= primary(ui, "Enregistrer", true).clicked();
-                cancel = outline(ui, "Annuler").clicked();
+                save |= primary(ui, t!("Save"), true).clicked();
+                cancel = outline(ui, t!("Cancel")).clicked();
             });
             if save {
                 if let Some((id, name, color)) = app.collection_edit.take() {
                     match app.store.update_collection(&id, &name, &color) {
                         Ok(()) => {
-                            app.notify(format!("Collection « {} » modifiée.", name.trim()), false);
+                            app.notify(t!("Collection “{name}” changed.", name = name.trim()), false);
                             app.reload_collections();
                         }
                         Err(error) => {
-                            app.notify(format!("Modification impossible : {error}"), true);
+                            app.notify(t!("Could not change: {error}", error = error), true);
                             app.collection_edit = Some((id, name, color));
                         }
                     }
@@ -4588,20 +4664,20 @@ fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
                 app.collection_edit = None;
             }
         } else if confirming {
-            muted(ui, format!("Supprimer la collection « {} » ? Ses {count} document(s) et leurs étiquettes sont conservés.", collection.name));
+            muted(ui, t!("Delete the collection “{name}”? Its {count} document(s) and their tags are kept.", name = collection.name, count = count));
             space(ui, 6.0);
             ui.horizontal(|ui| {
-                if primary(ui, "Supprimer", true).clicked() {
+                if primary(ui, t!("Delete"), true).clicked() {
                     match app.store.delete_collection(&collection.id) {
                         Ok(()) => {
-                            app.notify(format!("Collection « {} » supprimée.", collection.name), false);
+                            app.notify(t!("Collection “{name}” deleted.", name = collection.name), false);
                             app.reload_collections();
                         }
-                        Err(error) => app.notify(format!("Suppression impossible : {error}"), true),
+                        Err(error) => app.notify(t!("Could not delete: {error}", error = error), true),
                     }
                     app.collection_delete = None;
                 }
-                if outline(ui, "Annuler").clicked() {
+                if outline(ui, t!("Cancel")).clicked() {
                     app.collection_delete = None;
                 }
             });
@@ -4618,11 +4694,11 @@ fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
                 label(ui, &collection.name, 13.0, colors::TEXT);
                 muted(ui, format!("· {count}"));
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if subtle(ui, "Supprimer").clicked() {
+                    if subtle(ui, t!("Delete")).clicked() {
                         app.collection_delete = Some(collection.id.clone());
                         app.collection_edit = None;
                     }
-                    if subtle(ui, "Modifier").clicked() {
+                    if subtle(ui, t!("Edit")).clicked() {
                         app.collection_edit =
                             Some((collection.id.clone(), collection.name.clone(), collection.color.clone()));
                         app.collection_delete = None;
@@ -4634,7 +4710,7 @@ fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
         line(ui);
     }
     space(ui, 14.0);
-    muted(ui, "Supprimer une collection ne supprime aucun document ni aucune étiquette. Un document peut appartenir à plusieurs collections.");
+    muted(ui, t!("Deleting a collection deletes no document and no tag. A document can belong to several collections."));
 }
 
 #[cfg(test)]
@@ -4657,7 +4733,7 @@ fn drag_pdf_out(app: &mut Papier, doc: &Document, page: Option<usize>) {
     let result = papier::drag_out::prepare(&root, doc, page, app.export_searchable)
         .and_then(|path| papier::drag_out::start(&path));
     if let Err(error) = result {
-        app.notify(format!("Glisser impossible : {error}"), true);
+        app.notify(t!("Could not drag: {error}", error = error), true);
     }
 }
 
@@ -4667,16 +4743,14 @@ fn merge_dialog(app: &mut Papier, ctx: &egui::Context) {
     let mut order = app.merge_order.clone();
     let mut confirmed = false;
     let mut cancel = false;
-    let title = format!("Fusionner {} documents ?", order.len());
+    let title = t!("Merge {count} documents?", count = order.len());
     dialog(ctx, &title, &mut open, |ui| {
         muted(
             ui,
-            "Les pages seront réunies dans cet ordre en un seul document, qui garde le titre et la date du premier. \
-             Il reçoit aussi les étiquettes, les collections, le texte et les fichiers d’origine des autres, \
-             puis les autres documents disparaissent. Cette action est définitive.",
+            t!("The pages will be gathered in this order into a single document, which keeps the title and the date of the first one. It also receives the tags, the collections, the text and the original files of the others, then the other documents disappear. This cannot be undone."),
         );
         space(ui, 8.0);
-        muted(ui, "Pour changer l’ordre, glissez une ligne à sa nouvelle place, ou utilisez « Monter » et « Descendre ».");
+        muted(ui, t!("To change the order, drag a line to its new place, or use “Up” and “Down”."));
         space(ui, 8.0);
         let mut swap: Option<(usize, usize)> = None;
         // Glisser-déposer d'une ligne : ligne d'origine et emplacement visé.
@@ -4686,12 +4760,12 @@ fn merge_dialog(app: &mut Papier, ctx: &egui::Context) {
         for (index, id) in order.iter().enumerate() {
             let Some(doc) = app.documents.iter().find(|d| &d.id == id) else { continue };
             let row = ui.horizontal(|ui| {
-                if ui.add_enabled(index > 0, egui::Button::new("Monter").small()).on_hover_text("Placer ce document une position plus haut").clicked() {
+                if ui.add_enabled(index > 0, egui::Button::new(t!("Up")).small()).on_hover_text(t!("Move this document one position up")).clicked() {
                     swap = Some((index, index - 1));
                 }
                 if ui
-                    .add_enabled(index + 1 < order.len(), egui::Button::new("Descendre").small())
-                    .on_hover_text("Placer ce document une position plus bas")
+                    .add_enabled(index + 1 < order.len(), egui::Button::new(t!("Down")).small())
+                    .on_hover_text(t!("Move this document one position down"))
                     .clicked()
                 {
                     swap = Some((index, index + 1));
@@ -4709,11 +4783,10 @@ fn merge_dialog(app: &mut Papier, ctx: &egui::Context) {
                 }
                 let pages = doc.pages.len();
                 let text = egui::RichText::new(format!(
-                    "{}. « {} » · {} page{}",
+                    "{}. {} · {}",
                     index + 1,
-                    truncate(&doc.title, 46),
-                    pages,
-                    if pages > 1 { "s" } else { "" }
+                    t!("“{title}”", title = truncate(&doc.title, 46)),
+                    page_count(pages)
                 ))
                 .size(12.5)
                 .color(if index == 0 { colors::PRIMARY_DARK } else { colors::TEXT });
@@ -4770,13 +4843,13 @@ fn merge_dialog(app: &mut Papier, ctx: &egui::Context) {
             .map(|d| d.pages.len())
             .sum();
         space(ui, 8.0);
-        muted(ui, format!("Résultat : un document de {total} pages."));
+        muted(ui, t!("Result: one document of {total} pages.", total = total));
         space(ui, 22.0);
         ui.horizontal(|ui| {
-            if outline(ui, "Annuler").clicked() {
+            if outline(ui, t!("Cancel")).clicked() {
                 cancel = true;
             }
-            if primary(ui, "Fusionner", order.len() > 1).clicked() {
+            if primary(ui, t!("Merge"), order.len() > 1).clicked() {
                 confirmed = true;
             }
         });

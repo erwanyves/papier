@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+use crate::t;
 
 /// Fichier posé à la racine du lieu de référence : identité de la base et
 /// jeton du dernier envoi.
@@ -80,7 +81,7 @@ fn parse_time(text: &str) -> Option<DateTime<Utc>> {
 fn computer_name() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "ce PC".into())
+        .unwrap_or_else(|_| t!("this PC").into())
 }
 
 // ---------------------------------------------------------------------------
@@ -139,7 +140,7 @@ fn database_info(conn: &Connection) -> Result<DatabaseInfo> {
         .query_row("SELECT bibliotheque,compteur,modifie_le FROM synchro WHERE id=1", [], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })
-        .context("Base sans identité de synchronisation")?;
+        .context(t!("Database without synchronization identity"))?;
     let documents = conn
         .query_row("SELECT COUNT(*) FROM documents", [], |row| row.get(0))
         .unwrap_or(0);
@@ -149,7 +150,7 @@ fn database_info(conn: &Connection) -> Result<DatabaseInfo> {
 /// Lecture seule d'une base (locale ou distante) sans la modifier.
 fn read_database_info(path: &Path) -> Result<DatabaseInfo> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .with_context(|| format!("Ouverture impossible de {}", path.display()))?;
+        .with_context(|| t!("Could not open {file}", file = path.display()))?;
     database_info(&conn)
 }
 
@@ -201,7 +202,7 @@ impl Settings {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         write_atomic(path, serde_json::to_string_pretty(self)?.as_bytes())
-            .context("Impossible d'enregistrer les réglages du lieu de référence")
+            .context(t!("Could not save the settings of the reference location"))
     }
 }
 
@@ -267,7 +268,7 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
     }
     let temporary = temporary_name(to);
     std::fs::copy(from, &temporary)
-        .with_context(|| format!("Copie impossible de {}", from.display()))?;
+        .with_context(|| t!("Could not copy {file}", file = from.display()))?;
     let source = std::fs::metadata(from)?;
     if let Ok(modified) = source.modified() {
         if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&temporary) {
@@ -276,10 +277,10 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
     }
     if std::fs::metadata(&temporary)?.len() != source.len() {
         let _ = std::fs::remove_file(&temporary);
-        bail!("Copie incomplète de {}", from.display());
+        bail!(t!("Incomplete copy of {file}", file = from.display()));
     }
     std::fs::rename(&temporary, to)
-        .with_context(|| format!("Mise en place impossible de {}", to.display()))?;
+        .with_context(|| t!("Could not put {file} in place", file = to.display()))?;
     Ok(())
 }
 
@@ -291,7 +292,7 @@ fn move_to_trash(path: &Path, trash: &Path, relative: &Path) -> Result<()> {
     }
     if std::fs::rename(path, &target).is_err() {
         std::fs::copy(path, &target)
-            .with_context(|| format!("Mise à la corbeille impossible de {}", path.display()))?;
+            .with_context(|| t!("Could not move {file} to the trash", file = path.display()))?;
         std::fs::remove_file(path)?;
     }
     Ok(())
@@ -319,7 +320,7 @@ fn is_inside(inner: &Path, outer: &Path) -> bool {
 fn list_files(base: &Path) -> Result<HashMap<PathBuf, (u64, i64)>> {
     fn walk(base: &Path, folder: &Path, files: &mut HashMap<PathBuf, (u64, i64)>) -> Result<()> {
         for entry in std::fs::read_dir(folder)
-            .with_context(|| format!("Lecture impossible de {}", folder.display()))?
+            .with_context(|| t!("Could not read {file}", file = folder.display()))?
         {
             let entry = entry?;
             let path = entry.path();
@@ -373,10 +374,10 @@ impl Progress {
     pub fn detail(&self) -> String {
         let mut parts = Vec::new();
         if self.copy > 0 {
-            parts.push(format!("{} à copier", self.copy));
+            parts.push(t!("{count} to copy", count = self.copy));
         }
         if self.trash > 0 {
-            parts.push(format!("{} à mettre à la corbeille", self.trash));
+            parts.push(t!("{count} to move to the trash", count = self.trash));
         }
         parts.join(" · ")
     }
@@ -435,27 +436,31 @@ pub fn trash_contents(reference: &Path) -> Result<(usize, u64)> {
 pub fn size_text(bytes: u64) -> String {
     let value = bytes as f64;
     let text = if value >= 1e9 {
-        format!("{:.1} Go", value / 1e9)
+        t!("{size} GB", size = format!("{:.1}", value / 1e9))
     } else if value >= 1e6 {
-        format!("{:.1} Mo", value / 1e6)
+        t!("{size} MB", size = format!("{:.1}", value / 1e6))
     } else {
-        format!("{:.0} Ko", (value / 1e3).ceil())
+        t!("{size} KB", size = format!("{:.0}", (value / 1e3).ceil()))
     };
-    text.replace('.', ",")
+    if crate::i18n::current() == crate::i18n::Lang::En {
+        text
+    } else {
+        text.replace('.', ",")
+    }
 }
 
 /// Supprime définitivement la corbeille de la référence, verrou posé pour ne
 /// pas croiser une synchronisation. Renvoie ce qui a été supprimé.
 pub fn empty_trash(reference: &Path) -> Result<(usize, u64)> {
     if !reference.is_dir() {
-        bail!("Lieu de référence inaccessible : {}", reference.display());
+        bail!(t!("Reference location unreachable: {folder}", folder = reference.display()));
     }
     let _lock = Lock::acquire(reference)?;
     let folder = reference.join(TRASH);
     let contents = trash_contents(reference)?;
     if folder.exists() {
         std::fs::remove_dir_all(&folder)
-            .with_context(|| format!("Suppression impossible de {}", folder.display()))?;
+            .with_context(|| t!("Could not delete {file}", file = folder.display()))?;
     }
     Ok(contents)
 }
@@ -483,15 +488,15 @@ impl Lock {
                     if stale {
                         let _ = std::fs::remove_file(&path);
                     } else {
-                        bail!("Une synchronisation est déjà en cours sur le lieu de référence.");
+                        bail!(t!("A synchronization is already running on the reference location."));
                     }
                 }
                 Err(error) => {
-                    return Err(error).context("Le lieu de référence n'accepte pas l'écriture");
+                    return Err(error).context(t!("The reference location does not accept writing"));
                 }
             }
         }
-        bail!("Une synchronisation est déjà en cours sur le lieu de référence.")
+        bail!(t!("A synchronization is already running on the reference location."))
     }
 }
 
@@ -566,12 +571,12 @@ impl Presence {
 
     /// « 14 h 32 », ou « le 01/12 à 14 h 32 » si ce n'est pas aujourd'hui.
     pub fn since_text(&self) -> String {
-        let Some(time) = parse_time(&self.depuis) else { return "un moment".into() };
+        let Some(time) = parse_time(&self.depuis) else { return t!("a while").into() };
         let local = time.with_timezone(&chrono::Local);
         if local.date_naive() == chrono::Local::now().date_naive() {
-            local.format("%H h %M").to_string()
+            local.format(t!("%H:%M")).to_string()
         } else {
-            local.format("le %d/%m à %H h %M").to_string()
+            local.format(t!("%m/%d at %H:%M")).to_string()
         }
     }
 }
@@ -653,17 +658,17 @@ pub fn startup_check(root: &Path, settings_path: &Path) -> Option<StartupCheck> 
 /// « Papier référence ».
 pub fn reference_target(root: &Path, chosen: &Path, bibliotheque: &str) -> Result<PathBuf> {
     if is_inside(chosen, root) || is_inside(root, chosen) {
-        bail!("Choisissez un dossier situé en dehors de la base locale (un NAS ou un disque externe).");
+        bail!(t!("Choose a folder outside the local database (a NAS or an external drive)."));
     }
     for candidate in [chosen.to_path_buf(), chosen.join(SUBFOLDER)] {
         if let Some(marker) = read_marker(&candidate) {
             if marker.bibliotheque == bibliotheque {
                 return Ok(candidate);
             }
-            bail!(
-                "{} contient la référence d'une autre base Papier. Choisissez un autre dossier.",
-                candidate.display()
-            );
+            bail!(t!(
+                "{folder} contains the reference of another Papier database. Choose another folder.",
+                folder = candidate.display()
+            ));
         }
     }
     if !chosen.exists() || is_empty_dir(chosen) {
@@ -673,7 +678,7 @@ pub fn reference_target(root: &Path, chosen: &Path, bibliotheque: &str) -> Resul
     if !sub.exists() || is_empty_dir(&sub) {
         return Ok(sub);
     }
-    bail!("Le dossier {} n'est pas vide. Choisissez un dossier vide.", sub.display())
+    bail!(t!("The folder {folder} is not empty. Choose an empty folder.", folder = sub.display()))
 }
 
 // ---------------------------------------------------------------------------
@@ -833,7 +838,7 @@ pub fn push(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Report> {
     if !reference.is_dir() {
-        bail!("Lieu de référence inaccessible : {}", reference.display());
+        bail!(t!("Reference location unreachable: {folder}", folder = reference.display()));
     }
     let lock = Lock::acquire(reference)?;
     let when = stamp();
@@ -851,14 +856,14 @@ pub fn push(
     let snapshot = std::env::temp_dir().join(format!("papier-envoi-{}.sqlite3", uuid::Uuid::new_v4()));
     let result = (|| -> Result<Report> {
         {
-            let conn = Connection::open(root.join(DATABASE)).context("Ouverture de la base locale")?;
+            let conn = Connection::open(root.join(DATABASE)).context(t!("Opening the local database"))?;
             conn.execute("VACUUM INTO ?1", [snapshot.to_string_lossy().to_string()])
-                .context("Instantané de la base impossible")?;
+                .context(t!("Could not take a snapshot of the database"))?;
         }
         let info = read_database_info(&snapshot)?;
         if let Some(marker) = read_marker(reference) {
             if marker.bibliotheque != info.bibliotheque {
-                bail!("Le lieu de référence contient une autre base Papier : envoi refusé.");
+                bail!(t!("The reference location contains another Papier database: sending refused."));
             }
         }
 
@@ -887,9 +892,9 @@ pub fn push(
             }
         }
         copy_file(&snapshot, &remote_db)?;
-        let check = read_database_info(&remote_db).context("Vérification de la base envoyée")?;
+        let check = read_database_info(&remote_db).context(t!("Checking the sent database"))?;
         if check != info {
-            bail!("Vérification échouée : la base envoyée ne correspond pas à l'instantané.");
+            bail!(t!("Check failed: the sent database does not match the snapshot."));
         }
 
         // 4. Préférences.
@@ -933,16 +938,16 @@ pub fn pull(
     accept_other_library: bool,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Report> {
-    let marker = read_marker(reference).context("Lieu de référence introuvable ou non reconnu")?;
+    let marker = read_marker(reference).context(t!("Reference location not found or not recognized"))?;
     let remote_db = reference.join(DATABASE);
     if !remote_db.is_file() {
-        bail!("Le lieu de référence ne contient pas de base.");
+        bail!(t!("The reference location contains no database."));
     }
     let local_db = root.join(DATABASE);
     if !accept_other_library && local_db.exists() {
         let local = read_database_info(&local_db)?;
         if local.bibliotheque != marker.bibliotheque {
-            bail!("Le lieu de référence contient une autre base Papier.");
+            bail!(t!("The reference location contains another Papier database."));
         }
     }
     let lock = Lock::acquire_waiting(reference, Duration::from_secs(60))?;
@@ -972,9 +977,9 @@ pub fn pull(
         let received = root.join(format!("{DATABASE}.recu"));
         let _ = std::fs::remove_file(&received);
         {
-            let conn = Connection::open(work.join(DATABASE)).context("Ouverture de la base reçue")?;
+            let conn = Connection::open(work.join(DATABASE)).context(t!("Opening the received database"))?;
             conn.execute("VACUUM INTO ?1", [received.to_string_lossy().to_string()])
-                .context("Copie de la base reçue impossible")?;
+                .context(t!("Could not copy the received database"))?;
         }
         let info = read_database_info(&received)?;
 
@@ -983,9 +988,9 @@ pub fn pull(
         if local_db.exists() {
             let folder = root.join("_avant-recuperation").join(&when);
             std::fs::create_dir_all(&folder)?;
-            let conn = Connection::open(&local_db).context("Ouverture de la base locale")?;
+            let conn = Connection::open(&local_db).context(t!("Opening the local database"))?;
             conn.execute("VACUUM INTO ?1", [folder.join(DATABASE).to_string_lossy().to_string()])
-                .context("Sauvegarde de la base locale impossible")?;
+                .context(t!("Could not back up the local database"))?;
             drop(conn);
             let preferences = root.join(PREFERENCES);
             if preferences.is_file() {
@@ -1004,10 +1009,10 @@ pub fn pull(
                 let file = root.join(format!("{DATABASE}{suffix}"));
                 if file.exists() {
                     std::fs::remove_file(&file)
-                        .with_context(|| format!("Base locale encore ouverte ({})", file.display()))?;
+                        .with_context(|| t!("Local database still open ({file})", file = file.display()))?;
                 }
             }
-            std::fs::rename(&received, &local_db).context("Remplacement de la base locale impossible")
+            std::fs::rename(&received, &local_db).context(t!("Could not replace the local database"))
         })?;
         let preferences = reference.join(PREFERENCES);
         if preferences.is_file() {
@@ -1050,33 +1055,35 @@ impl Status {
     /// Texte court pour l'en-tête et les Préférences.
     pub fn text(&self) -> String {
         match self {
-            Status::Off => "Aucun lieu de référence".into(),
-            Status::Checking => "Vérification de la référence…".into(),
+            Status::Off => t!("No reference location").into(),
+            Status::Checking => t!("Checking the reference…").into(),
             Status::UpToDate { le } => match le.as_deref().and_then(parse_time) {
-                Some(time) => format!(
-                    "Synchronisé ({})",
-                    time.with_timezone(&chrono::Local).format("%d/%m %H:%M")
+                Some(time) => t!(
+                    "Synchronized ({time})",
+                    time = time.with_timezone(&chrono::Local).format(t!("%m/%d %H:%M"))
                 ),
-                None => "Synchronisé".into(),
+                None => t!("Synchronized").into(),
             },
-            Status::Pending => "Modifications à envoyer…".into(),
-            Status::Sending(state) if state.total() > 0 => format!(
-                "Envoi vers la référence : {}/{} fichiers ({})",
-                state.done,
-                state.total(),
-                state.detail()
+            Status::Pending => t!("Changes to send…").into(),
+            Status::Sending(state) if state.total() > 0 => t!(
+                "Sending to the reference: {done}/{total} files ({detail})",
+                done = state.done,
+                total = state.total(),
+                detail = state.detail()
             ),
-            Status::Sending(_) => "Envoi vers la référence…".into(),
-            Status::Offline { pending: true } => "Référence hors ligne · modifications en attente".into(),
-            Status::Offline { pending: false } => "Référence hors ligne".into(),
-            Status::NewerOnReference => "La référence est plus récente".into(),
-            Status::NeedsConfirmation { local, remote } => format!(
-                "Envoi suspendu : {local} document(s) ici contre {remote} sur la référence"
+            Status::Sending(_) => t!("Sending to the reference…").into(),
+            Status::Offline { pending: true } => t!("Reference offline · changes waiting").into(),
+            Status::Offline { pending: false } => t!("Reference offline").into(),
+            Status::NewerOnReference => t!("The reference is more recent").into(),
+            Status::NeedsConfirmation { local, remote } => t!(
+                "Sending paused: {local} document(s) here against {remote} on the reference",
+                local = local,
+                remote = remote
             ),
-            Status::Foreign => "La référence contient une autre base".into(),
-            Status::Unrecognized => "Dossier de référence non reconnu".into(),
-            Status::Error(error) => format!("Synchronisation impossible : {error}"),
-            Status::Finished => "Synchronisation terminée".into(),
+            Status::Foreign => t!("The reference contains another database").into(),
+            Status::Unrecognized => t!("Reference folder not recognized").into(),
+            Status::Error(error) => t!("Synchronization failed: {error}", error = error),
+            Status::Finished => t!("Synchronization finished").into(),
         }
     }
 }
@@ -1273,7 +1280,7 @@ fn run(
 pub fn configure(settings_path: &Path, reference: Option<&Path>) -> Result<()> {
     if let Some(folder) = reference {
         std::fs::create_dir_all(folder)
-            .with_context(|| format!("Impossible de créer {}", folder.display()))?;
+            .with_context(|| t!("Could not create {folder}", folder = folder.display()))?;
     }
     let mut settings = Settings::load(settings_path);
     if settings.dossier.as_deref() != reference {
@@ -1286,7 +1293,7 @@ pub fn configure(settings_path: &Path, reference: Option<&Path>) -> Result<()> {
 /// Les deux côtés sont identiques mais ce PC ne le savait pas (première
 /// liaison, réglages perdus) : on retient l'état actuel.
 fn adopt(root: &Path, reference: &Path, settings_path: &Path, local: &DatabaseInfo) -> Result<()> {
-    let marker = read_marker(reference).context("Marqueur de la référence absent")?;
+    let marker = read_marker(reference).context(t!("Reference marker missing"))?;
     record_state(settings_path, reference, local, &marker.jeton, root)
 }
 

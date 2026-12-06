@@ -1,0 +1,4164 @@
+# Papier interface translations. English (en) is the reference language.
+#
+# One block per text, in this order: en, fr, de, es, it. Blocks are separated
+# by an empty line. "en" is exactly the text written in t!("…") in the code.
+# {name} values must appear in every language. \n = line break.
+# Lines starting with # are comments. Check with: cargo test i18n
+
+# src/ui.rs
+
+en: Versions
+fr: Versions
+de: Versionen
+es: Versiones
+it: Versioni
+
+en: current version
+fr: version utilisée
+de: verwendete Version
+es: versión en uso
+it: versione in uso
+
+en: Close
+fr: Fermer
+de: Schließen
+es: Cerrar
+it: Chiudi
+
+en: Drop to import {count} items
+fr: Déposer pour importer {count} éléments
+de: Ablegen, um {count} Elemente zu importieren
+es: Suelte para importar {count} elementos
+it: Rilascia per importare {count} elementi
+
+en: Drop to import
+fr: Déposer pour importer
+de: Zum Importieren ablegen
+es: Suelte para importar
+it: Rilascia per importare
+
+en: PDF, images, Word, OpenDocument, text or folders · you will then choose: new document or added pages
+fr: PDF, images, Word, OpenDocument, texte ou dossiers · vous choisirez ensuite : nouveau document ou pages ajoutées
+de: PDF, Bilder, Word, OpenDocument, Text oder Ordner · danach wählen Sie: neues Dokument oder hinzugefügte Seiten
+es: PDF, imágenes, Word, OpenDocument, texto o carpetas · después elegirá: documento nuevo o páginas añadidas
+it: PDF, immagini, Word, OpenDocument, testo o cartelle · poi sceglierai: nuovo documento o pagine aggiunte
+
+en: PDF, images, Word, OpenDocument, text or folders · each file becomes a document
+fr: PDF, images, Word, OpenDocument, texte ou dossiers · chaque fichier devient un document
+de: PDF, Bilder, Word, OpenDocument, Text oder Ordner · jede Datei wird ein Dokument
+es: PDF, imágenes, Word, OpenDocument, texto o carpetas · cada archivo se convierte en un documento
+it: PDF, immagini, Word, OpenDocument, testo o cartelle · ogni file diventa un documento
+
+en: Import {count} files
+fr: Importer {count} fichiers
+de: {count} Dateien importieren
+es: Importar {count} archivos
+it: Importa {count} file
+
+en: Import 1 file
+fr: Importer 1 fichier
+de: 1 Datei importieren
+es: Importar 1 archivo
+it: Importa 1 file
+
+en: … and {count} more
+fr: … et {count} autre(s)
+de: … und {count} weitere
+es: … y {count} más
+it: … e altri {count}
+
+en: Create {count} new documents
+fr: Créer {count} nouveaux documents
+de: {count} neue Dokumente erstellen
+es: Crear {count} documentos nuevos
+it: Crea {count} nuovi documenti
+
+en: Create a new document
+fr: Créer un nouveau document
+de: Neues Dokument erstellen
+es: Crear un documento nuevo
+it: Crea un nuovo documento
+
+en: Add as pages to “{title}”
+fr: Ajouter comme pages à « {title} »
+de: Als Seiten zu „{title}“ hinzufügen
+es: Añadir como páginas a «{title}»
+it: Aggiungi come pagine a «{title}»
+
+en: The pages, the recognized text and the original file (PDF, Word…) are copied into the Papier database. The dropped files are neither moved nor modified.
+fr: Les pages, le texte reconnu et le fichier d'origine (PDF, Word…) sont copiés dans la base de Papier. Les fichiers déposés ne sont ni déplacés ni modifiés.
+de: Die Seiten, der erkannte Text und die Originaldatei (PDF, Word…) werden in die Papier-Datenbank kopiert. Die abgelegten Dateien werden weder verschoben noch verändert.
+es: Las páginas, el texto reconocido y el archivo original (PDF, Word…) se copian en la base de Papier. Los archivos soltados no se mueven ni se modifican.
+it: Le pagine, il testo riconosciuto e il file originale (PDF, Word…) vengono copiati nell'archivio di Papier. I file rilasciati non vengono né spostati né modificati.
+
+en: Read-only: Papier is open on {computer} since {since}. Your changes are not saved.
+fr: Lecture seule : Papier est ouvert sur {computer} depuis {since}. Vos modifications ne sont pas enregistrées.
+de: Schreibgeschützt: Papier ist auf {computer} seit {since} geöffnet. Ihre Änderungen werden nicht gespeichert.
+es: Solo lectura: Papier está abierto en {computer} desde {since}. Sus cambios no se guardan.
+it: Sola lettura: Papier è aperto su {computer} da {since}. Le modifiche non vengono salvate.
+
+en: Papier is also open on {computer} since {since}. Close it on one of the two PCs: otherwise the changes made on one will replace those made on the other.
+fr: Papier est aussi ouvert sur {computer} depuis {since}. Fermez-le sur l'un des deux PC : sinon, les modifications de l'un remplaceront celles de l'autre.
+de: Papier ist auch auf {computer} seit {since} geöffnet. Schließen Sie es auf einem der beiden PCs: sonst ersetzen die Änderungen des einen die des anderen.
+es: Papier también está abierto en {computer} desde {since}. Ciérrelo en uno de los dos PC: si no, los cambios de uno sustituirán a los del otro.
+it: Papier è aperto anche su {computer} da {since}. Chiudilo su uno dei due PC: altrimenti le modifiche dell'uno sostituiranno quelle dell'altro.
+
+en: Reopen normally
+fr: Rouvrir normalement
+de: Normal neu öffnen
+es: Volver a abrir normalmente
+it: Riapri normalmente
+
+en: Restarts Papier: if it was closed on the other PC, the database opens normally.
+fr: Relance Papier : s'il a été fermé sur l'autre PC, la base s'ouvre normalement.
+de: Startet Papier neu: Wurde es auf dem anderen PC geschlossen, öffnet sich die Datenbank normal.
+es: Reinicia Papier: si se ha cerrado en el otro PC, la base se abre normalmente.
+it: Riavvia Papier: se è stato chiuso sull'altro PC, l'archivio si apre normalmente.
+
+en: Closing Papier
+fr: Fermeture de Papier
+de: Papier wird geschlossen
+es: Cerrando Papier
+it: Chiusura di Papier
+
+en: Sending the latest changes to the reference location…
+fr: Envoi des derniers changements vers le lieu de référence…
+de: Die letzten Änderungen werden an den Referenzort gesendet…
+es: Enviando los últimos cambios a la ubicación de referencia…
+it: Invio delle ultime modifiche alla posizione di riferimento…
+
+en: files
+fr: fichiers
+de: Dateien
+es: archivos
+it: file
+
+en: Checking the reference location…
+fr: Vérification du lieu de référence…
+de: Referenzort wird geprüft…
+es: Comprobando la ubicación de referencia…
+it: Verifica della posizione di riferimento…
+
+en: Papier will close once the upload is finished: the other PC will then find the database up to date.
+fr: Papier se fermera une fois l'envoi terminé : l'autre PC trouvera ainsi la base à jour.
+de: Papier wird geschlossen, sobald das Senden beendet ist: Der andere PC findet die Datenbank dann aktuell vor.
+es: Papier se cerrará cuando termine el envío: así el otro PC encontrará la base actualizada.
+it: Papier si chiuderà al termine dell'invio: così l'altro PC troverà l'archivio aggiornato.
+
+en: Close without waiting
+fr: Fermer sans attendre
+de: Schließen ohne zu warten
+es: Cerrar sin esperar
+it: Chiudi senza attendere
+
+en: The changes will be sent the next time Papier opens on this PC.
+fr: Les changements seront envoyés à la prochaine ouverture de Papier sur ce PC.
+de: Die Änderungen werden beim nächsten Öffnen von Papier auf diesem PC gesendet.
+es: Los cambios se enviarán la próxima vez que se abra Papier en este PC.
+it: Le modifiche verranno inviate alla prossima apertura di Papier su questo PC.
+
+en: Moving the database
+fr: Déplacement de la base
+de: Datenbank wird verschoben
+es: Moviendo la base
+it: Spostamento dell'archivio
+
+en: Copying the database…
+fr: Copie de la base de données…
+de: Datenbank wird kopiert…
+es: Copiando la base de datos…
+it: Copia del database…
+
+en: Papier will restart from the new location once the copy is verified. Do not close the window.
+fr: Papier redémarrera sur le nouvel emplacement une fois la copie vérifiée. Ne fermez pas la fenêtre.
+de: Papier startet am neuen Speicherort neu, sobald die Kopie geprüft ist. Schließen Sie das Fenster nicht.
+es: Papier se reiniciará en la nueva ubicación cuando se haya verificado la copia. No cierre la ventana.
+it: Papier si riavvierà nella nuova posizione dopo la verifica della copia. Non chiudere la finestra.
+
+en: Show or hide the list
+fr: Afficher ou masquer la liste
+de: Liste ein- oder ausblenden
+es: Mostrar u ocultar la lista
+it: Mostra o nascondi l'elenco
+
+en: Your documents, simply.
+fr: Vos documents, simplement.
+de: Ihre Dokumente, ganz einfach.
+es: Sus documentos, sencillamente.
+it: I tuoi documenti, semplicemente.
+
+en: Help and privacy
+fr: Aide et confidentialité
+de: Hilfe und Datenschutz
+es: Ayuda y privacidad
+it: Aiuto e privacy
+
+en: Stored on this device
+fr: Stocké sur cet appareil
+de: Auf diesem Gerät gespeichert
+es: Guardado en este dispositivo
+it: Salvato su questo dispositivo
+
+# src/model.rs
+
+en: January
+fr: janvier
+de: Januar
+es: enero
+it: gennaio
+
+en: February
+fr: février
+de: Februar
+es: febrero
+it: febbraio
+
+en: March
+fr: mars
+de: März
+es: marzo
+it: marzo
+
+en: April
+fr: avril
+de: April
+es: abril
+it: aprile
+
+en: May
+fr: mai
+de: Mai
+es: mayo
+it: maggio
+
+en: June
+fr: juin
+de: Juni
+es: junio
+it: giugno
+
+en: July
+fr: juillet
+de: Juli
+es: julio
+it: luglio
+
+en: August
+fr: août
+de: August
+es: agosto
+it: agosto
+
+en: September
+fr: septembre
+de: September
+es: septiembre
+it: settembre
+
+en: October
+fr: octobre
+de: Oktober
+es: octubre
+it: ottobre
+
+en: November
+fr: novembre
+de: November
+es: noviembre
+it: novembre
+
+en: December
+fr: décembre
+de: Dezember
+es: diciembre
+it: dicembre
+
+en: {day} {month} {year}
+fr: {day} {month} {year}
+de: {day}. {month} {year}
+es: {day} de {month} de {year}
+it: {day} {month} {year}
+
+en: %Y-%m-%d
+fr: %d/%m/%Y
+de: %d.%m.%Y
+es: %d/%m/%Y
+it: %d/%m/%Y
+
+en: Reference location: {folder}
+fr: Lieu de référence : {folder}
+de: Referenzort: {folder}
+es: Ubicación de referencia: {folder}
+it: Posizione di riferimento: {folder}
+
+en: +  New document
+fr: +  Nouveau document
+de: +  Neues Dokument
+es: +  Documento nuevo
+it: +  Nuovo documento
+
+en: Document of {date}
+fr: Document du {date}
+de: Dokument vom {date}
+es: Documento del {date}
+it: Documento del {date}
+
+en: Import a PDF, an image, a Word/OpenDocument document or a text
+fr: Importer un PDF, une image, un document Word/OpenDocument ou un texte
+de: PDF, Bild, Word-/OpenDocument-Dokument oder Text importieren
+es: Importar un PDF, una imagen, un documento Word/OpenDocument o un texto
+it: Importa un PDF, un'immagine, un documento Word/OpenDocument o un testo
+
+en: Documents, PDF and images
+fr: Documents, PDF et images
+de: Dokumente, PDF und Bilder
+es: Documentos, PDF e imágenes
+it: Documenti, PDF e immagini
+
+en: PDF and images
+fr: PDF et images
+de: PDF und Bilder
+es: PDF e imágenes
+it: PDF e immagini
+
+en: Word, OpenDocument and text
+fr: Word, OpenDocument et texte
+de: Word, OpenDocument und Text
+es: Word, OpenDocument y texto
+it: Word, OpenDocument e testo
+
+en: Search for a document…
+fr: Rechercher un document…
+de: Dokument suchen…
+es: Buscar un documento…
+it: Cerca un documento…
+
+en: Scan from…
+fr: Scanner depuis…
+de: Scannen von…
+es: Escanear desde…
+it: Scansiona da…
+
+en: Choose a Windows scanner and the source
+fr: Choisir un scanner Windows et la source
+de: Windows-Scanner und Quelle wählen
+es: Elegir un escáner de Windows y el origen
+it: Scegli uno scanner Windows e l'origine
+
+en: Documents
+fr: Documents
+de: Dokumente
+es: Documentos
+it: Documenti
+
+en: Tags
+fr: Étiquettes
+de: Etiketten
+es: Etiquetas
+it: Etichette
+
+en: Collections
+fr: Collections
+de: Sammlungen
+es: Colecciones
+it: Raccolte
+
+en: Preferences
+fr: Préférences
+de: Einstellungen
+es: Preferencias
+it: Preferenze
+
+en: New version of Tesseract available
+fr: Nouvelle version de Tesseract disponible
+de: Neue Tesseract-Version verfügbar
+es: Nueva versión de Tesseract disponible
+it: Nuova versione di Tesseract disponibile
+
+en: Your documents never leave this device.
+fr: Vos documents ne quittent pas cet appareil.
+de: Ihre Dokumente verlassen dieses Gerät nicht.
+es: Sus documentos no salen de este dispositivo.
+it: I tuoi documenti non lasciano questo dispositivo.
+
+en: {count} document(s) · local storage
+fr: {count} document(s) · stockage local
+de: {count} Dokument(e) · lokaler Speicher
+es: {count} documento(s) · almacenamiento local
+it: {count} documento/i · archiviazione locale
+
+en: Limited to: {name}   ×
+fr: Limité à : {name}   ×
+de: Beschränkt auf: {name}   ×
+es: Limitado a: {name}   ×
+it: Limitato a: {name}   ×
+
+en: Back to all documents
+fr: Revenir à tous les documents
+de: Zurück zu allen Dokumenten
+es: Volver a todos los documentos
+it: Torna a tutti i documenti
+
+en: MY DOCUMENTS
+fr: MES DOCUMENTS
+de: MEINE DOKUMENTE
+es: MIS DOCUMENTOS
+it: I MIEI DOCUMENTI
+
+en: {count} selected ×
+fr: {count} sélectionnés ×
+de: {count} ausgewählt ×
+es: {count} seleccionados ×
+it: {count} selezionati ×
+
+en: Cancel the multiple selection (Esc)
+fr: Annuler la sélection multiple (Échap)
+de: Mehrfachauswahl aufheben (Esc)
+es: Cancelar la selección múltiple (Esc)
+it: Annulla la selezione multipla (Esc)
+
+en: Search
+fr: Recherche
+de: Suche
+es: Búsqueda
+it: Ricerca
+
+en: No document found
+fr: Aucun document trouvé
+de: Kein Dokument gefunden
+es: No se encontró ningún documento
+it: Nessun documento trovato
+
+en: Try another keyword or another tag.
+fr: Essayez un autre mot-clé ou une autre étiquette.
+de: Versuchen Sie ein anderes Stichwort oder ein anderes Etikett.
+es: Pruebe con otra palabra clave u otra etiqueta.
+it: Prova un'altra parola chiave o un'altra etichetta.
+
+en: 1 page
+fr: 1 page
+de: 1 Seite
+es: 1 página
+it: 1 pagina
+
+en: {count} pages
+fr: {count} pages
+de: {count} Seiten
+es: {count} páginas
+it: {count} pagine
+
+en: {count} documents selected
+fr: {count} documents sélectionnés
+de: {count} Dokumente ausgewählt
+es: {count} documentos seleccionados
+it: {count} documenti selezionati
+
+en: Add a tag
+fr: Ajouter une étiquette
+de: Etikett hinzufügen
+es: Añadir una etiqueta
+it: Aggiungi un'etichetta
+
+en: New tag…
+fr: Nouvelle étiquette…
+de: Neues Etikett…
+es: Nueva etiqueta…
+it: Nuova etichetta…
+
+en: Create and add
+fr: Créer et ajouter
+de: Erstellen und hinzufügen
+es: Crear y añadir
+it: Crea e aggiungi
+
+en: No other tag.
+fr: Aucune autre étiquette.
+de: Keine weiteren Etiketten.
+es: No hay más etiquetas.
+it: Nessun'altra etichetta.
+
+en: Remove a tag
+fr: Retirer une étiquette
+de: Etikett entfernen
+es: Quitar una etiqueta
+it: Rimuovi un'etichetta
+
+en: Add to a collection
+fr: Ajouter à une collection
+de: Zu einer Sammlung hinzufügen
+es: Añadir a una colección
+it: Aggiungi a una raccolta
+
+en: No collection yet.
+fr: Aucune collection pour l’instant.
+de: Noch keine Sammlung.
+es: Todavía no hay colecciones.
+it: Ancora nessuna raccolta.
+
+en: Already in every collection.
+fr: Déjà dans toutes les collections.
+de: Bereits in allen Sammlungen.
+es: Ya está en todas las colecciones.
+it: Già in tutte le raccolte.
+
+en: New collection…
+fr: Nouvelle collection…
+de: Neue Sammlung…
+es: Nueva colección…
+it: Nuova raccolta…
+
+en: Remove from a collection
+fr: Retirer d’une collection
+de: Aus einer Sammlung entfernen
+es: Quitar de una colección
+it: Rimuovi da una raccolta
+
+en: Collections of the document…
+fr: Collections du document…
+de: Sammlungen des Dokuments…
+es: Colecciones del documento…
+it: Raccolte del documento…
+
+en: Collections of the document
+fr: Collections du document
+de: Sammlungen des Dokuments
+es: Colecciones del documento
+it: Raccolte del documento
+
+en: Merge the {count} documents…
+fr: Fusionner les {count} documents…
+de: Die {count} Dokumente zusammenführen…
+es: Combinar los {count} documentos…
+it: Unisci i {count} documenti…
+
+en: Delete the {count} documents…
+fr: Supprimer les {count} documents…
+de: Die {count} Dokumente löschen…
+es: Eliminar los {count} documentos…
+it: Elimina i {count} documenti…
+
+en: Delete the document…
+fr: Supprimer le document…
+de: Dokument löschen…
+es: Eliminar el documento…
+it: Elimina il documento…
+
+en: {count} documents added to the collection “{name}”.
+fr: {count} documents ajoutés à la collection « {name} ».
+de: {count} Dokumente zur Sammlung „{name}“ hinzugefügt.
+es: {count} documentos añadidos a la colección «{name}».
+it: {count} documenti aggiunti alla raccolta «{name}».
+
+en: Document added to the collection “{name}”.
+fr: Document ajouté à la collection « {name} ».
+de: Dokument zur Sammlung „{name}“ hinzugefügt.
+es: Documento añadido a la colección «{name}».
+it: Documento aggiunto alla raccolta «{name}».
+
+en: {count} documents removed from the collection “{name}”.
+fr: {count} documents retirés de la collection « {name} ».
+de: {count} Dokumente aus der Sammlung „{name}“ entfernt.
+es: {count} documentos quitados de la colección «{name}».
+it: {count} documenti rimossi dalla raccolta «{name}».
+
+en: Document removed from the collection “{name}”.
+fr: Document retiré de la collection « {name} ».
+de: Dokument aus der Sammlung „{name}“ entfernt.
+es: Documento quitado de la colección «{name}».
+it: Documento rimosso dalla raccolta «{name}».
+
+en: Could not create: {error}
+fr: Création impossible : {error}
+de: Erstellen nicht möglich: {error}
+es: No se pudo crear: {error}
+it: Impossibile creare: {error}
+
+en: {count} documents: tag “{name}” added.
+fr: {count} documents : étiquette « {name} » ajoutée.
+de: {count} Dokumente: Etikett „{name}“ hinzugefügt.
+es: {count} documentos: etiqueta «{name}» añadida.
+it: {count} documenti: etichetta «{name}» aggiunta.
+
+en: Document: tag “{name}” added.
+fr: Document : étiquette « {name} » ajoutée.
+de: Dokument: Etikett „{name}“ hinzugefügt.
+es: Documento: etiqueta «{name}» añadida.
+it: Documento: etichetta «{name}» aggiunta.
+
+en: {count} documents: tag “{name}” removed.
+fr: {count} documents : étiquette « {name} » retirée.
+de: {count} Dokumente: Etikett „{name}“ entfernt.
+es: {count} documentos: etiqueta «{name}» quitada.
+it: {count} documenti: etichetta «{name}» rimossa.
+
+en: Document: tag “{name}” removed.
+fr: Document : étiquette « {name} » retirée.
+de: Dokument: Etikett „{name}“ entfernt.
+es: Documento: etiqueta «{name}» quitada.
+it: Documento: etichetta «{name}» rimossa.
+
+en: A collection groups documents chosen by hand, whatever their tags.
+fr: Une collection regroupe des documents choisis à la main, quelles que soient leurs étiquettes.
+de: Eine Sammlung fasst von Hand gewählte Dokumente zusammen, unabhängig von ihren Etiketten.
+es: Una colección agrupa documentos elegidos a mano, sean cuales sean sus etiquetas.
+it: Una raccolta riunisce documenti scelti a mano, qualunque siano le loro etichette.
+
+en: Click a collection to limit the list and the search to it. Right-click a document: “Add to a collection”. In the search, @name refers to a collection.
+fr: Cliquez sur une collection pour y limiter la liste et la recherche. Clic droit sur un document : « Ajouter à une collection ». Dans la recherche, @nom désigne une collection.
+de: Klicken Sie auf eine Sammlung, um Liste und Suche darauf zu beschränken. Rechtsklick auf ein Dokument: „Zu einer Sammlung hinzufügen“. In der Suche bezeichnet @name eine Sammlung.
+es: Haga clic en una colección para limitar a ella la lista y la búsqueda. Clic derecho en un documento: «Añadir a una colección». En la búsqueda, @nombre designa una colección.
+it: Fai clic su una raccolta per limitarvi l'elenco e la ricerca. Clic destro su un documento: «Aggiungi a una raccolta». Nella ricerca, @nome indica una raccolta.
+
+en: Manage collections
+fr: Gérer les collections
+de: Sammlungen verwalten
+es: Gestionar las colecciones
+it: Gestisci le raccolte
+
+en: COLLECTIONS
+fr: COLLECTIONS
+de: SAMMLUNGEN
+es: COLECCIONES
+it: RACCOLTE
+
+en: + New
+fr: + Nouveau
+de: + Neu
+es: + Nuevo
+it: + Nuovo
+
+en: All documents  ×
+fr: Tous les documents  ×
+de: Alle Dokumente  ×
+es: Todos los documentos  ×
+it: Tutti i documenti  ×
+
+en: TAGS
+fr: ÉTIQUETTES
+de: ETIKETTEN
+es: ETIQUETAS
+it: ETICHETTE
+
+en: All tags  ×
+fr: Toutes les étiquettes  ×
+de: Alle Etiketten  ×
+es: Todas las etiquetas  ×
+it: Tutte le etichette  ×
+
+en: Click a tag to filter your documents.
+fr: Cliquez sur une étiquette pour filtrer vos documents.
+de: Klicken Sie auf ein Etikett, um Ihre Dokumente zu filtern.
+es: Haga clic en una etiqueta para filtrar sus documentos.
+it: Fai clic su un'etichetta per filtrare i tuoi documenti.
+
+en: Manage tags
+fr: Gérer les étiquettes
+de: Etiketten verwalten
+es: Gestionar las etiquetas
+it: Gestisci le etichette
+
+en: Double-click to rename
+fr: Double-clic pour renommer
+de: Doppelklick zum Umbenennen
+es: Doble clic para cambiar el nombre
+it: Doppio clic per rinominare
+
+en: + Tag ({count} docs)
+fr: + Étiquette ({count} docs)
+de: + Etikett ({count} Dok.)
+es: + Etiqueta ({count} docs)
+it: + Etichetta ({count} doc.)
+
+en: + Tag
+fr: + Étiquette
+de: + Etikett
+es: + Etiqueta
+it: + Etichetta
+
+en: + Collection ({count} docs)
+fr: + Collection ({count} docs)
+de: + Sammlung ({count} Dok.)
+es: + Colección ({count} docs)
+it: + Raccolta ({count} doc.)
+
+en: + Collection
+fr: + Collection
+de: + Sammlung
+es: + Colección
+it: + Raccolta
+
+en: Add this document to a collection
+fr: Ajouter ce document à une collection
+de: Dieses Dokument zu einer Sammlung hinzufügen
+es: Añadir este documento a una colección
+it: Aggiungi questo documento a una raccolta
+
+en: Collections: {names}
+fr: Collections : {names}
+de: Sammlungen: {names}
+es: Colecciones: {names}
+it: Raccolte: {names}
+
+en: Actions
+fr: Actions
+de: Aktionen
+es: Acciones
+it: Azioni
+
+en: More actions
+fr: Plus d'actions
+de: Weitere Aktionen
+es: Más acciones
+it: Altre azioni
+
+en: Export as PDF
+fr: Exporter en PDF
+de: Als PDF exportieren
+es: Exportar en PDF
+it: Esporta in PDF
+
+en: Export native format
+fr: Exporter format natif
+de: Im Originalformat exportieren
+es: Exportar en formato original
+it: Esporta nel formato originale
+
+en: Exact copy of the imported file(s) (Word, ODT, images…)
+fr: Copie à l'identique du ou des fichiers importés (Word, ODT, images…)
+de: Identische Kopie der importierten Datei(en) (Word, ODT, Bilder…)
+es: Copia idéntica del archivo o archivos importados (Word, ODT, imágenes…)
+it: Copia identica del file o dei file importati (Word, ODT, immagini…)
+
+en: Document imported as PDF: its original opens with Actions › Open the original file.
+fr: Document importé en PDF : son original s'ouvre avec Actions › Ouvrir le fichier original.
+de: Als PDF importiertes Dokument: Das Original öffnet sich über Aktionen › Originaldatei öffnen.
+es: Documento importado en PDF: su original se abre con Acciones › Abrir el archivo original.
+it: Documento importato in PDF: l'originale si apre con Azioni › Apri il file originale.
+
+en: Scan
+fr: Scanner
+de: Scannen
+es: Escanear
+it: Scansiona
+
+en: DOCUMENT PAGES
+fr: PAGES DU DOCUMENT
+de: SEITEN DES DOKUMENTS
+es: PÁGINAS DEL DOCUMENTO
+it: PAGINE DEL DOCUMENTO
+
+en: Filter ({found}/{total})
+fr: Filtre ({found}/{total})
+de: Filter ({found}/{total})
+es: Filtro ({found}/{total})
+it: Filtro ({found}/{total})
+
+en: Filter
+fr: Filtre
+de: Filter
+es: Filtro
+it: Filtro
+
+en: Only show the thumbnails of the pages that contain a searched word. All the pages of the document can still be viewed on the right.
+fr: N'afficher que les vignettes des pages qui contiennent un mot recherché. Les pages du document restent toutes consultables à droite.
+de: Nur die Miniaturen der Seiten anzeigen, die ein gesuchtes Wort enthalten. Alle Seiten des Dokuments bleiben rechts einsehbar.
+es: Mostrar solo las miniaturas de las páginas que contienen una palabra buscada. Todas las páginas del documento siguen visibles a la derecha.
+it: Mostra solo le miniature delle pagine che contengono una parola cercata. Tutte le pagine del documento restano consultabili a destra.
+
+en: Type a search to filter the thumbnails.
+fr: Saisir une recherche pour filtrer les vignettes.
+de: Geben Sie eine Suche ein, um die Miniaturen zu filtern.
+es: Escriba una búsqueda para filtrar las miniaturas.
+it: Digita una ricerca per filtrare le miniature.
+
+en: No page contains the searched words.
+fr: Aucune page ne contient les mots recherchés.
+de: Keine Seite enthält die gesuchten Wörter.
+es: Ninguna página contiene las palabras buscadas.
+it: Nessuna pagina contiene le parole cercate.
+
+en: Delete page {number}…
+fr: Supprimer la page {number}…
+de: Seite {number} löschen…
+es: Eliminar la página {number}…
+it: Elimina la pagina {number}…
+
+en: Width
+fr: Largeur
+de: Breite
+es: Ancho
+it: Larghezza
+
+en: Whole page
+fr: Page entière
+de: Ganze Seite
+es: Página entera
+it: Pagina intera
+
+en: Zoom out
+fr: Dézoomer
+de: Verkleinern
+es: Alejar
+it: Riduci
+
+en: Zoom in (also: Ctrl + wheel, double-click)
+fr: Zoomer (aussi : Ctrl + molette, double-clic)
+de: Vergrößern (auch: Strg + Mausrad, Doppelklick)
+es: Acercar (también: Ctrl + rueda, doble clic)
+it: Ingrandisci (anche: Ctrl + rotellina, doppio clic)
+
+en: Re-read the text
+fr: Relire le texte
+de: Text neu erkennen
+es: Volver a leer el texto
+it: Rileggi il testo
+
+en: Run text recognition on this page
+fr: Lancer la reconnaissance de cette page
+de: Texterkennung für diese Seite starten
+es: Iniciar el reconocimiento de esta página
+it: Avvia il riconoscimento di questa pagina
+
+en: ✓  OCR text
+fr: ✓  Texte OCR
+de: ✓  OCR-Text
+es: ✓  Texto OCR
+it: ✓  Testo OCR
+
+en: Show and edit the text of this page
+fr: Afficher et modifier le texte de cette page
+de: Text dieser Seite anzeigen und bearbeiten
+es: Mostrar y editar el texto de esta página
+it: Mostra e modifica il testo di questa pagina
+
+en: Exit full screen
+fr: Quitter le plein écran
+de: Vollbild beenden
+es: Salir de pantalla completa
+it: Esci da schermo intero
+
+en: Back to the normal view (Esc or F11)
+fr: Revenir à l'affichage normal (Échap ou F11)
+de: Zurück zur normalen Ansicht (Esc oder F11)
+es: Volver a la vista normal (Esc o F11)
+it: Torna alla vista normale (Esc o F11)
+
+en: Next page
+fr: Page suivante
+de: Nächste Seite
+es: Página siguiente
+it: Pagina successiva
+
+en: Previous page
+fr: Page précédente
+de: Vorherige Seite
+es: Página anterior
+it: Pagina precedente
+
+en: Text detected
+fr: Texte détecté
+de: Text erkannt
+es: Texto detectado
+it: Testo rilevato
+
+en: No text detected · run OCR recognition
+fr: Aucun texte détecté · lancez la reconnaissance OCR
+de: Kein Text erkannt · OCR-Erkennung starten
+es: No se ha detectado texto · inicie el reconocimiento OCR
+it: Nessun testo rilevato · avvia il riconoscimento OCR
+
+en: ←  Previous
+fr: ←  Précédente
+de: ←  Zurück
+es: ←  Anterior
+it: ←  Precedente
+
+en: Next  →
+fr: Suivante  →
+de: Weiter  →
+es: Siguiente  →
+it: Successiva  →
+
+en: Delete the document
+fr: Supprimer le document
+de: Dokument löschen
+es: Eliminar el documento
+it: Elimina il documento
+
+en: Edit the page
+fr: Éditer la page
+de: Seite bearbeiten
+es: Editar la página
+it: Modifica la pagina
+
+en: [ ]  Full screen
+fr: [ ]  Plein écran
+de: [ ]  Vollbild
+es: [ ]  Pantalla completa
+it: [ ]  Schermo intero
+
+en: Document only, on the whole screen (F11; Esc to exit)
+fr: Document seul, sur tout l'écran (F11 ; Échap pour quitter)
+de: Nur das Dokument, auf dem ganzen Bildschirm (F11; Esc zum Beenden)
+es: Solo el documento, en toda la pantalla (F11; Esc para salir)
+it: Solo il documento, a tutto schermo (F11; Esc per uscire)
+
+en: Welcome to Papier
+fr: Bienvenue dans Papier
+de: Willkommen bei Papier
+es: Bienvenido a Papier
+it: Benvenuto in Papier
+
+en: Create your first document to start filing.
+fr: Créez votre premier document pour commencer à classer.
+de: Erstellen Sie Ihr erstes Dokument, um mit dem Ablegen zu beginnen.
+es: Cree su primer documento para empezar a clasificar.
+it: Crea il tuo primo documento per iniziare ad archiviare.
+
+en: Document
+fr: Document
+de: Dokument
+es: Documento
+it: Documento
+
+en: This document is still empty
+fr: Ce document est encore vide
+de: Dieses Dokument ist noch leer
+es: Este documento todavía está vacío
+it: Questo documento è ancora vuoto
+
+en: Use “Scan” or the + button to add pages.
+fr: Utilisez « Scanner » ou le bouton + pour ajouter des pages.
+de: Verwenden Sie „Scannen“ oder die Schaltfläche +, um Seiten hinzuzufügen.
+es: Use «Escanear» o el botón + para añadir páginas.
+it: Usa «Scansiona» o il pulsante + per aggiungere pagine.
+
+en: ←  Back to the document
+fr: ←  Retour au document
+de: ←  Zurück zum Dokument
+es: ←  Volver al documento
+it: ←  Torna al documento
+
+en: Done
+fr: Terminer
+de: Fertig
+es: Terminar
+it: Fine
+
+en: Changes are saved on this device. The original page stays in your working folder.
+fr: Les modifications sont enregistrées sur cet appareil. La page d’origine reste dans votre dossier de travail.
+de: Änderungen werden auf diesem Gerät gespeichert. Die Originalseite bleibt in Ihrem Arbeitsordner.
+es: Los cambios se guardan en este dispositivo. La página original permanece en su carpeta de trabajo.
+it: Le modifiche vengono salvate su questo dispositivo. La pagina originale resta nella tua cartella di lavoro.
+
+en: Page tools
+fr: Outils de la page
+de: Seitenwerkzeuge
+es: Herramientas de la página
+it: Strumenti della pagina
+
+en: Rotate right
+fr: Pivoter à droite
+de: Nach rechts drehen
+es: Girar a la derecha
+it: Ruota a destra
+
+en: Rotate left
+fr: Pivoter à gauche
+de: Nach links drehen
+es: Girar a la izquierda
+it: Ruota a sinistra
+
+en: CROP THE PAGE
+fr: ROGNER LA PAGE
+de: SEITE ZUSCHNEIDEN
+es: RECORTAR LA PÁGINA
+it: RITAGLIA LA PAGINA
+
+en: Set the edges to keep, as a percentage of the page.
+fr: Définissez les bords à conserver, en pourcentage de la page.
+de: Legen Sie die zu behaltenden Ränder in Prozent der Seite fest.
+es: Defina los bordes que se conservan, en porcentaje de la página.
+it: Definisci i bordi da conservare, in percentuale della pagina.
+
+en: Crop the white margins
+fr: Rogner les marges blanches
+de: Weiße Ränder zuschneiden
+es: Recortar los márgenes blancos
+it: Ritaglia i margini bianchi
+
+en: Detects and removes the white edges of the scan on this page
+fr: Détecte et retire les bords blancs du scan sur cette page
+de: Erkennt und entfernt die weißen Ränder des Scans auf dieser Seite
+es: Detecta y quita los bordes blancos del escaneo en esta página
+it: Rileva e rimuove i bordi bianchi della scansione su questa pagina
+
+en: Crop all pages
+fr: Rogner toutes les pages
+de: Alle Seiten zuschneiden
+es: Recortar todas las páginas
+it: Ritaglia tutte le pagine
+
+en: Same treatment on every page of the document
+fr: Même traitement sur chaque page du document
+de: Gleiche Behandlung für jede Seite des Dokuments
+es: El mismo tratamiento en cada página del documento
+it: Stesso trattamento su ogni pagina del documento
+
+en: Left
+fr: Gauche
+de: Links
+es: Izquierda
+it: Sinistra
+
+en: Top
+fr: Haut
+de: Oben
+es: Arriba
+it: Alto
+
+en: Right
+fr: Droite
+de: Rechts
+es: Derecha
+it: Destra
+
+en: Bottom
+fr: Bas
+de: Unten
+es: Abajo
+it: Basso
+
+en: Reset the cropping
+fr: Réinitialiser le cadrage
+de: Zuschnitt zurücksetzen
+es: Restablecer el recorte
+it: Reimposta il ritaglio
+
+en: Delete this page
+fr: Supprimer cette page
+de: Diese Seite löschen
+es: Eliminar esta página
+it: Elimina questa pagina
+
+en: You can also edit the recognized text from the document view.
+fr: Vous pouvez aussi modifier le texte reconnu depuis la vue du document.
+de: Sie können den erkannten Text auch in der Dokumentansicht bearbeiten.
+es: También puede editar el texto reconocido desde la vista del documento.
+it: Puoi anche modificare il testo riconosciuto dalla vista del documento.
+
+en: Drag an edge or a corner of the frame, move it, or draw a new frame on the page.
+fr: Faites glisser un bord ou un coin du cadre, déplacez-le, ou tracez un nouveau cadre sur la page.
+de: Ziehen Sie einen Rand oder eine Ecke des Rahmens, verschieben Sie ihn oder zeichnen Sie einen neuen Rahmen auf die Seite.
+es: Arrastre un borde o una esquina del marco, muévalo o dibuje un marco nuevo en la página.
+it: Trascina un bordo o un angolo della cornice, spostala o traccia una nuova cornice sulla pagina.
+
+en: Recognized text
+fr: Texte reconnu
+de: Erkannter Text
+es: Texto reconocido
+it: Testo riconosciuto
+
+en: Re-read this page
+fr: Relire cette page
+de: Diese Seite neu erkennen
+es: Volver a leer esta página
+it: Rileggi questa pagina
+
+en: Correct the text if needed. It will be used by the search and by the PDF export with text.
+fr: Corrigez le texte si nécessaire. Il sera utilisé par la recherche et l’export PDF avec texte.
+de: Korrigieren Sie den Text bei Bedarf. Er wird von der Suche und vom PDF-Export mit Text verwendet.
+es: Corrija el texto si es necesario. Lo usarán la búsqueda y la exportación a PDF con texto.
+it: Correggi il testo se necessario. Sarà usato dalla ricerca e dall'esportazione PDF con testo.
+
+en: Page {number}
+fr: Page {number}
+de: Seite {number}
+es: Página {number}
+it: Pagina {number}
+
+en: {count} characters · {language}
+fr: {count} caractères · {language}
+de: {count} Zeichen · {language}
+es: {count} caracteres · {language}
+it: {count} caratteri · {language}
+
+en: French + English
+fr: Français + Anglais
+de: Französisch + Englisch
+es: Francés + inglés
+it: Francese + inglese
+
+en: French
+fr: Français
+de: Französisch
+es: Francés
+it: Francese
+
+en: English
+fr: Anglais
+de: Englisch
+es: Inglés
+it: Inglese
+
+en: New document
+fr: Nouveau document
+de: Neues Dokument
+es: Documento nuevo
+it: Nuovo documento
+
+en: Give your new document a name.
+fr: Donnez un nom à votre nouveau document.
+de: Geben Sie Ihrem neuen Dokument einen Namen.
+es: Dé un nombre a su nuevo documento.
+it: Dai un nome al tuo nuovo documento.
+
+en: Create the document
+fr: Créer le document
+de: Dokument erstellen
+es: Crear el documento
+it: Crea il documento
+
+en: Tags of {count} documents
+fr: Étiquettes de {count} documents
+de: Etiketten von {count} Dokumenten
+es: Etiquetas de {count} documentos
+it: Etichette di {count} documenti
+
+en: Tags of the document
+fr: Étiquettes du document
+de: Etiketten des Dokuments
+es: Etiquetas del documento
+it: Etichette del documento
+
+en: Click a tag to add it to all the chosen documents (or to remove it if they all have it). ✓ all, – some.
+fr: Cliquez sur une étiquette pour l’ajouter à tous les documents choisis (ou la leur retirer s’ils l’ont tous). ✓ tous, – certains.
+de: Klicken Sie auf ein Etikett, um es allen gewählten Dokumenten hinzuzufügen (oder es zu entfernen, wenn alle es haben). ✓ alle, – einige.
+es: Haga clic en una etiqueta para añadirla a todos los documentos elegidos (o quitarla si todos la tienen). ✓ todos, – algunos.
+it: Fai clic su un'etichetta per aggiungerla a tutti i documenti scelti (o toglierla se l'hanno tutti). ✓ tutti, – alcuni.
+
+en: Click a tag to add or remove it.
+fr: Cliquez sur une étiquette pour l’ajouter ou la retirer.
+de: Klicken Sie auf ein Etikett, um es hinzuzufügen oder zu entfernen.
+es: Haga clic en una etiqueta para añadirla o quitarla.
+it: Fai clic su un'etichetta per aggiungerla o toglierla.
+
+en: NEW TAG
+fr: NOUVELLE ÉTIQUETTE
+de: NEUES ETIKETT
+es: NUEVA ETIQUETA
+it: NUOVA ETICHETTA
+
+en: Tag name
+fr: Nom de l’étiquette
+de: Name des Etiketts
+es: Nombre de la etiqueta
+it: Nome dell'etichetta
+
+en: Scan a document
+fr: Scanner un document
+de: Dokument scannen
+es: Escanear un documento
+it: Scansiona un documento
+
+en: Scan one or more pages with your Windows scanner.
+fr: Numérisez une ou plusieurs pages avec votre scanner Windows.
+de: Scannen Sie eine oder mehrere Seiten mit Ihrem Windows-Scanner.
+es: Escanee una o varias páginas con su escáner de Windows.
+it: Scansiona una o più pagine con il tuo scanner Windows.
+
+en: SCANNER
+fr: SCANNER
+de: SCANNER
+es: ESCÁNER
+it: SCANNER
+
+en: Looking for Windows scanners…
+fr: Recherche des scanners Windows…
+de: Windows-Scanner werden gesucht…
+es: Buscando escáneres de Windows…
+it: Ricerca degli scanner Windows…
+
+en: No Windows scanner detected. Check the connection and the driver.
+fr: Aucun scanner Windows détecté. Vérifiez le branchement et le pilote.
+de: Kein Windows-Scanner gefunden. Prüfen Sie Anschluss und Treiber.
+es: No se ha detectado ningún escáner de Windows. Compruebe la conexión y el controlador.
+it: Nessuno scanner Windows rilevato. Controlla il collegamento e il driver.
+
+en: DESTINATION
+fr: DESTINATION
+de: ZIEL
+es: DESTINO
+it: DESTINAZIONE
+
+en: SOURCE
+fr: SOURCE
+de: QUELLE
+es: ORIGEN
+it: ORIGINE
+
+en: Flatbed (one page)
+fr: Plateau (une page)
+de: Flachbett (eine Seite)
+es: Cristal (una página)
+it: Piano (una pagina)
+
+en: Feeder (several pages)
+fr: Chargeur (plusieurs pages)
+de: Einzug (mehrere Seiten)
+es: Alimentador (varias páginas)
+it: Alimentatore (più pagine)
+
+en: Refresh the list
+fr: Actualiser la liste
+de: Liste aktualisieren
+es: Actualizar la lista
+it: Aggiorna l'elenco
+
+en: Start scanning
+fr: Lancer la numérisation
+de: Scan starten
+es: Iniciar el escaneo
+it: Avvia la scansione
+
+en: Open the Windows Scan app
+fr: Ouvrir l'appli Scanneur
+de: Windows-Scan-App öffnen
+es: Abrir la aplicación Escáner de Windows
+it: Apri l'app Scanner di Windows
+
+en: Could not open the Windows Scan app: {error}
+fr: Impossible d'ouvrir l'application Scanneur : {error}
+de: Die Windows-Scan-App konnte nicht geöffnet werden: {error}
+es: No se pudo abrir la aplicación Escáner de Windows: {error}
+it: Impossibile aprire l'app Scanner di Windows: {error}
+
+en: You can scan in Microsoft's Windows Scan app, then drag the saved file into the Papier window to import it.
+fr: Vous pouvez numériser dans l'application Microsoft Scanneur, puis glisser le fichier enregistré dans la fenêtre de Papier pour l'importer.
+de: Sie können in der Microsoft-App Windows-Scan scannen und die gespeicherte Datei dann in das Papier-Fenster ziehen, um sie zu importieren.
+es: Puede escanear con la aplicación Escáner de Windows de Microsoft y después arrastrar el archivo guardado a la ventana de Papier para importarlo.
+it: Puoi scansionare con l'app Scanner di Windows di Microsoft, poi trascinare il file salvato nella finestra di Papier per importarlo.
+
+en: Windows scanner · modern WinRT API first, WIA only as a fallback.
+fr: Scanner Windows · API moderne WinRT prioritaire, WIA uniquement en secours.
+de: Windows-Scanner · moderne WinRT-API zuerst, WIA nur als Ersatz.
+es: Escáner de Windows · API moderna WinRT primero, WIA solo como respaldo.
+it: Scanner Windows · API moderna WinRT prima, WIA solo come riserva.
+
+en: Add to the active document “{title}”
+fr: Ajouter au document actif « {title} »
+de: Zum aktiven Dokument „{title}“ hinzufügen
+es: Añadir al documento activo «{title}»
+it: Aggiungi al documento attivo «{title}»
+
+en: Export the document
+fr: Exporter le document
+de: Dokument exportieren
+es: Exportar el documento
+it: Esporta il documento
+
+en: A PDF ready to share
+fr: Un PDF prêt à partager
+de: Ein PDF zum Teilen
+es: Un PDF listo para compartir
+it: Un PDF pronto da condividere
+
+en: All pages will be exported in their current order, with rotations and cropping applied.
+fr: Toutes les pages seront exportées dans leur ordre actuel, avec les rotations et le cadrage appliqués.
+de: Alle Seiten werden in ihrer aktuellen Reihenfolge exportiert, mit angewendeten Drehungen und Zuschnitten.
+es: Todas las páginas se exportarán en su orden actual, con las rotaciones y el recorte aplicados.
+it: Tutte le pagine verranno esportate nell'ordine attuale, con rotazioni e ritagli applicati.
+
+en: Include an OCR text layer for searching
+fr: Inclure une couche de texte OCR pour la recherche
+de: OCR-Textebene für die Suche einfügen
+es: Incluir una capa de texto OCR para la búsqueda
+it: Includi un livello di testo OCR per la ricerca
+
+en: Choose the location and export
+fr: Choisir l’emplacement et exporter
+de: Speicherort wählen und exportieren
+es: Elegir la ubicación y exportar
+it: Scegli la posizione ed esporta
+
+en: Document storage
+fr: Stockage des documents
+de: Dokumentenspeicher
+es: Almacenamiento de documentos
+it: Archiviazione dei documenti
+
+en: The database, the pages and the imported original files are stored in this folder.
+fr: La base de données, les pages et les fichiers d'origine importés sont rangés dans ce dossier.
+de: Die Datenbank, die Seiten und die importierten Originaldateien liegen in diesem Ordner.
+es: La base de datos, las páginas y los archivos originales importados se guardan en esta carpeta.
+it: Il database, le pagine e i file originali importati sono conservati in questa cartella.
+
+en: Open the folder
+fr: Ouvrir le dossier
+de: Ordner öffnen
+es: Abrir la carpeta
+it: Apri la cartella
+
+en: Move to…
+fr: Déplacer vers…
+de: Verschieben nach…
+es: Mover a…
+it: Sposta in…
+
+en: Copy the database to another folder, check the copy, then use it
+fr: Copier la base dans un autre dossier, vérifier la copie, puis l'utiliser
+de: Datenbank in einen anderen Ordner kopieren, die Kopie prüfen und dann verwenden
+es: Copiar la base a otra carpeta, verificar la copia y luego usarla
+it: Copia l'archivio in un'altra cartella, verifica la copia, poi usala
+
+en: Open another database…
+fr: Ouvrir une autre base…
+de: Andere Datenbank öffnen…
+es: Abrir otra base…
+it: Apri un altro archivio…
+
+en: Use a Papier database already present in another folder
+fr: Utiliser une base Papier déjà présente dans un autre dossier
+de: Eine bereits vorhandene Papier-Datenbank in einem anderen Ordner verwenden
+es: Usar una base de Papier ya presente en otra carpeta
+it: Usa un archivio Papier già presente in un'altra cartella
+
+en: New folder: {folder}
+fr: Nouveau dossier : {folder}
+de: Neuer Ordner: {folder}
+es: Carpeta nueva: {folder}
+it: Nuova cartella: {folder}
+
+en: {count} document(s) will be copied and checked, then Papier will restart from this folder. The old folder is kept as is: you will delete it yourself after checking.
+fr: {count} document(s) seront copiés et vérifiés, puis Papier redémarrera sur ce dossier. L'ancien dossier est conservé tel quel : vous le supprimerez vous-même après vérification.
+de: {count} Dokument(e) werden kopiert und geprüft, dann startet Papier aus diesem Ordner neu. Der alte Ordner bleibt unverändert: Sie löschen ihn nach der Prüfung selbst.
+es: Se copiarán y verificarán {count} documento(s) y después Papier se reiniciará en esta carpeta. La carpeta antigua se conserva tal cual: la borrará usted mismo tras comprobarla.
+it: {count} documento/i verranno copiati e verificati, poi Papier si riavvierà da questa cartella. La vecchia cartella resta invariata: la eliminerai tu dopo la verifica.
+
+en: Copy and use this folder
+fr: Copier et utiliser ce dossier
+de: Kopieren und diesen Ordner verwenden
+es: Copiar y usar esta carpeta
+it: Copia e usa questa cartella
+
+en: Cancel
+fr: Annuler
+de: Abbrechen
+es: Cancelar
+it: Annulla
+
+en: Database found: {folder}
+fr: Base trouvée : {folder}
+de: Datenbank gefunden: {folder}
+es: Base encontrada: {folder}
+it: Archivio trovato: {folder}
+
+en: Papier will restart on this database. The current database is not modified.
+fr: Papier va redémarrer sur cette base. La base actuelle n'est pas modifiée.
+de: Papier startet mit dieser Datenbank neu. Die aktuelle Datenbank wird nicht verändert.
+es: Papier se reiniciará con esta base. La base actual no se modifica.
+it: Papier si riavvierà con questo archivio. L'archivio attuale non viene modificato.
+
+en: Use this database
+fr: Utiliser cette base
+de: Diese Datenbank verwenden
+es: Usar esta base
+it: Usa questo archivio
+
+en: Text recognition (OCR)
+fr: Reconnaissance de texte (OCR)
+de: Texterkennung (OCR)
+es: Reconocimiento de texto (OCR)
+it: Riconoscimento del testo (OCR)
+
+en: Languages used for new recognitions.
+fr: Langues utilisées pour les nouvelles reconnaissances.
+de: Sprachen für neue Erkennungen.
+es: Idiomas usados para los nuevos reconocimientos.
+it: Lingue usate per i nuovi riconoscimenti.
+
+en: The text is processed locally, without any online service.
+fr: Le texte est traité localement, sans service en ligne.
+de: Der Text wird lokal verarbeitet, ohne Online-Dienst.
+es: El texto se procesa localmente, sin ningún servicio en línea.
+it: Il testo viene elaborato localmente, senza servizi online.
+
+en: Paperwork library
+fr: Bibliothèque Paperwork
+de: Paperwork-Bibliothek
+es: Biblioteca Paperwork
+it: Libreria Paperwork
+
+en: Import the pages, the existing text, the PDFs and the tags. The Paperwork folder is never modified.
+fr: Importez les pages, le texte existant, les PDF et les étiquettes. Le dossier Paperwork n’est jamais modifié.
+de: Importieren Sie die Seiten, den vorhandenen Text, die PDFs und die Etiketten. Der Paperwork-Ordner wird nie verändert.
+es: Importe las páginas, el texto existente, los PDF y las etiquetas. La carpeta de Paperwork nunca se modifica.
+it: Importa le pagine, il testo esistente, i PDF e le etichette. La cartella di Paperwork non viene mai modificata.
+
+en: Import a Paperwork library
+fr: Importer une bibliothèque Paperwork
+de: Paperwork-Bibliothek importieren
+es: Importar una biblioteca Paperwork
+it: Importa una libreria Paperwork
+
+en: Current folder: {folder}
+fr: Dossier en cours : {folder}
+de: Aktueller Ordner: {folder}
+es: Carpeta actual: {folder}
+it: Cartella in corso: {folder}
+
+en: OCR re-reading
+fr: Relecture OCR
+de: OCR-Neuerkennung
+es: Relectura OCR
+it: Rilettura OCR
+
+en: Re-reads the copies of your pages with the engine shown above. A new text replaces the old one only if it contains more letters and digits.
+fr: Relit les copies de vos pages avec le moteur indiqué plus haut. Un nouveau texte remplace l’ancien seulement s’il contient davantage de lettres et de chiffres.
+de: Erkennt die Kopien Ihrer Seiten mit der oben angegebenen Engine neu. Ein neuer Text ersetzt den alten nur, wenn er mehr Buchstaben und Ziffern enthält.
+es: Vuelve a leer las copias de sus páginas con el motor indicado arriba. Un texto nuevo sustituye al anterior solo si contiene más letras y cifras.
+it: Rilegge le copie delle tue pagine con il motore indicato sopra. Un nuovo testo sostituisce il vecchio solo se contiene più lettere e cifre.
+
+en: Each improvement is saved immediately. The Paperwork originals are never modified.
+fr: Chaque amélioration est enregistrée immédiatement. Les originaux Paperwork ne sont jamais modifiés.
+de: Jede Verbesserung wird sofort gespeichert. Die Paperwork-Originale werden nie verändert.
+es: Cada mejora se guarda inmediatamente. Los originales de Paperwork nunca se modifican.
+it: Ogni miglioramento viene salvato subito. Gli originali di Paperwork non vengono mai modificati.
+
+en: Re-read all the documents imported from Paperwork
+fr: Relire tous les documents importés de Paperwork
+de: Alle aus Paperwork importierten Dokumente neu erkennen
+es: Volver a leer todos los documentos importados de Paperwork
+it: Rileggi tutti i documenti importati da Paperwork
+
+en: Regenerate the titles of imported documents
+fr: Régénérer les titres des documents importés
+de: Titel der importierten Dokumente neu erzeugen
+es: Regenerar los títulos de los documentos importados
+it: Rigenera i titoli dei documenti importati
+
+en: The titles you changed by hand are kept.
+fr: Les titres que vous avez modifiés à la main sont conservés.
+de: Von Hand geänderte Titel bleiben erhalten.
+es: Se conservan los títulos que ha cambiado a mano.
+it: I titoli modificati a mano vengono conservati.
+
+en: Repair the text of imported PDFs
+fr: Réparer le texte des PDF importés
+de: Text importierter PDFs reparieren
+es: Reparar el texto de los PDF importados
+it: Ripara il testo dei PDF importati
+
+en: Older versions put all the text of a PDF on its page 1. Each page gets back its own text, read from the original PDF that was kept.
+fr: Les anciennes versions rangeaient tout le texte d’un PDF sur sa page 1. Chaque page reprend son propre texte, lu dans le PDF d’origine conservé.
+de: Ältere Versionen legten den gesamten Text eines PDFs auf Seite 1 ab. Jede Seite erhält ihren eigenen Text zurück, gelesen aus dem aufbewahrten Original-PDF.
+es: Las versiones anteriores ponían todo el texto de un PDF en su página 1. Cada página recupera su propio texto, leído del PDF original conservado.
+it: Le versioni precedenti mettevano tutto il testo di un PDF nella pagina 1. Ogni pagina riprende il proprio testo, letto dal PDF originale conservato.
+
+en: Updates
+fr: Mises à jour
+de: Aktualisierungen
+es: Actualizaciones
+it: Aggiornamenti
+
+en: Installed version: {version}
+fr: Version installée : {version}
+de: Installierte Version: {version}
+es: Versión instalada: {version}
+it: Versione installata: {version}
+
+en: Check at startup
+fr: Vérifier au démarrage
+de: Beim Start prüfen
+es: Comprobar al iniciar
+it: Verifica all'avvio
+
+en: Check now
+fr: Vérifier maintenant
+de: Jetzt prüfen
+es: Comprobar ahora
+it: Verifica ora
+
+en: Looking for a new version…
+fr: Recherche d’une nouvelle version…
+de: Suche nach einer neuen Version…
+es: Buscando una nueva versión…
+it: Ricerca di una nuova versione…
+
+en: Papier only queries the project's GitHub page. Each update is signed and checked before installation.
+fr: Papier interroge uniquement la page GitHub du projet. Chaque mise à jour est signée et vérifiée avant installation.
+de: Papier fragt nur die GitHub-Seite des Projekts ab. Jede Aktualisierung ist signiert und wird vor der Installation geprüft.
+es: Papier solo consulta la página de GitHub del proyecto. Cada actualización está firmada y se verifica antes de instalarse.
+it: Papier interroga solo la pagina GitHub del progetto. Ogni aggiornamento è firmato e verificato prima dell'installazione.
+
+en: Your papers, neatly filed.
+fr: Vos papiers, bien rangés.
+de: Ihre Papiere, ordentlich abgelegt.
+es: Sus papeles, bien ordenados.
+it: Le tue carte, ben ordinate.
+
+en: 1. Gather
+fr: 1. Rassemblez
+de: 1. Sammeln
+es: 1. Reúna
+it: 1. Raccogli
+
+en: Import PDFs, images and Word, OpenDocument, RTF or text documents, or scan with your scanner. Each original file is kept.
+fr: Importez PDF, images et documents Word, OpenDocument, RTF ou texte, ou numérisez avec votre scanner. Chaque fichier d’origine est conservé.
+de: Importieren Sie PDFs, Bilder und Word-, OpenDocument-, RTF- oder Textdokumente oder scannen Sie mit Ihrem Scanner. Jede Originaldatei bleibt erhalten.
+es: Importe PDF, imágenes y documentos Word, OpenDocument, RTF o de texto, o escanee con su escáner. Cada archivo original se conserva.
+it: Importa PDF, immagini e documenti Word, OpenDocument, RTF o di testo, oppure scansiona con il tuo scanner. Ogni file originale viene conservato.
+
+en: 2. Find
+fr: 2. Retrouvez
+de: 2. Finden
+es: 2. Encuentre
+it: 2. Ritrova
+
+en: OCR makes the text of your pages searchable. Combine words, #tag, @collection, OR and -exclude, or open the advanced search.
+fr: L’OCR rend le texte de vos pages recherchable. Combinez les mots, #étiquette, @collection, OU et -exclure, ou ouvrez la recherche avancée.
+de: OCR macht den Text Ihrer Seiten durchsuchbar. Kombinieren Sie Wörter, #Etikett, @Sammlung, OR und -ausschließen, oder öffnen Sie die erweiterte Suche.
+es: El OCR hace que el texto de sus páginas se pueda buscar. Combine palabras, #etiqueta, @colección, OR y -excluir, o abra la búsqueda avanzada.
+it: L'OCR rende ricercabile il testo delle tue pagine. Combina parole, #etichetta, @raccolta, OR e -escludi, oppure apri la ricerca avanzata.
+
+en: 3. File
+fr: 3. Classez
+de: 3. Ablegen
+es: 3. Clasifique
+it: 3. Archivia
+
+en: Add colored tags, group your documents into collections (right-click), merge several of them and reorder the pages by dragging.
+fr: Ajoutez des étiquettes colorées, regroupez vos documents en collections (clic droit), fusionnez-en plusieurs et réordonnez les pages par glisser.
+de: Fügen Sie farbige Etiketten hinzu, fassen Sie Ihre Dokumente in Sammlungen zusammen (Rechtsklick), führen Sie mehrere zusammen und ordnen Sie die Seiten per Ziehen neu.
+es: Añada etiquetas de colores, agrupe sus documentos en colecciones (clic derecho), combine varios y reordene las páginas arrastrándolas.
+it: Aggiungi etichette colorate, raggruppa i documenti in raccolte (clic destro), uniscine diversi e riordina le pagine trascinandole.
+
+en: 4. Share
+fr: 4. Partagez
+de: 4. Teilen
+es: 4. Comparta
+it: 4. Condividi
+
+en: Export as PDF or in the original format, or drag a document or a page out of Papier to drop it as a PDF.
+fr: Exportez en PDF ou au format d’origine, ou glissez un document ou une page hors de Papier pour le déposer en PDF.
+de: Exportieren Sie als PDF oder im Originalformat, oder ziehen Sie ein Dokument oder eine Seite aus Papier heraus, um es als PDF abzulegen.
+es: Exporte en PDF o en el formato original, o arrastre un documento o una página fuera de Papier para soltarlo como PDF.
+it: Esporta in PDF o nel formato originale, oppure trascina un documento o una pagina fuori da Papier per rilasciarlo come PDF.
+
+en: Your documents are saved on this computer. A reference copy on a NAS or an external drive can be synchronized and shared between two PCs (Preferences).
+fr: Vos documents sont enregistrés sur cet ordinateur. Une copie de référence sur un NAS ou un disque externe peut être synchronisée et partagée entre deux PC (Préférences).
+de: Ihre Dokumente werden auf diesem Computer gespeichert. Eine Referenzkopie auf einem NAS oder einer externen Festplatte kann synchronisiert und zwischen zwei PCs geteilt werden (Einstellungen).
+es: Sus documentos se guardan en este ordenador. Una copia de referencia en un NAS o un disco externo puede sincronizarse y compartirse entre dos PC (Preferencias).
+it: I tuoi documenti sono salvati su questo computer. Una copia di riferimento su un NAS o un disco esterno può essere sincronizzata e condivisa tra due PC (Preferenze).
+
+en: Delete {count} documents?
+fr: Supprimer {count} documents ?
+de: {count} Dokumente löschen?
+es: ¿Eliminar {count} documentos?
+it: Eliminare {count} documenti?
+
+en: Delete this page?
+fr: Supprimer cette page ?
+de: Diese Seite löschen?
+es: ¿Eliminar esta página?
+it: Eliminare questa pagina?
+
+en: Delete this document?
+fr: Supprimer ce document ?
+de: Dieses Dokument löschen?
+es: ¿Eliminar este documento?
+it: Eliminare questo documento?
+
+en: This page and its text will be removed from the document.
+fr: Cette page et son texte associé seront retirés du document.
+de: Diese Seite und ihr Text werden aus dem Dokument entfernt.
+es: Esta página y su texto se quitarán del documento.
+it: Questa pagina e il suo testo verranno rimossi dal documento.
+
+en: The document, its pages, its original files and its tag and collection links will be deleted. This cannot be undone.
+fr: Le document, ses pages, ses fichiers d’origine et ses associations d’étiquettes et de collections seront supprimés. Cette action est définitive.
+de: Das Dokument, seine Seiten, seine Originaldateien und seine Etiketten- und Sammlungszuordnungen werden gelöscht. Dies kann nicht rückgängig gemacht werden.
+es: Se eliminarán el documento, sus páginas, sus archivos originales y sus vínculos con etiquetas y colecciones. Esta acción es definitiva.
+it: Verranno eliminati il documento, le sue pagine, i suoi file originali e i suoi collegamenti a etichette e raccolte. L'azione è definitiva.
+
+en: “{title}”
+fr: « {title} »
+de: „{title}“
+es: «{title}»
+it: «{title}»
+
+en: Page {number} of {total} of “{title}”
+fr: Page {number} sur {total} de « {title} »
+de: Seite {number} von {total} von „{title}“
+es: Página {number} de {total} de «{title}»
+it: Pagina {number} di {total} di «{title}»
+
+en: Delete
+fr: Supprimer
+de: Löschen
+es: Eliminar
+it: Elimina
+
+en: {count} document(s) could not be deleted.
+fr: {count} document(s) n’ont pas pu être supprimés.
+de: {count} Dokument(e) konnten nicht gelöscht werden.
+es: No se pudieron eliminar {count} documento(s).
+it: Impossibile eliminare {count} documento/i.
+
+en: {count} documents deleted.
+fr: {count} documents supprimés.
+de: {count} Dokumente gelöscht.
+es: {count} documentos eliminados.
+it: {count} documenti eliminati.
+
+en: Language
+fr: Langue
+de: Sprache
+es: Idioma
+it: Lingua
+
+en: Automatic ({language})
+fr: Automatique ({language})
+de: Automatisch ({language})
+es: Automático ({language})
+it: Automatica ({language})
+
+en: Automatic follows the language of the system, or English if it is not available.
+fr: Automatique suit la langue du système, ou l'anglais si elle n'est pas disponible.
+de: Automatisch folgt der Sprache des Systems, oder Englisch, wenn sie nicht verfügbar ist.
+es: Automático sigue el idioma del sistema, o el inglés si no está disponible.
+it: Automatica segue la lingua del sistema, o l'inglese se non è disponibile.
+
+en: Reference location
+fr: Lieu de référence
+de: Referenzort
+es: Ubicación de referencia
+it: Posizione di riferimento
+
+en: A master copy of the database on a NAS or an external drive. Papier always works on the local database: as soon as the reference location can be reached, your changes are copied there. When offline, they are sent at the next connection.
+fr: Une copie maîtresse de la base sur un NAS ou un disque externe. Papier travaille toujours sur la base locale : dès que le lieu de référence est joignable, vos modifications y sont recopiées. Hors réseau, elles sont envoyées à la connexion suivante.
+de: Eine Masterkopie der Datenbank auf einem NAS oder einer externen Festplatte. Papier arbeitet immer mit der lokalen Datenbank: Sobald der Referenzort erreichbar ist, werden Ihre Änderungen dorthin kopiert. Ohne Netzwerk werden sie bei der nächsten Verbindung gesendet.
+es: Una copia maestra de la base en un NAS o un disco externo. Papier trabaja siempre con la base local: en cuanto la ubicación de referencia está accesible, sus cambios se copian allí. Sin red, se envían en la siguiente conexión.
+it: Una copia master dell'archivio su un NAS o un disco esterno. Papier lavora sempre sull'archivio locale: appena la posizione di riferimento è raggiungibile, le modifiche vi vengono copiate. Senza rete, vengono inviate alla connessione successiva.
+
+en: Choose a reference location…
+fr: Choisir un lieu de référence…
+de: Referenzort wählen…
+es: Elegir una ubicación de referencia…
+it: Scegli una posizione di riferimento…
+
+en: Synchronize now
+fr: Synchroniser maintenant
+de: Jetzt synchronisieren
+es: Sincronizar ahora
+it: Sincronizza ora
+
+en: Change…
+fr: Changer…
+de: Ändern…
+es: Cambiar…
+it: Cambia…
+
+en: Stop using
+fr: Ne plus utiliser
+de: Nicht mehr verwenden
+es: Dejar de usar
+it: Non usare più
+
+en: Stops the synchronization. The reference folder is left as is.
+fr: Arrête la synchronisation. Le dossier de référence est laissé tel quel.
+de: Beendet die Synchronisierung. Der Referenzordner bleibt unverändert.
+es: Detiene la sincronización. La carpeta de referencia se deja tal cual.
+it: Interrompe la sincronizzazione. La cartella di riferimento resta invariata.
+
+en: The reference location holds a more recent version of the database. Papier will restart to retrieve it; the current local database is kept in the “_avant-recuperation” folder of the database.
+fr: Le lieu de référence contient une version plus récente de la base. Papier va redémarrer pour la récupérer ; la base locale actuelle est conservée dans le dossier « _avant-recuperation » de la base.
+de: Der Referenzort enthält eine neuere Version der Datenbank. Papier startet neu, um sie zu übernehmen; die aktuelle lokale Datenbank wird im Ordner „_avant-recuperation“ der Datenbank aufbewahrt.
+es: La ubicación de referencia contiene una versión más reciente de la base. Papier se reiniciará para recuperarla; la base local actual se conserva en la carpeta «_avant-recuperation» de la base.
+it: La posizione di riferimento contiene una versione più recente dell'archivio. Papier si riavvierà per recuperarla; l'archivio locale attuale viene conservato nella cartella «_avant-recuperation» dell'archivio.
+
+en: Retrieve and restart
+fr: Récupérer et redémarrer
+de: Übernehmen und neu starten
+es: Recuperar y reiniciar
+it: Recupera e riavvia
+
+en: As a precaution, automatic sending is paused: the local database contains far fewer documents than the reference. If this is intended, send it; the current version of the reference will be kept in its “_conflits” folder.
+fr: Par prudence, l'envoi automatique est suspendu : la base locale contient beaucoup moins de documents que la référence. Si c'est voulu, envoyez-la ; la version actuelle de la référence sera conservée dans son dossier « _conflits ».
+de: Vorsichtshalber ist das automatische Senden angehalten: Die lokale Datenbank enthält viel weniger Dokumente als die Referenz. Wenn das gewollt ist, senden Sie sie; die aktuelle Version der Referenz wird in ihrem Ordner „_conflits“ aufbewahrt.
+es: Por precaución, el envío automático está en pausa: la base local contiene muchos menos documentos que la referencia. Si es intencionado, envíela; la versión actual de la referencia se conservará en su carpeta «_conflits».
+it: Per prudenza, l'invio automatico è sospeso: l'archivio locale contiene molti meno documenti del riferimento. Se è voluto, invialo; la versione attuale del riferimento sarà conservata nella sua cartella «_conflits».
+
+en: Send anyway
+fr: Envoyer quand même
+de: Trotzdem senden
+es: Enviar de todos modos
+it: Invia comunque
+
+en: This folder contains the reference of another Papier database: nothing is sent to it. After a reinstallation, you can replace the local database with the one from the reference.
+fr: Ce dossier contient la référence d'une autre base Papier : rien n'y est envoyé. Après une réinstallation, vous pouvez remplacer la base locale par celle de la référence.
+de: Dieser Ordner enthält die Referenz einer anderen Papier-Datenbank: Es wird nichts dorthin gesendet. Nach einer Neuinstallation können Sie die lokale Datenbank durch die der Referenz ersetzen.
+es: Esta carpeta contiene la referencia de otra base de Papier: no se envía nada a ella. Tras una reinstalación, puede sustituir la base local por la de la referencia.
+it: Questa cartella contiene il riferimento di un altro archivio Papier: non vi viene inviato nulla. Dopo una reinstallazione, puoi sostituire l'archivio locale con quello del riferimento.
+
+en: This folder contains a Papier database that is not a reference location: Papier leaves it alone. Choose another folder.
+fr: Ce dossier contient une base Papier qui n'est pas un lieu de référence : Papier n'y touche pas. Choisissez un autre dossier.
+de: Dieser Ordner enthält eine Papier-Datenbank, die kein Referenzort ist: Papier rührt sie nicht an. Wählen Sie einen anderen Ordner.
+es: Esta carpeta contiene una base de Papier que no es una ubicación de referencia: Papier no la toca. Elija otra carpeta.
+it: Questa cartella contiene un archivio Papier che non è una posizione di riferimento: Papier non lo tocca. Scegli un'altra cartella.
+
+en: Replace my local database with the reference one…
+fr: Remplacer ma base locale par celle de la référence…
+de: Meine lokale Datenbank durch die der Referenz ersetzen…
+es: Sustituir mi base local por la de la referencia…
+it: Sostituisci il mio archivio locale con quello di riferimento…
+
+en: Papier will restart and replace the local database with the one from the reference location. The current local database is not erased: it is kept in the “_avant-recuperation” folder of the database.
+fr: Papier va redémarrer et remplacer la base locale par celle du lieu de référence. La base locale actuelle n'est pas effacée : elle est conservée dans le dossier « _avant-recuperation » de la base.
+de: Papier startet neu und ersetzt die lokale Datenbank durch die des Referenzorts. Die aktuelle lokale Datenbank wird nicht gelöscht: Sie wird im Ordner „_avant-recuperation“ der Datenbank aufbewahrt.
+es: Papier se reiniciará y sustituirá la base local por la de la ubicación de referencia. La base local actual no se borra: se conserva en la carpeta «_avant-recuperation» de la base.
+it: Papier si riavvierà e sostituirà l'archivio locale con quello della posizione di riferimento. L'archivio locale attuale non viene cancellato: viene conservato nella cartella «_avant-recuperation» dell'archivio.
+
+en: Replace and restart
+fr: Remplacer et redémarrer
+de: Ersetzen und neu starten
+es: Sustituir y reiniciar
+it: Sostituisci e riavvia
+
+en: Empty the trash of the reference location…
+fr: Vider la corbeille du lieu de référence…
+de: Papierkorb des Referenzorts leeren…
+es: Vaciar la papelera de la ubicación de referencia…
+it: Svuota il cestino della posizione di riferimento…
+
+en: Files removed from the reference by synchronizations, stored in its “_corbeille” folder.
+fr: Fichiers retirés de la référence par les synchronisations, rangés dans son dossier « _corbeille ».
+de: Durch Synchronisierungen aus der Referenz entfernte Dateien, abgelegt in ihrem Ordner „_corbeille“.
+es: Archivos quitados de la referencia por las sincronizaciones, guardados en su carpeta «_corbeille».
+it: File rimossi dal riferimento dalle sincronizzazioni, conservati nella sua cartella «_corbeille».
+
+en: The trash of the reference location contains {files} file(s), {size}. They will be deleted permanently; your documents are not affected.
+fr: La corbeille du lieu de référence contient {files} fichier(s), {size}. Ils seront supprimés définitivement ; vos documents ne sont pas touchés.
+de: Der Papierkorb des Referenzorts enthält {files} Datei(en), {size}. Sie werden endgültig gelöscht; Ihre Dokumente sind nicht betroffen.
+es: La papelera de la ubicación de referencia contiene {files} archivo(s), {size}. Se eliminarán definitivamente; sus documentos no se ven afectados.
+it: Il cestino della posizione di riferimento contiene {files} file, {size}. Verranno eliminati definitivamente; i tuoi documenti non vengono toccati.
+
+en: Empty the trash
+fr: Vider la corbeille
+de: Papierkorb leeren
+es: Vaciar la papelera
+it: Svuota il cestino
+
+en: Document actions
+fr: Actions du document
+de: Dokumentaktionen
+es: Acciones del documento
+it: Azioni del documento
+
+en: +  Add pages (PDF, images, documents)
+fr: +  Ajouter des pages (PDF, images, documents)
+de: +  Seiten hinzufügen (PDF, Bilder, Dokumente)
+es: +  Añadir páginas (PDF, imágenes, documentos)
+it: +  Aggiungi pagine (PDF, immagini, documenti)
+
+en: Re-read the whole document
+fr: Relire tout le document
+de: Ganzes Dokument neu erkennen
+es: Volver a leer todo el documento
+it: Rileggi tutto il documento
+
+en: Keep the new OCR text only if it is more complete
+fr: Garder le nouveau texte OCR seulement s'il est plus complet
+de: Neuen OCR-Text nur behalten, wenn er vollständiger ist
+es: Conservar el nuevo texto OCR solo si es más completo
+it: Mantieni il nuovo testo OCR solo se è più completo
+
+en: ✓  Recognize the text of all pages
+fr: ✓  Reconnaître le texte de toutes les pages
+de: ✓  Text aller Seiten erkennen
+es: ✓  Reconocer el texto de todas las páginas
+it: ✓  Riconosci il testo di tutte le pagine
+
+en: Open the original file
+fr: Ouvrir le fichier original
+de: Originaldatei öffnen
+es: Abrir el archivo original
+it: Apri il file originale
+
+en: Edit the title of the document
+fr: Modifier le titre du document
+de: Titel des Dokuments bearbeiten
+es: Editar el título del documento
+it: Modifica il titolo del documento
+
+en: Test mode: installed Tesseract engines are ignored (only an executable chosen by hand counts).
+fr: Mode test : les Tesseract installés sont ignorés (seul un exécutable choisi à la main compte).
+de: Testmodus: Installierte Tesseract-Versionen werden ignoriert (nur eine von Hand gewählte ausführbare Datei zählt).
+es: Modo de prueba: se ignoran los Tesseract instalados (solo cuenta un ejecutable elegido a mano).
+it: Modalità di prova: i Tesseract installati vengono ignorati (conta solo un eseguibile scelto a mano).
+
+en: Looking for Tesseract…
+fr: Recherche de Tesseract…
+de: Tesseract wird gesucht…
+es: Buscando Tesseract…
+it: Ricerca di Tesseract…
+
+en: Engine used: {engine}
+fr: Moteur utilisé : {engine}
+de: Verwendete Engine: {engine}
+es: Motor usado: {engine}
+it: Motore usato: {engine}
+
+en: unreadable list
+fr: liste illisible
+de: unlesbare Liste
+es: lista ilegible
+it: elenco illeggibile
+
+en: Version {version} · languages: {languages}
+fr: Version {version} · langues : {languages}
+de: Version {version} · Sprachen: {languages}
+es: Versión {version} · idiomas: {languages}
+it: Versione {version} · lingue: {languages}
+
+en: Languages: {languages}
+fr: Langues : {languages}
+de: Sprachen: {languages}
+es: Idiomas: {languages}
+it: Lingue: {languages}
+
+en: Other Tesseract engine(s) present, used as a fallback: {list}
+fr: Autre(s) Tesseract présent(s), utilisé(s) en secours : {list}
+de: Weitere vorhandene Tesseract-Versionen, als Ersatz verwendet: {list}
+es: Otro(s) Tesseract presente(s), usado(s) como respaldo: {list}
+it: Altri Tesseract presenti, usati come riserva: {list}
+
+en: Tesseract {version} ({program}) is not used: it lacks a chosen language (languages present: {languages}). Run its installer again and tick “French” in “Additional language data (download)”.
+fr: Tesseract {version} ({program}) n’est pas utilisé : il lui manque une langue choisie (langues présentes : {languages}). Relancez son installeur et cochez « French » dans « Additional language data (download) ».
+de: Tesseract {version} ({program}) wird nicht verwendet: Ihm fehlt eine gewählte Sprache (vorhandene Sprachen: {languages}). Starten Sie sein Installationsprogramm erneut und kreuzen Sie „French“ unter „Additional language data (download)“ an.
+es: Tesseract {version} ({program}) no se usa: le falta un idioma elegido (idiomas presentes: {languages}). Vuelva a ejecutar su instalador y marque «French» en «Additional language data (download)».
+it: Tesseract {version} ({program}) non viene usato: gli manca una lingua scelta (lingue presenti: {languages}). Riavvia il suo programma di installazione e spunta «French» in «Additional language data (download)».
+
+en: none
+fr: aucune
+de: keine
+es: ninguno
+it: nessuna
+
+en: This Tesseract is provided by {provider} and is updated with it.
+fr: Ce Tesseract est fourni par {provider} et se met à jour avec lui.
+de: Dieses Tesseract wird von {provider} bereitgestellt und mit ihm aktualisiert.
+es: Este Tesseract lo proporciona {provider} y se actualiza con él.
+it: Questo Tesseract è fornito da {provider} e si aggiorna con esso.
+
+en: New version of Tesseract available: {latest} (installed: {installed}).
+fr: Nouvelle version de Tesseract disponible : {latest} (installée : {installed}).
+de: Neue Tesseract-Version verfügbar: {latest} (installiert: {installed}).
+es: Nueva versión de Tesseract disponible: {latest} (instalada: {installed}).
+it: Nuova versione di Tesseract disponibile: {latest} (installata: {installed}).
+
+en: Install it over the old one, ticking “French” again.
+fr: Installez-la par-dessus l’ancienne, en cochant de nouveau « French ».
+de: Installieren Sie sie über die alte und kreuzen Sie erneut „French“ an.
+es: Instálela sobre la anterior, marcando de nuevo «French».
+it: Installala sopra la vecchia, spuntando di nuovo «French».
+
+en: You can install the official Tesseract (ticking “French”): Papier will use it first.
+fr: Vous pouvez installer le Tesseract officiel (en cochant « French ») : Papier l’utilisera en priorité.
+de: Sie können das offizielle Tesseract installieren („French“ ankreuzen): Papier verwendet es dann bevorzugt.
+es: Puede instalar el Tesseract oficial (marcando «French»): Papier lo usará con prioridad.
+it: Puoi installare il Tesseract ufficiale (spuntando «French»): Papier lo userà con priorità.
+
+en: Download the update…
+fr: Télécharger la mise à jour…
+de: Aktualisierung herunterladen…
+es: Descargar la actualización…
+it: Scarica l'aggiornamento…
+
+en: Skip this version
+fr: Ignorer cette version
+de: Diese Version überspringen
+es: Omitir esta versión
+it: Ignora questa versione
+
+en: New version of Tesseract {latest} skipped.
+fr: Nouvelle version de Tesseract {latest} ignorée.
+de: Neue Tesseract-Version {latest} übersprungen.
+es: Nueva versión de Tesseract {latest} omitida.
+it: Nuova versione di Tesseract {latest} ignorata.
+
+en: Tesseract up to date
+fr: Tesseract à jour
+de: Tesseract ist aktuell
+es: Tesseract actualizado
+it: Tesseract aggiornato
+
+en: Tesseract is installed ({program}), but it lacks a language chosen above. Languages present: {languages}.
+fr: Tesseract est installé ({program}), mais il lui manque une langue choisie ci-dessus. Langues présentes : {languages}.
+de: Tesseract ist installiert ({program}), aber ihm fehlt eine oben gewählte Sprache. Vorhandene Sprachen: {languages}.
+es: Tesseract está instalado ({program}), pero le falta un idioma elegido arriba. Idiomas presentes: {languages}.
+it: Tesseract è installato ({program}), ma gli manca una lingua scelta sopra. Lingue presenti: {languages}.
+
+en: Run the Tesseract installer again and tick “French” in “Additional language data (download)”.
+fr: Relancez l’installeur de Tesseract et cochez « French » dans « Additional language data (download) ».
+de: Starten Sie das Tesseract-Installationsprogramm erneut und kreuzen Sie „French“ unter „Additional language data (download)“ an.
+es: Vuelva a ejecutar el instalador de Tesseract y marque «French» en «Additional language data (download)».
+it: Riavvia il programma di installazione di Tesseract e spunta «French» in «Additional language data (download)».
+
+en: Tesseract, free and open-source software, recognizes text much better than the OCR built into Windows, especially on scanned pages. Papier does not install it itself: download it from its official page, then come back here.
+fr: Tesseract, logiciel libre et gratuit, reconnaît le texte nettement mieux que l’OCR intégré à Windows, surtout sur les pages scannées. Papier ne l’installe pas lui-même : téléchargez-le depuis sa page officielle, puis revenez ici.
+de: Tesseract, freie und kostenlose Software, erkennt Text deutlich besser als die in Windows integrierte OCR, vor allem auf gescannten Seiten. Papier installiert es nicht selbst: Laden Sie es von seiner offiziellen Seite herunter und kehren Sie dann hierher zurück.
+es: Tesseract, software libre y gratuito, reconoce el texto mucho mejor que el OCR integrado en Windows, sobre todo en páginas escaneadas. Papier no lo instala por sí mismo: descárguelo desde su página oficial y vuelva aquí.
+it: Tesseract, software libero e gratuito, riconosce il testo molto meglio dell'OCR integrato in Windows, soprattutto sulle pagine scansionate. Papier non lo installa da sé: scaricalo dalla sua pagina ufficiale, poi torna qui.
+
+en: Papier needs Tesseract, free and open-source software, to recognize the text of scanned pages. Install it, then come back here.
+fr: Papier a besoin de Tesseract, logiciel libre et gratuit, pour reconnaître le texte des pages scannées. Installez-le, puis revenez ici.
+de: Papier benötigt Tesseract, freie und kostenlose Software, um den Text gescannter Seiten zu erkennen. Installieren Sie es und kehren Sie dann hierher zurück.
+es: Papier necesita Tesseract, software libre y gratuito, para reconocer el texto de las páginas escaneadas. Instálelo y vuelva aquí.
+it: Papier ha bisogno di Tesseract, software libero e gratuito, per riconoscere il testo delle pagine scansionate. Installalo, poi torna qui.
+
+en: Download Tesseract…
+fr: Télécharger Tesseract…
+de: Tesseract herunterladen…
+es: Descargar Tesseract…
+it: Scarica Tesseract…
+
+en: Checking…
+fr: Vérification…
+de: Prüfung…
+es: Comprobando…
+it: Verifica…
+
+en: Check again
+fr: Vérifier à nouveau
+de: Erneut prüfen
+es: Volver a comprobar
+it: Verifica di nuovo
+
+en: Look for Tesseract on this PC and for its latest version
+fr: Rechercher Tesseract sur ce PC et sa dernière version
+de: Tesseract auf diesem PC und seine neueste Version suchen
+es: Buscar Tesseract en este PC y su última versión
+it: Cerca Tesseract su questo PC e la sua ultima versione
+
+en: Choose the executable…
+fr: Choisir l’exécutable…
+de: Ausführbare Datei wählen…
+es: Elegir el ejecutable…
+it: Scegli l'eseguibile…
+
+en: Show where tesseract is if Papier cannot find it
+fr: Indiquer où se trouve tesseract si Papier ne le trouve pas
+de: Angeben, wo sich tesseract befindet, falls Papier es nicht findet
+es: Indicar dónde está tesseract si Papier no lo encuentra
+it: Indica dove si trova tesseract se Papier non lo trova
+
+en: Automatic search
+fr: Recherche automatique
+de: Automatische Suche
+es: Búsqueda automática
+it: Ricerca automatica
+
+en: Forget the executable chosen by hand
+fr: Oublier l’exécutable choisi à la main
+de: Von Hand gewählte ausführbare Datei vergessen
+es: Olvidar el ejecutable elegido a mano
+it: Dimentica l'eseguibile scelto a mano
+
+en: Papier checks every 5 seconds: it will detect Tesseract as soon as the installation is finished.
+fr: Papier vérifie toutes les 5 secondes : il détectera Tesseract dès la fin de l’installation.
+de: Papier prüft alle 5 Sekunden: Es erkennt Tesseract, sobald die Installation abgeschlossen ist.
+es: Papier comprueba cada 5 segundos: detectará Tesseract en cuanto termine la instalación.
+it: Papier controlla ogni 5 secondi: rileverà Tesseract appena terminata l'installazione.
+
+en: Re-read all documents ({pages} pages)
+fr: Relire tous les documents ({pages} pages)
+de: Alle Dokumente neu erkennen ({pages} Seiten)
+es: Volver a leer todos los documentos ({pages} páginas)
+it: Rileggi tutti i documenti ({pages} pagine)
+
+en: A text is only replaced if the new one contains more letters and digits
+fr: Un texte n’est remplacé que si le nouveau contient davantage de lettres et de chiffres
+de: Ein Text wird nur ersetzt, wenn der neue mehr Buchstaben und Ziffern enthält
+es: Un texto solo se sustituye si el nuevo contiene más letras y cifras
+it: Un testo viene sostituito solo se il nuovo contiene più lettere e cifre
+
+en: Tesseract is ready
+fr: Tesseract est prêt
+de: Tesseract ist bereit
+es: Tesseract está listo
+it: Tesseract è pronto
+
+en: Re-read your documents with Tesseract?
+fr: Relire vos documents avec Tesseract ?
+de: Ihre Dokumente mit Tesseract neu erkennen?
+es: ¿Volver a leer sus documentos con Tesseract?
+it: Rileggere i tuoi documenti con Tesseract?
+
+en: The next recognitions will use Tesseract. Your {count} existing document(s) ({pages} pages) were read with a less accurate engine.
+fr: Les prochaines reconnaissances utiliseront Tesseract. Vos {count} document(s) déjà présents ({pages} pages) ont été lus avec un moteur moins précis.
+de: Die nächsten Erkennungen verwenden Tesseract. Ihre {count} vorhandenen Dokument(e) ({pages} Seiten) wurden mit einer weniger genauen Engine gelesen.
+es: Los próximos reconocimientos usarán Tesseract. Sus {count} documento(s) existentes ({pages} páginas) se leyeron con un motor menos preciso.
+it: I prossimi riconoscimenti useranno Tesseract. I tuoi {count} documento/i già presenti ({pages} pagine) sono stati letti con un motore meno preciso.
+
+en: The new text replaces the old one only if it contains more letters and digits. You can keep working during the re-reading, and cancel it at any time.
+fr: Le nouveau texte remplace l’ancien seulement s’il contient davantage de lettres et de chiffres. Vous pouvez continuer à travailler pendant la relecture, et l’annuler à tout moment.
+de: Der neue Text ersetzt den alten nur, wenn er mehr Buchstaben und Ziffern enthält. Sie können während der Neuerkennung weiterarbeiten und sie jederzeit abbrechen.
+es: El nuevo texto sustituye al anterior solo si contiene más letras y cifras. Puede seguir trabajando durante la relectura y cancelarla en cualquier momento.
+it: Il nuovo testo sostituisce il vecchio solo se contiene più lettere e cifre. Puoi continuare a lavorare durante la rilettura e annullarla in qualsiasi momento.
+
+en: Re-read all documents
+fr: Relire tous les documents
+de: Alle Dokumente neu erkennen
+es: Volver a leer todos los documentos
+it: Rileggi tutti i documenti
+
+en: Later
+fr: Plus tard
+de: Später
+es: Más tarde
+it: Più tardi
+
+en: Re-reading remains available in Preferences › Text recognition.
+fr: La relecture reste disponible dans Préférences › Reconnaissance de texte.
+de: Die Neuerkennung bleibt unter Einstellungen › Texterkennung verfügbar.
+es: La relectura sigue disponible en Preferencias › Reconocimiento de texto.
+it: La rilettura resta disponibile in Preferenze › Riconoscimento del testo.
+
+en: A more complete text, without risk
+fr: Un texte plus complet, sans risque
+de: Ein vollständigerer Text, ohne Risiko
+es: Un texto más completo, sin riesgo
+it: Un testo più completo, senza rischi
+
+en: The new text is used only if it contains more letters and digits. An existing text is never emptied.
+fr: Le nouveau texte est utilisé uniquement s’il contient plus de lettres et de chiffres. Un texte existant n’est jamais vidé.
+de: Der neue Text wird nur verwendet, wenn er mehr Buchstaben und Ziffern enthält. Ein vorhandener Text wird nie geleert.
+es: El nuevo texto solo se usa si contiene más letras y cifras. Un texto existente nunca se vacía.
+it: Il nuovo testo viene usato solo se contiene più lettere e cifre. Un testo esistente non viene mai svuotato.
+
+en: pages
+fr: pages
+de: Seiten
+es: páginas
+it: pagine
+
+en: Preparing the recognition…
+fr: Préparation de la reconnaissance…
+de: Erkennung wird vorbereitet…
+es: Preparando el reconocimiento…
+it: Preparazione del riconoscimento…
+
+en: Pages already saved will be kept if you cancel.
+fr: Les pages déjà enregistrées seront conservées en cas d’annulation.
+de: Bereits gespeicherte Seiten bleiben beim Abbrechen erhalten.
+es: Las páginas ya guardadas se conservarán si cancela.
+it: Le pagine già salvate verranno conservate in caso di annullamento.
+
+en: No re-reading in progress.
+fr: Aucune relecture en cours.
+de: Keine Neuerkennung im Gange.
+es: No hay ninguna relectura en curso.
+it: Nessuna rilettura in corso.
+
+en: Tesseract (chosen)
+fr: Tesseract (choisi)
+de: Tesseract (gewählt)
+es: Tesseract (elegido)
+it: Tesseract (scelto)
+
+en: Paperwork import
+fr: Import Paperwork
+de: Paperwork-Import
+es: Importación de Paperwork
+it: Importazione Paperwork
+
+en: Importing · file {number} / {total}
+fr: Import en cours · fichier {number} / {total}
+de: Import läuft · Datei {number} / {total}
+es: Importando · archivo {number} / {total}
+it: Importazione in corso · file {number} / {total}
+
+en: Importing
+fr: Import en cours
+de: Import läuft
+es: Importando
+it: Importazione in corso
+
+en: Saving…
+fr: Enregistrement…
+de: Speichern…
+es: Guardando…
+it: Salvataggio…
+
+en: Preparing…
+fr: Préparation…
+de: Vorbereitung…
+es: Preparando…
+it: Preparazione…
+
+en: No white margin to remove.
+fr: Aucune marge blanche à retirer.
+de: Kein weißer Rand zu entfernen.
+es: No hay márgenes blancos que quitar.
+it: Nessun margine bianco da rimuovere.
+
+en: {count} page(s) cropped. “Reset the cropping” to undo.
+fr: {count} page(s) rognée(s). « Réinitialiser le cadrage » pour annuler.
+de: {count} Seite(n) zugeschnitten. „Zuschnitt zurücksetzen“ zum Rückgängigmachen.
+es: {count} página(s) recortada(s). «Restablecer el recorte» para deshacer.
+it: {count} pagina/e ritagliata/e. «Reimposta il ritaglio» per annullare.
+
+en: Papier {version} is available.
+fr: Papier {version} est disponible.
+de: Papier {version} ist verfügbar.
+es: Papier {version} está disponible.
+it: Papier {version} è disponibile.
+
+en: Downloading and checking…
+fr: Téléchargement et vérification…
+de: Herunterladen und Prüfen…
+es: Descargando y verificando…
+it: Download e verifica…
+
+en: Install
+fr: Installer
+de: Installieren
+es: Instalar
+it: Installa
+
+en: Download
+fr: Télécharger
+de: Herunterladen
+es: Descargar
+it: Scarica
+
+en: Locating the words…
+fr: Repérage des mots…
+de: Wörter werden lokalisiert…
+es: Localizando las palabras…
+it: Individuazione delle parole…
+
+en: Word found in the text, but not located on the image
+fr: Mot trouvé dans le texte, mais pas localisé sur l'image
+de: Wort im Text gefunden, aber nicht im Bild lokalisiert
+es: Palabra encontrada en el texto, pero no localizada en la imagen
+it: Parola trovata nel testo, ma non individuata nell'immagine
+
+en: Close the advanced search
+fr: Fermer la recherche avancée
+de: Erweiterte Suche schließen
+es: Cerrar la búsqueda avanzada
+it: Chiudi la ricerca avanzata
+
+en: Advanced search…
+fr: Recherche avancée…
+de: Erweiterte Suche…
+es: Búsqueda avanzada…
+it: Ricerca avanzata…
+
+en: Advanced search
+fr: Recherche avancée
+de: Erweiterte Suche
+es: Búsqueda avanzada
+it: Ricerca avanzata
+
+en: No tag yet.
+fr: Aucune étiquette pour l’instant.
+de: Noch keine Etiketten.
+es: Todavía no hay etiquetas.
+it: Ancora nessuna etichetta.
+
+en: all of them
+fr: toutes
+de: alle
+es: todas
+it: tutte
+
+en: at least one
+fr: au moins une
+de: mindestens eines
+es: al menos una
+it: almeno una
+
+en: KEYWORDS
+fr: MOTS-CLÉS
+de: STICHWÖRTER
+es: PALABRAS CLAVE
+it: PAROLE CHIAVE
+
+en: contract job "user guide"
+fr: contrat emploi "mode d’emploi"
+de: Vertrag Arbeit "Bedienungsanleitung"
+es: contrato empleo "modo de empleo"
+it: contratto lavoro "istruzioni per l'uso"
+
+en: all (AND)
+fr: tous (ET)
+de: alle (UND)
+es: todas (Y)
+it: tutte (E)
+
+en: at least one (OR)
+fr: au moins un (OU)
+de: mindestens eines (OR)
+es: al menos una (OR)
+it: almeno una (OR)
+
+en: EXCLUDE
+fr: EXCLURE
+de: AUSSCHLIESSEN
+es: EXCLUIR
+it: ESCLUDI
+
+en: draft
+fr: brouillon
+de: Entwurf
+es: borrador
+it: bozza
+
+en: Clear
+fr: Effacer
+de: Leeren
+es: Borrar
+it: Cancella
+
+en: In the bar: words = AND · OR · "phrase" · #tag · @collection · -exclude · ( )
+fr: Dans la barre : mots = ET · OU · "expression" · #étiquette · @collection · -exclure · ( )
+de: In der Leiste: Wörter = UND · OR · "Ausdruck" · #Etikett · @Sammlung · -ausschließen · ( )
+es: En la barra: palabras = Y · OR · "expresión" · #etiqueta · @colección · -excluir · ( )
+it: Nella barra: parole = E · OR · "espressione" · #etichetta · @raccolta · -escludi · ( )
+
+en: Create the tag
+fr: Créer l’étiquette
+de: Etikett erstellen
+es: Crear la etiqueta
+it: Crea l'etichetta
+
+en: The tag “{name}” already exists.
+fr: L’étiquette « {name} » existe déjà.
+de: Das Etikett „{name}“ existiert bereits.
+es: La etiqueta «{name}» ya existe.
+it: L'etichetta «{name}» esiste già.
+
+en: Tag “{name}” created.
+fr: Étiquette « {name} » créée.
+de: Etikett „{name}“ erstellt.
+es: Etiqueta «{name}» creada.
+it: Etichetta «{name}» creata.
+
+en: EXISTING TAGS
+fr: ÉTIQUETTES EXISTANTES
+de: VORHANDENE ETIKETTEN
+es: ETIQUETAS EXISTENTES
+it: ETICHETTE ESISTENTI
+
+en: Save
+fr: Enregistrer
+de: Speichern
+es: Guardar
+it: Salva
+
+en: Tag merged with the existing “{name}”.
+fr: Étiquette fusionnée avec « {name} » existante.
+de: Etikett mit dem vorhandenen „{name}“ zusammengeführt.
+es: Etiqueta combinada con «{name}» existente.
+it: Etichetta unita a «{name}» esistente.
+
+en: Tag “{name}” changed.
+fr: Étiquette « {name} » modifiée.
+de: Etikett „{name}“ geändert.
+es: Etiqueta «{name}» modificada.
+it: Etichetta «{name}» modificata.
+
+en: Could not change: {error}
+fr: Modification impossible : {error}
+de: Ändern nicht möglich: {error}
+es: No se pudo modificar: {error}
+it: Impossibile modificare: {error}
+
+en: Delete “{name}”? {count} document(s) will lose it; the documents themselves are kept.
+fr: Supprimer « {name} » ? {count} document(s) la perdront ; les documents eux-mêmes sont conservés.
+de: „{name}“ löschen? {count} Dokument(e) verlieren es; die Dokumente selbst bleiben erhalten.
+es: ¿Eliminar «{name}»? {count} documento(s) la perderán; los documentos se conservan.
+it: Eliminare «{name}»? {count} documento/i la perderanno; i documenti vengono conservati.
+
+en: Tag “{name}” deleted.
+fr: Étiquette « {name} » supprimée.
+de: Etikett „{name}“ gelöscht.
+es: Etiqueta «{name}» eliminada.
+it: Etichetta «{name}» eliminata.
+
+en: Could not delete: {error}
+fr: Suppression impossible : {error}
+de: Löschen nicht möglich: {error}
+es: No se pudo eliminar: {error}
+it: Impossibile eliminare: {error}
+
+en: Edit
+fr: Modifier
+de: Bearbeiten
+es: Editar
+it: Modifica
+
+en: Deleting a tag deletes no document. Giving a tag the name of another one merges them.
+fr: Supprimer une étiquette ne supprime aucun document. Donner à une étiquette le nom d’une autre les fusionne.
+de: Das Löschen eines Etiketts löscht kein Dokument. Gibt man einem Etikett den Namen eines anderen, werden beide zusammengeführt.
+es: Eliminar una etiqueta no elimina ningún documento. Dar a una etiqueta el nombre de otra las combina.
+it: Eliminare un'etichetta non elimina alcun documento. Dare a un'etichetta il nome di un'altra le unisce.
+
+en: {count} documents selected: click a collection to add them all to it (or to remove them if they are all in it). ✓ all, – some.
+fr: {count} documents sélectionnés : cliquez sur une collection pour les y ajouter tous (ou les en retirer s’ils y sont tous). ✓ tous, – certains.
+de: {count} Dokumente ausgewählt: Klicken Sie auf eine Sammlung, um alle hinzuzufügen (oder zu entfernen, wenn alle darin sind). ✓ alle, – einige.
+es: {count} documentos seleccionados: haga clic en una colección para añadirlos todos (o quitarlos si todos están en ella). ✓ todos, – algunos.
+it: {count} documenti selezionati: fai clic su una raccolta per aggiungerli tutti (o toglierli se ci sono tutti). ✓ tutti, – alcuni.
+
+en: “{title}”: click a collection to add it or remove it. Its tags do not change.
+fr: « {title} » : cliquez sur une collection pour l’y ajouter ou l’en retirer. Ses étiquettes ne changent pas.
+de: „{title}“: Klicken Sie auf eine Sammlung, um es hinzuzufügen oder zu entfernen. Seine Etiketten ändern sich nicht.
+es: «{title}»: haga clic en una colección para añadirlo o quitarlo. Sus etiquetas no cambian.
+it: «{title}»: fai clic su una raccolta per aggiungerlo o toglierlo. Le sue etichette non cambiano.
+
+en: NEW COLLECTION
+fr: NOUVELLE COLLECTION
+de: NEUE SAMMLUNG
+es: NUEVA COLECCIÓN
+it: NUOVA RACCOLTA
+
+en: Collection name
+fr: Nom de la collection
+de: Name der Sammlung
+es: Nombre de la colección
+it: Nome della raccolta
+
+en: Create the collection
+fr: Créer la collection
+de: Sammlung erstellen
+es: Crear la colección
+it: Crea la raccolta
+
+en: The collection “{name}” already exists.
+fr: La collection « {name} » existe déjà.
+de: Die Sammlung „{name}“ existiert bereits.
+es: La colección «{name}» ya existe.
+it: La raccolta «{name}» esiste già.
+
+en: Collection “{name}” created.
+fr: Collection « {name} » créée.
+de: Sammlung „{name}“ erstellt.
+es: Colección «{name}» creada.
+it: Raccolta «{name}» creata.
+
+en: EXISTING COLLECTIONS
+fr: COLLECTIONS EXISTANTES
+de: VORHANDENE SAMMLUNGEN
+es: COLECCIONES EXISTENTES
+it: RACCOLTE ESISTENTI
+
+en: Collection “{name}” changed.
+fr: Collection « {name} » modifiée.
+de: Sammlung „{name}“ geändert.
+es: Colección «{name}» modificada.
+it: Raccolta «{name}» modificata.
+
+en: Delete the collection “{name}”? Its {count} document(s) and their tags are kept.
+fr: Supprimer la collection « {name} » ? Ses {count} document(s) et leurs étiquettes sont conservés.
+de: Sammlung „{name}“ löschen? Ihre {count} Dokument(e) und deren Etiketten bleiben erhalten.
+es: ¿Eliminar la colección «{name}»? Sus {count} documento(s) y sus etiquetas se conservan.
+it: Eliminare la raccolta «{name}»? I suoi {count} documento/i e le loro etichette vengono conservati.
+
+en: Collection “{name}” deleted.
+fr: Collection « {name} » supprimée.
+de: Sammlung „{name}“ gelöscht.
+es: Colección «{name}» eliminada.
+it: Raccolta «{name}» eliminata.
+
+en: Deleting a collection deletes no document and no tag. A document can belong to several collections.
+fr: Supprimer une collection ne supprime aucun document ni aucune étiquette. Un document peut appartenir à plusieurs collections.
+de: Das Löschen einer Sammlung löscht weder Dokumente noch Etiketten. Ein Dokument kann zu mehreren Sammlungen gehören.
+es: Eliminar una colección no elimina ningún documento ni ninguna etiqueta. Un documento puede pertenecer a varias colecciones.
+it: Eliminare una raccolta non elimina alcun documento né alcuna etichetta. Un documento può appartenere a più raccolte.
+
+en: Could not drag: {error}
+fr: Glisser impossible : {error}
+de: Ziehen nicht möglich: {error}
+es: No se pudo arrastrar: {error}
+it: Impossibile trascinare: {error}
+
+en: Merge {count} documents?
+fr: Fusionner {count} documents ?
+de: {count} Dokumente zusammenführen?
+es: ¿Combinar {count} documentos?
+it: Unire {count} documenti?
+
+en: The pages will be gathered in this order into a single document, which keeps the title and the date of the first one. It also receives the tags, the collections, the text and the original files of the others, then the other documents disappear. This cannot be undone.
+fr: Les pages seront réunies dans cet ordre en un seul document, qui garde le titre et la date du premier. Il reçoit aussi les étiquettes, les collections, le texte et les fichiers d’origine des autres, puis les autres documents disparaissent. Cette action est définitive.
+de: Die Seiten werden in dieser Reihenfolge zu einem einzigen Dokument zusammengefasst, das Titel und Datum des ersten behält. Es erhält auch die Etiketten, Sammlungen, Texte und Originaldateien der anderen, danach verschwinden die anderen Dokumente. Dies kann nicht rückgängig gemacht werden.
+es: Las páginas se reunirán en este orden en un único documento, que conserva el título y la fecha del primero. También recibe las etiquetas, las colecciones, el texto y los archivos originales de los demás; después, los demás documentos desaparecen. Esta acción es definitiva.
+it: Le pagine verranno riunite in quest'ordine in un unico documento, che mantiene il titolo e la data del primo. Riceve anche le etichette, le raccolte, il testo e i file originali degli altri, poi gli altri documenti scompaiono. L'azione è definitiva.
+
+en: To change the order, drag a line to its new place, or use “Up” and “Down”.
+fr: Pour changer l’ordre, glissez une ligne à sa nouvelle place, ou utilisez « Monter » et « Descendre ».
+de: Um die Reihenfolge zu ändern, ziehen Sie eine Zeile an ihre neue Stelle oder verwenden Sie „Nach oben“ und „Nach unten“.
+es: Para cambiar el orden, arrastre una línea a su nuevo lugar o use «Subir» y «Bajar».
+it: Per cambiare l'ordine, trascina una riga nella nuova posizione o usa «Su» e «Giù».
+
+en: Up
+fr: Monter
+de: Nach oben
+es: Subir
+it: Su
+
+en: Move this document one position up
+fr: Placer ce document une position plus haut
+de: Dieses Dokument eine Position nach oben verschieben
+es: Subir este documento una posición
+it: Sposta questo documento di una posizione in su
+
+en: Down
+fr: Descendre
+de: Nach unten
+es: Bajar
+it: Giù
+
+en: Move this document one position down
+fr: Placer ce document une position plus bas
+de: Dieses Dokument eine Position nach unten verschieben
+es: Bajar este documento una posición
+it: Sposta questo documento di una posizione in giù
+
+en: Result: one document of {total} pages.
+fr: Résultat : un document de {total} pages.
+de: Ergebnis: ein Dokument mit {total} Seiten.
+es: Resultado: un documento de {total} páginas.
+it: Risultato: un documento di {total} pagine.
+
+en: Merge
+fr: Fusionner
+de: Zusammenführen
+es: Combinar
+it: Unisci
+
+# src/main.rs
+
+en: database not found
+fr: base introuvable
+de: Datenbank nicht gefunden
+es: base no encontrada
+it: archivio non trovato
+
+en: Document database unreachable in {folder} ({error}). Papier is using a temporary database: check that the drive is connected, or choose the database in the Preferences.
+fr: Base de documents inaccessible dans {folder} ({error}). Papier utilise une base temporaire : vérifiez que le disque est branché, ou choisissez la base dans les Préférences.
+de: Dokumentdatenbank in {folder} nicht erreichbar ({error}). Papier verwendet eine temporäre Datenbank: Prüfen Sie, ob das Laufwerk angeschlossen ist, oder wählen Sie die Datenbank in den Einstellungen.
+es: Base de documentos inaccesible en {folder} ({error}). Papier usa una base temporal: compruebe que el disco esté conectado o elija la base en las Preferencias.
+it: Archivio dei documenti non raggiungibile in {folder} ({error}). Papier usa un archivio temporaneo: verifica che il disco sia collegato o scegli l'archivio nelle Preferenze.
+
+en: Filing receipt
+fr: Reçu de classement
+de: Ablagebeleg
+es: Recibo de clasificación
+it: Ricevuta di archiviazione
+
+en: Administrative
+fr: Administratif
+de: Verwaltung
+es: Administrativo
+it: Amministrazione
+
+en: Tidying notes
+fr: Notes de rangement
+de: Ordnungsnotizen
+es: Notas de orden
+it: Note di riordino
+
+en: Personal
+fr: Personnel
+de: Persönlich
+es: Personal
+it: Personale
+
+en: Folder to archive
+fr: Dossier à archiver
+de: Zu archivierende Akte
+es: Carpeta para archivar
+it: Pratica da archiviare
+
+en: Work
+fr: Travail
+de: Arbeit
+es: Trabajo
+it: Lavoro
+
+en: Filing receipt. Example of a scanned document. Filing and keeping your documents. You can add tags and export as PDF. Page {number}.
+fr: Reçu de classement. Exemple de document numérisé. Classement et conservation de vos documents. Vous pouvez ajouter des étiquettes et exporter en PDF. Page {number}.
+de: Ablagebeleg. Beispiel eines gescannten Dokuments. Ablage und Aufbewahrung Ihrer Dokumente. Sie können Etiketten hinzufügen und als PDF exportieren. Seite {number}.
+es: Recibo de clasificación. Ejemplo de documento escaneado. Clasificación y conservación de sus documentos. Puede añadir etiquetas y exportar en PDF. Página {number}.
+it: Ricevuta di archiviazione. Esempio di documento scansionato. Archiviazione e conservazione dei tuoi documenti. Puoi aggiungere etichette ed esportare in PDF. Pagina {number}.
+
+en: temporary database, synchronization paused
+fr: base temporaire, synchronisation suspendue
+de: temporäre Datenbank, Synchronisierung angehalten
+es: base temporal, sincronización en pausa
+it: archivio temporaneo, sincronizzazione sospesa
+
+en: {count} badly named Paperwork tag(s) fixed (“,rgb(…” removed).
+fr: {count} étiquette(s) Paperwork mal nommée(s) corrigée(s) (« ,rgb(… » retiré).
+de: {count} falsch benannte(s) Paperwork-Etikett(en) korrigiert („,rgb(…“ entfernt).
+es: {count} etiqueta(s) de Paperwork mal nombrada(s) corregida(s) («,rgb(…» quitado).
+it: {count} etichetta/e Paperwork con nome errato corretta/e («,rgb(…» rimosso).
+
+en: The Paperwork import is already running.
+fr: L’import Paperwork est déjà en cours.
+de: Der Paperwork-Import läuft bereits.
+es: La importación de Paperwork ya está en curso.
+it: L'importazione Paperwork è già in corso.
+
+en: Cancellation requested, finishing the current document…
+fr: Annulation demandée, fin du document en cours…
+de: Abbruch angefordert, aktuelles Dokument wird beendet…
+es: Cancelación solicitada, terminando el documento actual…
+it: Annullamento richiesto, completamento del documento in corso…
+
+en: Tesseract is ready: the next recognitions will use it.
+fr: Tesseract est prêt : les prochaines reconnaissances l’utiliseront.
+de: Tesseract ist bereit: Die nächsten Erkennungen verwenden es.
+es: Tesseract está listo: los próximos reconocimientos lo usarán.
+it: Tesseract è pronto: i prossimi riconoscimenti lo useranno.
+
+en: Latest version of Tesseract unknown: {error}
+fr: Dernière version de Tesseract inconnue : {error}
+de: Neueste Tesseract-Version unbekannt: {error}
+es: Última versión de Tesseract desconocida: {error}
+it: Ultima versione di Tesseract sconosciuta: {error}
+
+en: New version of Tesseract available: {latest} (installed: {installed}). See Preferences › Text recognition.
+fr: Nouvelle version de Tesseract disponible : {latest} (installée : {installed}). Voir Préférences › Reconnaissance de texte.
+de: Neue Tesseract-Version verfügbar: {latest} (installiert: {installed}). Siehe Einstellungen › Texterkennung.
+es: Nueva versión de Tesseract disponible: {latest} (instalada: {installed}). Vea Preferencias › Reconocimiento de texto.
+it: Nuova versione di Tesseract disponibile: {latest} (installata: {installed}). Vedi Preferenze › Riconoscimento del testo.
+
+en: Could not open the browser: {error}
+fr: Impossible d’ouvrir le navigateur : {error}
+de: Browser konnte nicht geöffnet werden: {error}
+es: No se pudo abrir el navegador: {error}
+it: Impossibile aprire il browser: {error}
+
+en: Where is Tesseract?
+fr: Où se trouve Tesseract ?
+de: Wo befindet sich Tesseract?
+es: ¿Dónde está Tesseract?
+it: Dove si trova Tesseract?
+
+en: Choose the tesseract program (tesseract.exe on Windows).
+fr: Choisissez le programme tesseract (tesseract.exe sous Windows).
+de: Wählen Sie das Programm tesseract (tesseract.exe unter Windows).
+es: Elija el programa tesseract (tesseract.exe en Windows).
+it: Scegli il programma tesseract (tesseract.exe su Windows).
+
+en: An OCR re-reading is already running.
+fr: Une relecture OCR est déjà en cours.
+de: Eine OCR-Neuerkennung läuft bereits.
+es: Ya hay una relectura OCR en curso.
+it: Una rilettura OCR è già in corso.
+
+en: Could not find the Paperwork documents: {error}
+fr: Impossible de retrouver les documents Paperwork : {error}
+de: Paperwork-Dokumente nicht gefunden: {error}
+es: No se encontraron los documentos de Paperwork: {error}
+it: Impossibile ritrovare i documenti Paperwork: {error}
+
+en: No page to re-read.
+fr: Aucune page à relire.
+de: Keine Seite zum Neuerkennen.
+es: No hay páginas que volver a leer.
+it: Nessuna pagina da rileggere.
+
+en: No page imported from Paperwork to re-read.
+fr: Aucune page importée de Paperwork à relire.
+de: Keine aus Paperwork importierte Seite zum Neuerkennen.
+es: No hay páginas importadas de Paperwork que volver a leer.
+it: Nessuna pagina importata da Paperwork da rileggere.
+
+en: This document has no page to re-read.
+fr: Ce document ne contient aucune page à relire.
+de: Dieses Dokument enthält keine Seite zum Neuerkennen.
+es: Este documento no contiene páginas que volver a leer.
+it: Questo documento non contiene pagine da rileggere.
+
+en: {count} title(s) regenerated. Custom titles are kept.
+fr: {count} titre(s) régénéré(s). Les titres personnalisés sont conservés.
+de: {count} Titel neu erzeugt. Eigene Titel bleiben erhalten.
+es: {count} título(s) regenerado(s). Los títulos personalizados se conservan.
+it: {count} titolo/i rigenerato/i. I titoli personalizzati vengono conservati.
+
+en: {count} title(s) regenerated, {errors} error(s): {first}
+fr: {count} titre(s) régénéré(s), {errors} erreur(s) : {first}
+de: {count} Titel neu erzeugt, {errors} Fehler: {first}
+es: {count} título(s) regenerado(s), {errors} error(es): {first}
+it: {count} titolo/i rigenerato/i, {errors} errore/i: {first}
+
+en: A task is running: try again when it is finished.
+fr: Un travail est en cours : réessayez quand il sera terminé.
+de: Eine Aufgabe läuft: Versuchen Sie es erneut, wenn sie beendet ist.
+es: Hay una tarea en curso: vuelva a intentarlo cuando termine.
+it: È in corso un'attività: riprova quando sarà terminata.
+
+en: Repairing the text of PDFs…
+fr: Réparation du texte des PDF en cours…
+de: Text der PDFs wird repariert…
+es: Reparando el texto de los PDF…
+it: Riparazione del testo dei PDF in corso…
+
+en: Cancellation requested, finishing the current page…
+fr: Annulation demandée, fin de la page en cours…
+de: Abbruch angefordert, aktuelle Seite wird beendet…
+es: Cancelación solicitada, terminando la página actual…
+it: Annullamento richiesto, completamento della pagina in corso…
+
+en: Collection not changed: {error}
+fr: Collection non modifiée : {error}
+de: Sammlung nicht geändert: {error}
+es: Colección no modificada: {error}
+it: Raccolta non modificata: {error}
+
+en: Tag not changed: {error}
+fr: Étiquette non modifiée : {error}
+de: Etikett nicht geändert: {error}
+es: Etiqueta no modificada: {error}
+it: Etichetta non modificata: {error}
+
+en: A task is running: merge when it is finished.
+fr: Un travail est en cours : fusionnez quand il sera terminé.
+de: Eine Aufgabe läuft: Führen Sie zusammen, wenn sie beendet ist.
+es: Hay una tarea en curso: combine cuando termine.
+it: È in corso un'attività: unisci quando sarà terminata.
+
+en: {count} documents merged into “{title}” ({pages} pages).
+fr: {count} documents fusionnés dans « {title} » ({pages} pages).
+de: {count} Dokumente in „{title}“ zusammengeführt ({pages} Seiten).
+es: {count} documentos combinados en «{title}» ({pages} páginas).
+it: {count} documenti uniti in «{title}» ({pages} pagine).
+
+en: Could not merge: {error}
+fr: Fusion impossible : {error}
+de: Zusammenführen nicht möglich: {error}
+es: No se pudo combinar: {error}
+it: Impossibile unire: {error}
+
+en: A task is running: install the update when it is finished.
+fr: Un travail est en cours : installez la mise à jour quand il sera terminé.
+de: Eine Aufgabe läuft: Installieren Sie die Aktualisierung, wenn sie beendet ist.
+es: Hay una tarea en curso: instale la actualización cuando termine.
+it: È in corso un'attività: installa l'aggiornamento quando sarà terminata.
+
+en: Papier {version} is installed: restart Papier to use it.
+fr: Papier {version} est installé : relancez Papier pour l’utiliser.
+de: Papier {version} ist installiert: Starten Sie Papier neu, um es zu verwenden.
+es: Papier {version} está instalado: reinicie Papier para usarlo.
+it: Papier {version} è installato: riavvia Papier per usarlo.
+
+en: Read-only: this change is not saved.
+fr: Lecture seule : cette modification n'est pas enregistrée.
+de: Schreibgeschützt: Diese Änderung wird nicht gespeichert.
+es: Solo lectura: este cambio no se guarda.
+it: Sola lettura: questa modifica non viene salvata.
+
+en: Read-only: Papier is open on {computer}. Close it there, then “Reopen normally”.
+fr: Lecture seule : Papier est ouvert sur {computer}. Fermez-le là-bas, puis « Rouvrir normalement ».
+de: Schreibgeschützt: Papier ist auf {computer} geöffnet. Schließen Sie es dort und wählen Sie dann „Normal neu öffnen“.
+es: Solo lectura: Papier está abierto en {computer}. Ciérrelo allí y luego «Volver a abrir normalmente».
+it: Sola lettura: Papier è aperto su {computer}. Chiudilo lì, poi «Riapri normalmente».
+
+en: The database is being moved: try again once it is finished.
+fr: Déplacement de la base en cours : réessayez une fois terminé.
+de: Die Datenbank wird verschoben: Versuchen Sie es danach erneut.
+es: Se está moviendo la base: vuelva a intentarlo cuando termine.
+it: Spostamento dell'archivio in corso: riprova al termine.
+
+en: No supported file (PDF, images, Word, OpenDocument, text).
+fr: Aucun fichier pris en charge (PDF, images, Word, OpenDocument, texte).
+de: Keine unterstützte Datei (PDF, Bilder, Word, OpenDocument, Text).
+es: Ningún archivo compatible (PDF, imágenes, Word, OpenDocument, texto).
+it: Nessun file supportato (PDF, immagini, Word, OpenDocument, testo).
+
+en: {count} file(s) ignored: format not supported.
+fr: {count} fichier(s) ignoré(s) : format non pris en charge.
+de: {count} Datei(en) ignoriert: Format nicht unterstützt.
+es: {count} archivo(s) ignorado(s): formato no compatible.
+it: {count} file ignorato/i: formato non supportato.
+
+en: The location is set by the PAPIER_DATA_DIR variable.
+fr: L'emplacement est imposé par la variable PAPIER_DATA_DIR.
+de: Der Speicherort wird durch die Variable PAPIER_DATA_DIR festgelegt.
+es: La ubicación la impone la variable PAPIER_DATA_DIR.
+it: La posizione è imposta dalla variabile PAPIER_DATA_DIR.
+
+en: Wait for the current operation to finish (import, OCR…).
+fr: Attendez la fin de l'opération en cours (import, OCR…).
+de: Warten Sie, bis der laufende Vorgang beendet ist (Import, OCR…).
+es: Espere a que termine la operación en curso (importación, OCR…).
+it: Attendi la fine dell'operazione in corso (importazione, OCR…).
+
+en: New storage folder for Papier
+fr: Nouveau dossier de stockage de Papier
+de: Neuer Speicherordner für Papier
+es: Nueva carpeta de almacenamiento de Papier
+it: Nuova cartella di archiviazione di Papier
+
+en: Folder of an existing Papier database
+fr: Dossier d'une base Papier existante
+de: Ordner einer vorhandenen Papier-Datenbank
+es: Carpeta de una base de Papier existente
+it: Cartella di un archivio Papier esistente
+
+en: No Papier database (papier.sqlite3) in {folder}. To put the database in a new folder, use “Move to…”.
+fr: Aucune base Papier (papier.sqlite3) dans {folder}. Pour installer la base dans un nouveau dossier, utilisez « Déplacer vers… ».
+de: Keine Papier-Datenbank (papier.sqlite3) in {folder}. Um die Datenbank in einen neuen Ordner zu legen, verwenden Sie „Verschieben nach…“.
+es: No hay ninguna base de Papier (papier.sqlite3) en {folder}. Para poner la base en una carpeta nueva, use «Mover a…».
+it: Nessun archivio Papier (papier.sqlite3) in {folder}. Per mettere l'archivio in una nuova cartella, usa «Sposta in…».
+
+en: This is already the database in use.
+fr: C'est déjà la base utilisée.
+de: Dies ist bereits die verwendete Datenbank.
+es: Ya es la base en uso.
+it: È già l'archivio in uso.
+
+en: Could not open the folder: {error}
+fr: Ouverture du dossier impossible : {error}
+de: Ordner konnte nicht geöffnet werden: {error}
+es: No se pudo abrir la carpeta: {error}
+it: Impossibile aprire la cartella: {error}
+
+en: Papier is also open on {computer}.
+fr: Papier est aussi ouvert sur {computer}.
+de: Papier ist auch auf {computer} geöffnet.
+es: Papier también está abierto en {computer}.
+it: Papier è aperto anche su {computer}.
+
+en: The reference location holds a more recent version of the database: close and reopen Papier to retrieve it.
+fr: Le lieu de référence contient une version plus récente de la base : fermez puis rouvrez Papier pour la récupérer.
+de: Der Referenzort enthält eine neuere Version der Datenbank: Schließen Sie Papier und öffnen Sie es erneut, um sie zu übernehmen.
+es: La ubicación de referencia contiene una versión más reciente de la base: cierre y vuelva a abrir Papier para recuperarla.
+it: La posizione di riferimento contiene una versione più recente dell'archivio: chiudi e riapri Papier per recuperarla.
+
+en: Papier reference location (NAS, external drive)
+fr: Lieu de référence de Papier (NAS, disque externe)
+de: Referenzort von Papier (NAS, externe Festplatte)
+es: Ubicación de referencia de Papier (NAS, disco externo)
+it: Posizione di riferimento di Papier (NAS, disco esterno)
+
+en: The trash of the reference location is already empty.
+fr: La corbeille du lieu de référence est déjà vide.
+de: Der Papierkorb des Referenzorts ist bereits leer.
+es: La papelera de la ubicación de referencia ya está vacía.
+it: Il cestino della posizione di riferimento è già vuoto.
+
+en: Trash of the reference location emptied: {files} file(s), {size}.
+fr: Corbeille du lieu de référence vidée : {files} fichier(s), {size}.
+de: Papierkorb des Referenzorts geleert: {files} Datei(en), {size}.
+es: Papelera de la ubicación de referencia vaciada: {files} archivo(s), {size}.
+it: Cestino della posizione di riferimento svuotato: {files} file, {size}.
+
+en: Trash not emptied: {error}
+fr: Corbeille non vidée : {error}
+de: Papierkorb nicht geleert: {error}
+es: Papelera no vaciada: {error}
+it: Cestino non svuotato: {error}
+
+en: Could not restart ({error}): start Papier again.
+fr: Redémarrage impossible ({error}) : relancez Papier.
+de: Neustart nicht möglich ({error}): Starten Sie Papier erneut.
+es: No se pudo reiniciar ({error}): vuelva a iniciar Papier.
+it: Impossibile riavviare ({error}): riavvia Papier.
+
+en: Add an image or a page before running the recognition.
+fr: Ajoutez une image ou une page avant de lancer la reconnaissance.
+de: Fügen Sie ein Bild oder eine Seite hinzu, bevor Sie die Erkennung starten.
+es: Añada una imagen o una página antes de iniciar el reconocimiento.
+it: Aggiungi un'immagine o una pagina prima di avviare il riconoscimento.
+
+en: This document has no file to export.
+fr: Ce document n'a aucun fichier à exporter.
+de: Dieses Dokument hat keine Datei zum Exportieren.
+es: Este documento no tiene ningún archivo que exportar.
+it: Questo documento non ha file da esportare.
+
+en: Folder where the {count} original files are copied
+fr: Dossier où copier les {count} fichiers d'origine
+de: Ordner, in den die {count} Originaldateien kopiert werden
+es: Carpeta donde copiar los {count} archivos originales
+it: Cartella in cui copiare i {count} file originali
+
+en: PDF document
+fr: Document PDF
+de: PDF-Dokument
+es: Documento PDF
+it: Documento PDF
+
+en: New scan imported: {name}
+fr: Nouveau scan importé : {name}
+de: Neuer Scan importiert: {name}
+es: Nuevo escaneo importado: {name}
+it: Nuova scansione importata: {name}
+
+en: Automatic import failed ({file}): {error}
+fr: Import automatique impossible ({file}): {error}
+de: Automatischer Import fehlgeschlagen ({file}): {error}
+es: Falló la importación automática ({file}): {error}
+it: Importazione automatica non riuscita ({file}): {error}
+
+en: Re-reading finished: {processed} page(s) processed, {updated} text(s) improved, {kept} kept, {errors} error(s).
+fr: Relecture terminée : {processed} page(s) traitée(s), {updated} texte(s) amélioré(s), {kept} conservé(s), {errors} erreur(s).
+de: Neuerkennung beendet: {processed} Seite(n) verarbeitet, {updated} Text(e) verbessert, {kept} beibehalten, {errors} Fehler.
+es: Relectura terminada: {processed} página(s) procesada(s), {updated} texto(s) mejorado(s), {kept} conservado(s), {errors} error(es).
+it: Rilettura terminata: {processed} pagina/e elaborata/e, {updated} testo/i migliorato/i, {kept} conservato/i, {errors} errore/i.
+
+en: Cancelled: the saved pages are kept.
+fr: Annulée : les pages enregistrées sont conservées.
+de: Abgebrochen: Die gespeicherten Seiten bleiben erhalten.
+es: Cancelada: las páginas guardadas se conservan.
+it: Annullata: le pagine salvate vengono conservate.
+
+en: Paperwork import finished: {imported} imported, {skipped} already imported, {empty} empty folder(s), {unrecognized} unrecognized name(s), {errors} error message(s) (details: import-paperwork.log).
+fr: Import Paperwork terminé : {imported} importé(s), {skipped} déjà importé(s), {empty} dossier(s) vide(s), {unrecognized} nom(s) non reconnu(s), {errors} message(s) d'erreur (détail : import-paperwork.log).
+de: Paperwork-Import beendet: {imported} importiert, {skipped} bereits importiert, {empty} leere(r) Ordner, {unrecognized} nicht erkannte(r) Name(n), {errors} Fehlermeldung(en) (Details: import-paperwork.log).
+es: Importación de Paperwork terminada: {imported} importado(s), {skipped} ya importado(s), {empty} carpeta(s) vacía(s), {unrecognized} nombre(s) no reconocido(s), {errors} mensaje(s) de error (detalle: import-paperwork.log).
+it: Importazione Paperwork terminata: {imported} importato/i, {skipped} già importato/i, {empty} cartella/e vuota/e, {unrecognized} nome/i non riconosciuto/i, {errors} messaggio/i di errore (dettagli: import-paperwork.log).
+
+en: Cancelled.
+fr: Annulé.
+de: Abgebrochen.
+es: Cancelado.
+it: Annullato.
+
+en: Unrecognized names: {names}.
+fr: Noms non reconnus : {names}.
+de: Nicht erkannte Namen: {names}.
+es: Nombres no reconocidos: {names}.
+it: Nomi non riconosciuti: {names}.
+
+en: First error: {error}
+fr: Première erreur : {error}
+de: Erster Fehler: {error}
+es: Primer error: {error}
+it: Primo errore: {error}
+
+en: Papier {version} is the latest version.
+fr: Papier {version} est la version la plus récente.
+de: Papier {version} ist die neueste Version.
+es: Papier {version} es la versión más reciente.
+it: Papier {version} è la versione più recente.
+
+en: Could not check for updates: {error}
+fr: Vérification des mises à jour impossible : {error}
+de: Suche nach Aktualisierungen nicht möglich: {error}
+es: No se pudieron buscar actualizaciones: {error}
+it: Impossibile verificare gli aggiornamenti: {error}
+
+en: {documents} PDF document(s) fixed, {pages} page(s) updated · {skipped} skipped (pages added or deleted since the import).
+fr: {documents} document(s) PDF corrigé(s), {pages} page(s) mises à jour · {skipped} ignoré(s) (pages ajoutées ou supprimées depuis l’import).
+de: {documents} PDF-Dokument(e) korrigiert, {pages} Seite(n) aktualisiert · {skipped} übersprungen (Seiten seit dem Import hinzugefügt oder gelöscht).
+es: {documents} documento(s) PDF corregido(s), {pages} página(s) actualizada(s) · {skipped} omitido(s) (páginas añadidas o eliminadas desde la importación).
+it: {documents} documento/i PDF corretto/i, {pages} pagina/e aggiornata/e · {skipped} ignorato/i (pagine aggiunte o eliminate dopo l'importazione).
+
+en: {documents} PDF document(s) fixed, {pages} page(s) updated.
+fr: {documents} document(s) PDF corrigé(s), {pages} page(s) mises à jour.
+de: {documents} PDF-Dokument(e) korrigiert, {pages} Seite(n) aktualisiert.
+es: {documents} documento(s) PDF corregido(s), {pages} página(s) actualizada(s).
+it: {documents} documento/i PDF corretto/i, {pages} pagina/e aggiornata/e.
+
+en: Could not repair: {error}
+fr: Réparation impossible : {error}
+de: Reparatur nicht möglich: {error}
+es: No se pudo reparar: {error}
+it: Impossibile riparare: {error}
+
+en: Move cancelled, the current database is still used: {error}
+fr: Déplacement annulé, la base actuelle reste utilisée : {error}
+de: Verschieben abgebrochen, die aktuelle Datenbank wird weiter verwendet: {error}
+es: Traslado cancelado, se sigue usando la base actual: {error}
+it: Spostamento annullato, l'archivio attuale resta in uso: {error}
+
+en: {count} document(s) imported · {done} page(s) recognized, {failed} OCR to redo.
+fr: {count} document(s) importé(s) · {done} page(s) reconnue(s), {failed} OCR à reprendre.
+de: {count} Dokument(e) importiert · {done} Seite(n) erkannt, {failed} OCR zu wiederholen.
+es: {count} documento(s) importado(s) · {done} página(s) reconocida(s), {failed} OCR por repetir.
+it: {count} documento/i importato/i · {done} pagina/e riconosciuta/e, {failed} OCR da rifare.
+
+en: {count} document(s) imported · {done} page(s) recognized.
+fr: {count} document(s) importé(s) · {done} page(s) reconnue(s).
+de: {count} Dokument(e) importiert · {done} Seite(n) erkannt.
+es: {count} documento(s) importado(s) · {done} página(s) reconocida(s).
+it: {count} documento/i importato/i · {done} pagina/e riconosciuta/e.
+
+en: Import cancelled:
+fr: Import annulé :
+de: Import abgebrochen:
+es: Importación cancelada:
+it: Importazione annullata:
+
+en: Adding cancelled, pages already done are kept
+fr: Ajout annulé, pages déjà faites gardées
+de: Hinzufügen abgebrochen, bereits erledigte Seiten bleiben erhalten
+es: Adición cancelada, se conservan las páginas ya hechas
+it: Aggiunta annullata, le pagine già fatte vengono conservate
+
+en: Pages added
+fr: Pages ajoutées
+de: Seiten hinzugefügt
+es: Páginas añadidas
+it: Pagine aggiunte
+
+en: {done} text(s) recognized, {failed} OCR to redo.
+fr: {done} texte(s) reconnu(s), {failed} OCR à reprendre.
+de: {done} Text(e) erkannt, {failed} OCR zu wiederholen.
+es: {done} texto(s) reconocido(s), {failed} OCR por repetir.
+it: {done} testo/i riconosciuto/i, {failed} OCR da rifare.
+
+en: Document scanned and added to your documents.
+fr: Document numérisé et ajouté à vos documents.
+de: Dokument gescannt und zu Ihren Dokumenten hinzugefügt.
+es: Documento escaneado y añadido a sus documentos.
+it: Documento scansionato e aggiunto ai tuoi documenti.
+
+en: The active document no longer exists.
+fr: Le document actif n'existe plus.
+de: Das aktive Dokument existiert nicht mehr.
+es: El documento activo ya no existe.
+it: Il documento attivo non esiste più.
+
+en: {count} scanned page(s) added to the document.
+fr: {count} page(s) numérisée(s) ajoutée(s) au document.
+de: {count} gescannte Seite(n) zum Dokument hinzugefügt.
+es: {count} página(s) escaneada(s) añadida(s) al documento.
+it: {count} pagina/e scansionata/e aggiunta/e al documento.
+
+en: OCR finished for {count} page(s). {error}
+fr: OCR terminé pour {count} page(s). {error}
+de: OCR für {count} Seite(n) beendet. {error}
+es: OCR terminado para {count} página(s). {error}
+it: OCR terminato per {count} pagina/e. {error}
+
+en: Text recognized on {count} page(s) with {engine}.
+fr: Texte reconnu sur {count} page(s) avec {engine}.
+de: Text auf {count} Seite(n) mit {engine} erkannt.
+es: Texto reconocido en {count} página(s) con {engine}.
+it: Testo riconosciuto su {count} pagina/e con {engine}.
+
+en: Text of the page recognized with {engine}.
+fr: Texte de la page reconnu avec {engine}.
+de: Text der Seite mit {engine} erkannt.
+es: Texto de la página reconocido con {engine}.
+it: Testo della pagina riconosciuto con {engine}.
+
+en: Original file saved: {file}
+fr: Fichier d'origine enregistré : {file}
+de: Originaldatei gespeichert: {file}
+es: Archivo original guardado: {file}
+it: File originale salvato: {file}
+
+en: {count} original files copied to {folder}
+fr: {count} fichiers d'origine copiés dans {folder}
+de: {count} Originaldateien nach {folder} kopiert
+es: {count} archivos originales copiados en {folder}
+it: {count} file originali copiati in {folder}
+
+en: PDF saved: {file}
+fr: PDF enregistré : {file}
+de: PDF gespeichert: {file}
+es: PDF guardado: {file}
+it: PDF salvato: {file}
+
+en: Papier — My documents
+fr: Papier — Mes documents
+de: Papier — Meine Dokumente
+es: Papier — Mis documentos
+it: Papier — I miei documenti
+
+en: Database moved to {folder}. The old folder {old} is kept: delete it once you have checked your documents.
+fr: Base déplacée dans {folder}. L'ancien dossier {old} est conservé : supprimez-le quand vous aurez vérifié vos documents.
+de: Datenbank nach {folder} verschoben. Der alte Ordner {old} bleibt erhalten: Löschen Sie ihn, sobald Sie Ihre Dokumente geprüft haben.
+es: Base movida a {folder}. La carpeta antigua {old} se conserva: elimínela cuando haya comprobado sus documentos.
+it: Archivio spostato in {folder}. La vecchia cartella {old} viene conservata: eliminala dopo aver verificato i tuoi documenti.
+
+en: Papier is open on {computer}
+fr: Papier est ouvert sur {computer}
+de: Papier ist auf {computer} geöffnet
+es: Papier está abierto en {computer}
+it: Papier è aperto su {computer}
+
+en: Papier is open on {computer} since {since}. Only one PC should use the database at a time: otherwise the changes made on one will replace those made on the other.
+fr: Papier est ouvert sur {computer} depuis {since}. Un seul PC doit utiliser la base à la fois : sinon, les modifications de l'un remplaceront celles de l'autre.
+de: Papier ist auf {computer} seit {since} geöffnet. Nur ein PC sollte die Datenbank gleichzeitig verwenden: sonst ersetzen die Änderungen des einen die des anderen.
+es: Papier está abierto en {computer} desde {since}. Solo un PC debe usar la base a la vez: si no, los cambios de uno sustituirán a los del otro.
+it: Papier è aperto su {computer} da {since}. Un solo PC alla volta deve usare l'archivio: altrimenti le modifiche dell'uno sostituiranno quelle dell'altro.
+
+en: In read-only mode, you view your documents without changing anything. “Open anyway” is for when Papier was not closed properly on the other PC (crash, power cut).
+fr: En lecture seule, vous consultez vos documents sans rien modifier. « Ouvrir quand même » sert si Papier a été mal fermé sur l'autre PC (plantage, coupure).
+de: Im schreibgeschützten Modus sehen Sie Ihre Dokumente an, ohne etwas zu ändern. „Trotzdem öffnen“ ist für den Fall, dass Papier auf dem anderen PC nicht richtig geschlossen wurde (Absturz, Stromausfall).
+es: En modo de solo lectura, consulta sus documentos sin modificar nada. «Abrir de todos modos» sirve si Papier no se cerró bien en el otro PC (bloqueo, corte).
+it: In sola lettura, consulti i tuoi documenti senza modificare nulla. «Apri comunque» serve se Papier non è stato chiuso correttamente sull'altro PC (arresto anomalo, interruzione).
+
+en: Open read-only
+fr: Ouvrir en lecture seule
+de: Schreibgeschützt öffnen
+es: Abrir en solo lectura
+it: Apri in sola lettura
+
+en: Open anyway
+fr: Ouvrir quand même
+de: Trotzdem öffnen
+es: Abrir de todos modos
+it: Apri comunque
+
+en: Quit
+fr: Quitter
+de: Beenden
+es: Salir
+it: Esci
+
+en: Papier — Database in use
+fr: Papier — Base en cours d'utilisation
+de: Papier — Datenbank in Verwendung
+es: Papier — Base en uso
+it: Papier — Archivio in uso
+
+en: Copying the database from the reference location…
+fr: Copie de la base depuis le lieu de référence…
+de: Datenbank wird vom Referenzort kopiert…
+es: Copiando la base desde la ubicación de referencia…
+it: Copia dell'archivio dalla posizione di riferimento…
+
+en: Papier will open once the copy is verified.
+fr: Papier s'ouvrira une fois la copie vérifiée.
+de: Papier öffnet sich, sobald die Kopie geprüft ist.
+es: Papier se abrirá cuando se haya verificado la copia.
+it: Papier si aprirà dopo la verifica della copia.
+
+en: Could not retrieve: no reference location is set up.
+fr: Récupération impossible : aucun lieu de référence n'est configuré.
+de: Übernahme nicht möglich: Kein Referenzort eingerichtet.
+es: No se pudo recuperar: no hay ninguna ubicación de referencia configurada.
+it: Impossibile recuperare: nessuna posizione di riferimento configurata.
+
+en: Database updated from the more recent reference location. The changes made here while offline are kept in {folder}.
+fr: Base mise à jour depuis le lieu de référence, plus récente. Les modifications faites ici sans connexion sont conservées dans {folder}.
+de: Datenbank vom neueren Referenzort aktualisiert. Die hier offline vorgenommenen Änderungen werden in {folder} aufbewahrt.
+es: Base actualizada desde la ubicación de referencia, más reciente. Los cambios hechos aquí sin conexión se conservan en {folder}.
+it: Archivio aggiornato dalla posizione di riferimento, più recente. Le modifiche fatte qui senza connessione sono conservate in {folder}.
+
+en: Database updated from the reference location.
+fr: Base mise à jour depuis le lieu de référence.
+de: Datenbank vom Referenzort aktualisiert.
+es: Base actualizada desde la ubicación de referencia.
+it: Archivio aggiornato dalla posizione di riferimento.
+
+en: Database retrieved from the reference location. The old local database is kept in {folder}.
+fr: Base récupérée depuis le lieu de référence. L'ancienne base locale est conservée dans {folder}.
+de: Datenbank vom Referenzort übernommen. Die alte lokale Datenbank wird in {folder} aufbewahrt.
+es: Base recuperada desde la ubicación de referencia. La antigua base local se conserva en {folder}.
+it: Archivio recuperato dalla posizione di riferimento. Il vecchio archivio locale è conservato in {folder}.
+
+en: Database retrieved from the reference location.
+fr: Base récupérée depuis le lieu de référence.
+de: Datenbank vom Referenzort übernommen.
+es: Base recuperada desde la ubicación de referencia.
+it: Archivio recuperato dalla posizione di riferimento.
+
+en: Could not update from the reference location: {error}. Papier opens on the local database.
+fr: Mise à jour depuis le lieu de référence impossible : {error}. Papier s'ouvre sur la base locale.
+de: Aktualisierung vom Referenzort nicht möglich: {error}. Papier öffnet die lokale Datenbank.
+es: No se pudo actualizar desde la ubicación de referencia: {error}. Papier se abre con la base local.
+it: Impossibile aggiornare dalla posizione di riferimento: {error}. Papier si apre sull'archivio locale.
+
+en: Could not retrieve: {error}. The local database was not replaced.
+fr: Récupération impossible : {error}. La base locale n'a pas été remplacée.
+de: Übernahme nicht möglich: {error}. Die lokale Datenbank wurde nicht ersetzt.
+es: No se pudo recuperar: {error}. La base local no se ha sustituido.
+it: Impossibile recuperare: {error}. L'archivio locale non è stato sostituito.
+
+en: Papier — Update
+fr: Papier — Mise à jour
+de: Papier — Aktualisierung
+es: Papier — Actualización
+it: Papier — Aggiornamento
+
+en: Papier — Retrieval
+fr: Papier — Récupération
+de: Papier — Übernahme
+es: Papier — Recuperación
+it: Papier — Recupero
+
+en: Updating the database
+fr: Mise à jour de la base
+de: Datenbank wird aktualisiert
+es: Actualizando la base
+it: Aggiornamento dell'archivio
+
+en: Retrieving the database
+fr: Récupération de la base
+de: Datenbank wird übernommen
+es: Recuperando la base
+it: Recupero dell'archivio
+
+en: Retrieval interrupted.
+fr: Récupération interrompue.
+de: Übernahme unterbrochen.
+es: Recuperación interrumpida.
+it: Recupero interrotto.
+
+# src/reference.rs
+
+en: this PC
+fr: ce PC
+de: dieser PC
+es: este PC
+it: questo PC
+
+en: Database without synchronization identity
+fr: Base sans identité de synchronisation
+de: Datenbank ohne Synchronisierungskennung
+es: Base sin identidad de sincronización
+it: Archivio senza identità di sincronizzazione
+
+en: Could not open {file}
+fr: Ouverture impossible de {file}
+de: {file} konnte nicht geöffnet werden
+es: No se pudo abrir {file}
+it: Impossibile aprire {file}
+
+en: Could not save the settings of the reference location
+fr: Impossible d'enregistrer les réglages du lieu de référence
+de: Einstellungen des Referenzorts konnten nicht gespeichert werden
+es: No se pudo guardar la configuración de la ubicación de referencia
+it: Impossibile salvare le impostazioni della posizione di riferimento
+
+en: Could not copy {file}
+fr: Copie impossible de {file}
+de: {file} konnte nicht kopiert werden
+es: No se pudo copiar {file}
+it: Impossibile copiare {file}
+
+en: Incomplete copy of {file}
+fr: Copie incomplète de {file}
+de: Unvollständige Kopie von {file}
+es: Copia incompleta de {file}
+it: Copia incompleta di {file}
+
+en: Could not put {file} in place
+fr: Mise en place impossible de {file}
+de: {file} konnte nicht eingesetzt werden
+es: No se pudo colocar {file}
+it: Impossibile collocare {file}
+
+en: Could not move {file} to the trash
+fr: Mise à la corbeille impossible de {file}
+de: {file} konnte nicht in den Papierkorb verschoben werden
+es: No se pudo mover {file} a la papelera
+it: Impossibile spostare {file} nel cestino
+
+en: Could not read {file}
+fr: Lecture impossible de {file}
+de: {file} konnte nicht gelesen werden
+es: No se pudo leer {file}
+it: Impossibile leggere {file}
+
+en: Reference location unreachable: {folder}
+fr: Lieu de référence inaccessible : {folder}
+de: Referenzort nicht erreichbar: {folder}
+es: Ubicación de referencia inaccesible: {folder}
+it: Posizione di riferimento non raggiungibile: {folder}
+
+en: Could not delete {file}
+fr: Suppression impossible de {file}
+de: {file} konnte nicht gelöscht werden
+es: No se pudo eliminar {file}
+it: Impossibile eliminare {file}
+
+en: A synchronization is already running on the reference location.
+fr: Une synchronisation est déjà en cours sur le lieu de référence.
+de: Am Referenzort läuft bereits eine Synchronisierung.
+es: Ya hay una sincronización en curso en la ubicación de referencia.
+it: Una sincronizzazione è già in corso sulla posizione di riferimento.
+
+en: The reference location does not accept writing
+fr: Le lieu de référence n'accepte pas l'écriture
+de: Der Referenzort erlaubt keinen Schreibzugriff
+es: La ubicación de referencia no admite escritura
+it: La posizione di riferimento non accetta la scrittura
+
+en: Choose a folder outside the local database (a NAS or an external drive).
+fr: Choisissez un dossier situé en dehors de la base locale (un NAS ou un disque externe).
+de: Wählen Sie einen Ordner außerhalb der lokalen Datenbank (ein NAS oder eine externe Festplatte).
+es: Elija una carpeta fuera de la base local (un NAS o un disco externo).
+it: Scegli una cartella fuori dall'archivio locale (un NAS o un disco esterno).
+
+en: The folder {folder} is not empty. Choose an empty folder.
+fr: Le dossier {folder} n'est pas vide. Choisissez un dossier vide.
+de: Der Ordner {folder} ist nicht leer. Wählen Sie einen leeren Ordner.
+es: La carpeta {folder} no está vacía. Elija una carpeta vacía.
+it: La cartella {folder} non è vuota. Scegli una cartella vuota.
+
+en: Opening the local database
+fr: Ouverture de la base locale
+de: Öffnen der lokalen Datenbank
+es: Apertura de la base local
+it: Apertura dell'archivio locale
+
+en: Could not take a snapshot of the database
+fr: Instantané de la base impossible
+de: Momentaufnahme der Datenbank nicht möglich
+es: No se pudo crear una instantánea de la base
+it: Impossibile creare un'istantanea dell'archivio
+
+en: The reference location contains another Papier database: sending refused.
+fr: Le lieu de référence contient une autre base Papier : envoi refusé.
+de: Der Referenzort enthält eine andere Papier-Datenbank: Senden verweigert.
+es: La ubicación de referencia contiene otra base de Papier: envío rechazado.
+it: La posizione di riferimento contiene un altro archivio Papier: invio rifiutato.
+
+en: Checking the sent database
+fr: Vérification de la base envoyée
+de: Prüfung der gesendeten Datenbank
+es: Verificación de la base enviada
+it: Verifica dell'archivio inviato
+
+en: Check failed: the sent database does not match the snapshot.
+fr: Vérification échouée : la base envoyée ne correspond pas à l'instantané.
+de: Prüfung fehlgeschlagen: Die gesendete Datenbank entspricht nicht der Momentaufnahme.
+es: Verificación fallida: la base enviada no coincide con la instantánea.
+it: Verifica non riuscita: l'archivio inviato non corrisponde all'istantanea.
+
+en: Reference location not found or not recognized
+fr: Lieu de référence introuvable ou non reconnu
+de: Referenzort nicht gefunden oder nicht erkannt
+es: Ubicación de referencia no encontrada o no reconocida
+it: Posizione di riferimento non trovata o non riconosciuta
+
+en: The reference location contains no database.
+fr: Le lieu de référence ne contient pas de base.
+de: Der Referenzort enthält keine Datenbank.
+es: La ubicación de referencia no contiene ninguna base.
+it: La posizione di riferimento non contiene alcun archivio.
+
+en: The reference location contains another Papier database.
+fr: Le lieu de référence contient une autre base Papier.
+de: Der Referenzort enthält eine andere Papier-Datenbank.
+es: La ubicación de referencia contiene otra base de Papier.
+it: La posizione di riferimento contiene un altro archivio Papier.
+
+en: Opening the received database
+fr: Ouverture de la base reçue
+de: Öffnen der empfangenen Datenbank
+es: Apertura de la base recibida
+it: Apertura dell'archivio ricevuto
+
+en: Could not copy the received database
+fr: Copie de la base reçue impossible
+de: Empfangene Datenbank konnte nicht kopiert werden
+es: No se pudo copiar la base recibida
+it: Impossibile copiare l'archivio ricevuto
+
+en: Could not back up the local database
+fr: Sauvegarde de la base locale impossible
+de: Sicherung der lokalen Datenbank nicht möglich
+es: No se pudo hacer una copia de seguridad de la base local
+it: Impossibile salvare una copia dell'archivio locale
+
+en: Local database still open ({file})
+fr: Base locale encore ouverte ({file})
+de: Lokale Datenbank noch geöffnet ({file})
+es: Base local todavía abierta ({file})
+it: Archivio locale ancora aperto ({file})
+
+en: Could not replace the local database
+fr: Remplacement de la base locale impossible
+de: Lokale Datenbank konnte nicht ersetzt werden
+es: No se pudo sustituir la base local
+it: Impossibile sostituire l'archivio locale
+
+en: Could not create {folder}
+fr: Impossible de créer {folder}
+de: {folder} konnte nicht erstellt werden
+es: No se pudo crear {folder}
+it: Impossibile creare {folder}
+
+en: Reference marker missing
+fr: Marqueur de la référence absent
+de: Referenzmarkierung fehlt
+es: Falta el marcador de la referencia
+it: Marcatore del riferimento mancante
+
+en: {count} to copy
+fr: {count} à copier
+de: {count} zu kopieren
+es: {count} por copiar
+it: {count} da copiare
+
+en: {count} to move to the trash
+fr: {count} à mettre à la corbeille
+de: {count} in den Papierkorb
+es: {count} a la papelera
+it: {count} da spostare nel cestino
+
+en: {size} GB
+fr: {size} Go
+de: {size} GB
+es: {size} GB
+it: {size} GB
+
+en: {size} MB
+fr: {size} Mo
+de: {size} MB
+es: {size} MB
+it: {size} MB
+
+en: {size} KB
+fr: {size} Ko
+de: {size} KB
+es: {size} KB
+it: {size} KB
+
+en: a while
+fr: un moment
+de: einiger Zeit
+es: hace un rato
+it: un po'
+
+en: %H:%M
+fr: %H h %M
+de: %H:%M
+es: %H:%M
+it: %H:%M
+
+en: %m/%d at %H:%M
+fr: le %d/%m à %H h %M
+de: %d.%m. um %H:%M
+es: el %d/%m a las %H:%M
+it: il %d/%m alle %H:%M
+
+en: No reference location
+fr: Aucun lieu de référence
+de: Kein Referenzort
+es: Ninguna ubicación de referencia
+it: Nessuna posizione di riferimento
+
+en: Checking the reference…
+fr: Vérification de la référence…
+de: Referenz wird geprüft…
+es: Comprobando la referencia…
+it: Verifica del riferimento…
+
+en: Synchronized ({time})
+fr: Synchronisé ({time})
+de: Synchronisiert ({time})
+es: Sincronizado ({time})
+it: Sincronizzato ({time})
+
+en: %m/%d %H:%M
+fr: %d/%m %H:%M
+de: %d.%m. %H:%M
+es: %d/%m %H:%M
+it: %d/%m %H:%M
+
+en: Synchronized
+fr: Synchronisé
+de: Synchronisiert
+es: Sincronizado
+it: Sincronizzato
+
+en: Changes to send…
+fr: Modifications à envoyer…
+de: Zu sendende Änderungen…
+es: Cambios por enviar…
+it: Modifiche da inviare…
+
+en: Sending to the reference: {done}/{total} files ({detail})
+fr: Envoi vers la référence : {done}/{total} fichiers ({detail})
+de: Senden an die Referenz: {done}/{total} Dateien ({detail})
+es: Enviando a la referencia: {done}/{total} archivos ({detail})
+it: Invio al riferimento: {done}/{total} file ({detail})
+
+en: Sending to the reference…
+fr: Envoi vers la référence…
+de: Senden an die Referenz…
+es: Enviando a la referencia…
+it: Invio al riferimento…
+
+en: Reference offline · changes waiting
+fr: Référence hors ligne · modifications en attente
+de: Referenz offline · Änderungen ausstehend
+es: Referencia sin conexión · cambios pendientes
+it: Riferimento offline · modifiche in attesa
+
+en: Reference offline
+fr: Référence hors ligne
+de: Referenz offline
+es: Referencia sin conexión
+it: Riferimento offline
+
+en: The reference is more recent
+fr: La référence est plus récente
+de: Die Referenz ist neuer
+es: La referencia es más reciente
+it: Il riferimento è più recente
+
+en: Sending paused: {local} document(s) here against {remote} on the reference
+fr: Envoi suspendu : {local} document(s) ici contre {remote} sur la référence
+de: Senden angehalten: {local} Dokument(e) hier gegenüber {remote} in der Referenz
+es: Envío en pausa: {local} documento(s) aquí frente a {remote} en la referencia
+it: Invio sospeso: {local} documento/i qui contro {remote} nel riferimento
+
+en: The reference contains another database
+fr: La référence contient une autre base
+de: Die Referenz enthält eine andere Datenbank
+es: La referencia contiene otra base
+it: Il riferimento contiene un altro archivio
+
+en: Reference folder not recognized
+fr: Dossier de référence non reconnu
+de: Referenzordner nicht erkannt
+es: Carpeta de referencia no reconocida
+it: Cartella di riferimento non riconosciuta
+
+en: Synchronization failed: {error}
+fr: Synchronisation impossible : {error}
+de: Synchronisierung fehlgeschlagen: {error}
+es: Falló la sincronización: {error}
+it: Sincronizzazione non riuscita: {error}
+
+en: Synchronization finished
+fr: Synchronisation terminée
+de: Synchronisierung beendet
+es: Sincronización terminada
+it: Sincronizzazione terminata
+
+en: {folder} contains the reference of another Papier database. Choose another folder.
+fr: {folder} contient la référence d'une autre base Papier. Choisissez un autre dossier.
+de: {folder} enthält die Referenz einer anderen Papier-Datenbank. Wählen Sie einen anderen Ordner.
+es: {folder} contiene la referencia de otra base de Papier. Elija otra carpeta.
+it: {folder} contiene il riferimento di un altro archivio Papier. Scegli un'altra cartella.
+
+# src/store.rs
+
+en: The tag name is empty.
+fr: Le nom de l’étiquette est vide.
+de: Der Name des Etiketts ist leer.
+es: El nombre de la etiqueta está vacío.
+it: Il nome dell'etichetta è vuoto.
+
+en: Document not found: {id}
+fr: Document introuvable : {id}
+de: Dokument nicht gefunden: {id}
+es: Documento no encontrado: {id}
+it: Documento non trovato: {id}
+
+en: Choose at least two documents to merge.
+fr: Choisissez au moins deux documents à fusionner.
+de: Wählen Sie mindestens zwei Dokumente zum Zusammenführen.
+es: Elija al menos dos documentos para combinar.
+it: Scegli almeno due documenti da unire.
+
+en: File already present: {file}
+fr: Fichier déjà présent : {file}
+de: Datei bereits vorhanden: {file}
+es: Archivo ya presente: {file}
+it: File già presente: {file}
+
+en: Invalid file name
+fr: Nom de fichier invalide
+de: Ungültiger Dateiname
+es: Nombre de archivo no válido
+it: Nome di file non valido
+
+en: The collection name is empty.
+fr: Le nom de la collection est vide.
+de: Der Name der Sammlung ist leer.
+es: El nombre de la colección está vacío.
+it: Il nome della raccolta è vuoto.
+
+en: A collection “{name}” already exists.
+fr: Une collection « {name} » existe déjà.
+de: Eine Sammlung „{name}“ existiert bereits.
+es: Ya existe una colección «{name}».
+it: Esiste già una raccolta «{name}».
+
+en: Could not save {file}
+fr: Impossible d'enregistrer {file}
+de: {file} konnte nicht gespeichert werden
+es: No se pudo guardar {file}
+it: Impossibile salvare {file}
+
+en: Could not move {file}
+fr: Déplacement impossible de {file}
+de: {file} konnte nicht verschoben werden
+es: No se pudo mover {file}
+it: Impossibile spostare {file}
+
+en: Could not save the new location
+fr: Impossible d'enregistrer le nouvel emplacement
+de: Der neue Speicherort konnte nicht gespeichert werden
+es: No se pudo guardar la nueva ubicación
+it: Impossibile salvare la nuova posizione
+
+en: Choose a folder outside the current location.
+fr: Choisissez un dossier situé en dehors de l'emplacement actuel.
+de: Wählen Sie einen Ordner außerhalb des aktuellen Speicherorts.
+es: Elija una carpeta fuera de la ubicación actual.
+it: Scegli una cartella fuori dalla posizione attuale.
+
+en: Synchronized folder: avoid it for a database that is always open (risk of conflicts). Prefer a local folder and back it up.
+fr: Dossier synchronisé : à éviter pour une base ouverte en permanence (risque de conflits). Préférez un dossier local et sauvegardez-le.
+de: Synchronisierter Ordner: Für eine ständig geöffnete Datenbank vermeiden (Konfliktgefahr). Bevorzugen Sie einen lokalen Ordner und sichern Sie ihn.
+es: Carpeta sincronizada: evítela para una base abierta permanentemente (riesgo de conflictos). Prefiera una carpeta local y haga copias de seguridad.
+it: Cartella sincronizzata: da evitare per un archivio sempre aperto (rischio di conflitti). Preferisci una cartella locale e fanne un backup.
+
+en: The folder {folder} is not empty.
+fr: Le dossier {folder} n'est pas vide.
+de: Der Ordner {folder} ist nicht leer.
+es: La carpeta {folder} no está vacía.
+it: La cartella {folder} non è vuota.
+
+en: Opening the current database
+fr: Ouverture de la base actuelle
+de: Öffnen der aktuellen Datenbank
+es: Apertura de la base actual
+it: Apertura dell'archivio attuale
+
+en: Could not copy the database
+fr: Copie de la base de données impossible
+de: Datenbank konnte nicht kopiert werden
+es: No se pudo copiar la base de datos
+it: Impossibile copiare il database
+
+en: Opening the copy
+fr: Ouverture de la copie
+de: Öffnen der Kopie
+es: Apertura de la copia
+it: Apertura della copia
+
+en: Check failed ({table}: {a} in the original, {b} in the copy).
+fr: Vérification échouée ({table} : {a} dans l'original, {b} dans la copie).
+de: Prüfung fehlgeschlagen ({table}: {a} im Original, {b} in der Kopie).
+es: Verificación fallida ({table}: {a} en el original, {b} en la copia).
+it: Verifica non riuscita ({table}: {a} nell'originale, {b} nella copia).
+
+en: Check failed: {missing} page(s) missing from the copy.
+fr: Vérification échouée : {missing} page(s) absente(s) de la copie.
+de: Prüfung fehlgeschlagen: {missing} Seite(n) fehlen in der Kopie.
+es: Verificación fallida: falta(n) {missing} página(s) en la copia.
+it: Verifica non riuscita: {missing} pagina/e mancante/i nella copia.
+
+en: Update failed
+fr: Mise à jour impossible
+de: Aktualisierung fehlgeschlagen
+es: Falló la actualización
+it: Aggiornamento non riuscito
+
+en: Invalid update address
+fr: Adresse de mise à jour invalide
+de: Ungültige Aktualisierungsadresse
+es: Dirección de actualización no válida
+it: Indirizzo di aggiornamento non valido
+
+en: Invalid Papier version
+fr: Version de Papier invalide
+de: Ungültige Papier-Version
+es: Versión de Papier no válida
+it: Versione di Papier non valida
+
+en: UB Mannheim page unreachable
+fr: Page d'UB Mannheim injoignable
+de: Seite der UB Mannheim nicht erreichbar
+es: Página de UB Mannheim inaccesible
+it: Pagina di UB Mannheim non raggiungibile
+
+en: UB Mannheim page unreadable
+fr: Page d'UB Mannheim illisible
+de: Seite der UB Mannheim nicht lesbar
+es: Página de UB Mannheim ilegible
+it: Pagina di UB Mannheim illeggibile
+
+en: No installer found on the UB Mannheim page
+fr: Aucun installeur trouvé sur la page d'UB Mannheim
+de: Kein Installationsprogramm auf der Seite der UB Mannheim gefunden
+es: No se encontró ningún instalador en la página de UB Mannheim
+it: Nessun programma di installazione trovato sulla pagina di UB Mannheim
+
+en: Storage unavailable: {error}
+fr: Stockage indisponible : {error}
+de: Speicher nicht verfügbar: {error}
+es: Almacenamiento no disponible: {error}
+it: Archiviazione non disponibile: {error}
+
+en: page {number}
+fr: page {number}
+de: Seite {number}
+es: página {number}
+it: pagina {number}
+
+en: {page}: could not save: {error}
+fr: {page} : enregistrement impossible : {error}
+de: {page}: Speichern nicht möglich: {error}
+es: {page}: no se pudo guardar: {error}
+it: {page}: impossibile salvare: {error}
+
+en: The file could not be imported.
+fr: Le fichier n'a pas pu être importé.
+de: Die Datei konnte nicht importiert werden.
+es: No se pudo importar el archivo.
+it: Impossibile importare il file.
+
+en: Database of watched imports unavailable: {error}
+fr: Base des imports surveillés indisponible : {error}
+de: Datenbank der überwachten Importe nicht verfügbar: {error}
+es: Base de importaciones vigiladas no disponible: {error}
+it: Archivio delle importazioni monitorate non disponibile: {error}
+
+en: Page not found.
+fr: Page introuvable.
+de: Seite nicht gefunden.
+es: Página no encontrada.
+it: Pagina non trovata.
+
+en: Dragging to another application is only available on Windows.
+fr: Le glisser vers une autre application n'est disponible que sous Windows.
+de: Das Ziehen in eine andere Anwendung ist nur unter Windows verfügbar.
+es: Arrastrar a otra aplicación solo está disponible en Windows.
+it: Il trascinamento verso un'altra applicazione è disponibile solo su Windows.
+
+en: OR
+fr: OU
+de: OR
+es: OR
+it: OR
+
+en: Direct scanning is only available on Windows. Scan with the system tool, then drag the files into the Papier window to import them.
+fr: La numérisation directe n'est disponible que sous Windows. Numérisez avec l'outil du système, puis glissez les fichiers dans la fenêtre de Papier pour les importer.
+de: Direktes Scannen ist nur unter Windows verfügbar. Scannen Sie mit dem Systemwerkzeug und ziehen Sie die Dateien dann in das Papier-Fenster, um sie zu importieren.
+es: El escaneo directo solo está disponible en Windows. Escanee con la herramienta del sistema y después arrastre los archivos a la ventana de Papier para importarlos.
+it: La scansione diretta è disponibile solo su Windows. Scansiona con lo strumento di sistema, poi trascina i file nella finestra di Papier per importarli.
+
+# src/storage.rs
+
+# src/update.rs
+
+# src/ocr_reread.rs
+
+# src/watch_import.rs
+
+# src/drag_out.rs
+
+# src/query.rs
+
+# src/scanner_other.rs
+
+# src/platform.rs
+
+en: Windows PowerShell is needed to access the scanner and Windows recognition.
+fr: Windows PowerShell est nécessaire pour accéder au scanner et à la reconnaissance Windows.
+de: Windows PowerShell wird für den Zugriff auf den Scanner und die Windows-Erkennung benötigt.
+es: Se necesita Windows PowerShell para acceder al escáner y al reconocimiento de Windows.
+it: Windows PowerShell è necessario per accedere allo scanner e al riconoscimento di Windows.
+
+en: Could not query the WIA scanners: {error}
+fr: Impossible d'interroger les scanners WIA : {error}
+de: WIA-Scanner konnten nicht abgefragt werden: {error}
+es: No se pudo consultar los escáneres WIA: {error}
+it: Impossibile interrogare gli scanner WIA: {error}
+
+en: The EPSON scanner is detected, but its WIA driver refuses the acquisition (0x80070005). Close the other scanning programs and try scanning from the Windows settings. If the problem persists, reinstall the EPSON V200 driver or use Epson Scan, then import the image into Papier.
+fr: Le scanner EPSON est détecté, mais son pilote WIA refuse l'acquisition (0x80070005). Fermez les autres logiciels de numérisation et essayez de numériser depuis les paramètres Windows. Si le problème persiste, réinstallez le pilote EPSON V200 ou utilisez Epson Scan puis importez l'image dans Papier.
+de: Der EPSON-Scanner wird erkannt, aber sein WIA-Treiber verweigert die Erfassung (0x80070005). Schließen Sie andere Scanprogramme und versuchen Sie, über die Windows-Einstellungen zu scannen. Besteht das Problem weiter, installieren Sie den EPSON-V200-Treiber neu oder verwenden Sie Epson Scan und importieren Sie das Bild dann in Papier.
+es: Se detecta el escáner EPSON, pero su controlador WIA rechaza la adquisición (0x80070005). Cierre los demás programas de escaneo e intente escanear desde la configuración de Windows. Si el problema persiste, reinstale el controlador EPSON V200 o use Epson Scan y luego importe la imagen en Papier.
+it: Lo scanner EPSON è rilevato, ma il suo driver WIA rifiuta l'acquisizione (0x80070005). Chiudi gli altri programmi di scansione e prova a scansionare dalle impostazioni di Windows. Se il problema persiste, reinstalla il driver EPSON V200 o usa Epson Scan, poi importa l'immagine in Papier.
+
+en: The scan did not succeed: {details}\nWIA log: {log}
+fr: La numérisation n'a pas abouti : {details}\nJournal WIA : {log}
+de: Der Scan ist fehlgeschlagen: {details}\nWIA-Protokoll: {log}
+es: El escaneo no se completó: {details}\nRegistro WIA: {log}
+it: La scansione non è riuscita: {details}\nRegistro WIA: {log}
+
+en: No page was scanned.
+fr: Aucune page n'a été numérisée.
+de: Es wurde keine Seite gescannt.
+es: No se ha escaneado ninguna página.
+it: Nessuna pagina è stata scansionata.
+
+en: Download the 64-bit installer (tesseract-ocr-w64-setup…exe). During installation, expand “Additional language data (download)” and tick “French”: without it, only English is installed. Keep the proposed folder: Papier will find it on its own.
+fr: Téléchargez l'installeur 64 bits (tesseract-ocr-w64-setup…exe). Pendant l'installation, dépliez « Additional language data (download) » et cochez « French » : sans cela, seul l'anglais est installé. Gardez le dossier proposé : Papier le trouvera tout seul.
+de: Laden Sie das 64-Bit-Installationsprogramm herunter (tesseract-ocr-w64-setup…exe). Klappen Sie während der Installation „Additional language data (download)“ auf und kreuzen Sie „French“ an: Sonst wird nur Englisch installiert. Behalten Sie den vorgeschlagenen Ordner: Papier findet ihn von selbst.
+es: Descargue el instalador de 64 bits (tesseract-ocr-w64-setup…exe). Durante la instalación, despliegue «Additional language data (download)» y marque «French»: sin ello, solo se instala el inglés. Mantenga la carpeta propuesta: Papier la encontrará por sí solo.
+it: Scarica il programma di installazione a 64 bit (tesseract-ocr-w64-setup…exe). Durante l'installazione, espandi «Additional language data (download)» e spunta «French»: altrimenti viene installato solo l'inglese. Mantieni la cartella proposta: Papier la troverà da solo.
+
+en: With Homebrew: brew install tesseract tesseract-lang (tesseract-lang adds French).
+fr: Avec Homebrew : brew install tesseract tesseract-lang (tesseract-lang apporte le français).
+de: Mit Homebrew: brew install tesseract tesseract-lang (tesseract-lang bringt Französisch mit).
+es: Con Homebrew: brew install tesseract tesseract-lang (tesseract-lang añade el francés).
+it: Con Homebrew: brew install tesseract tesseract-lang (tesseract-lang aggiunge il francese).
+
+en: Debian, Ubuntu: sudo apt install tesseract-ocr tesseract-ocr-fra. Fedora: sudo dnf install tesseract tesseract-langpack-fra.
+fr: Debian, Ubuntu : sudo apt install tesseract-ocr tesseract-ocr-fra. Fedora : sudo dnf install tesseract tesseract-langpack-fra.
+de: Debian, Ubuntu: sudo apt install tesseract-ocr tesseract-ocr-fra. Fedora: sudo dnf install tesseract tesseract-langpack-fra.
+es: Debian, Ubuntu: sudo apt install tesseract-ocr tesseract-ocr-fra. Fedora: sudo dnf install tesseract tesseract-langpack-fra.
+it: Debian, Ubuntu: sudo apt install tesseract-ocr tesseract-ocr-fra. Fedora: sudo dnf install tesseract tesseract-langpack-fra.
+
+en: Could not decode the OCR image: {file}
+fr: Décodage de l’image OCR impossible : {file}
+de: OCR-Bild konnte nicht dekodiert werden: {file}
+es: No se pudo decodificar la imagen OCR: {file}
+it: Impossibile decodificare l'immagine OCR: {file}
+
+en: Could not make a temporary copy of the OCR image
+fr: Copie temporaire de l’image OCR impossible
+de: Temporäre Kopie des OCR-Bildes nicht möglich
+es: No se pudo hacer una copia temporal de la imagen OCR
+it: Impossibile creare una copia temporanea dell'immagine OCR
+
+en: OCR image not found: {file}
+fr: Image OCR introuvable : {file}
+de: OCR-Bild nicht gefunden: {file}
+es: Imagen OCR no encontrada: {file}
+it: Immagine OCR non trovata: {file}
+
+en: Could not start Windows recognition
+fr: Démarrage de la reconnaissance Windows impossible
+de: Windows-Erkennung konnte nicht gestartet werden
+es: No se pudo iniciar el reconocimiento de Windows
+it: Impossibile avviare il riconoscimento di Windows
+
+en: Recognition failed: {error}
+fr: Reconnaissance impossible : {error}
+de: Erkennung fehlgeschlagen: {error}
+es: Falló el reconocimiento: {error}
+it: Riconoscimento non riuscito: {error}
+
+en: Could not read the OCR result as UTF-8
+fr: Lecture UTF-8 du résultat OCR impossible
+de: OCR-Ergebnis konnte nicht als UTF-8 gelesen werden
+es: No se pudo leer el resultado OCR en UTF-8
+it: Impossibile leggere il risultato OCR in UTF-8
+
+en: Could not locate the words: {error}
+fr: Repérage des mots impossible : {error}
+de: Wörter konnten nicht lokalisiert werden: {error}
+es: No se pudieron localizar las palabras: {error}
+it: Impossibile individuare le parole: {error}
+
+en: Could not read the word positions
+fr: Lecture du repérage des mots impossible
+de: Wortpositionen konnten nicht gelesen werden
+es: No se pudieron leer las posiciones de las palabras
+it: Impossibile leggere le posizioni delle parole
+
+en: Could not read the Windows OCR limit
+fr: Lecture de la limite OCR Windows impossible
+de: Windows-OCR-Grenze konnte nicht gelesen werden
+es: No se pudo leer el límite del OCR de Windows
+it: Impossibile leggere il limite dell'OCR di Windows
+
+en: Windows OCR limit unavailable: {error}
+fr: Limite OCR Windows indisponible : {error}
+de: Windows-OCR-Grenze nicht verfügbar: {error}
+es: Límite del OCR de Windows no disponible: {error}
+it: Limite dell'OCR di Windows non disponibile: {error}
+
+en: Invalid Windows OCR limit value
+fr: Valeur de limite OCR Windows invalide
+de: Ungültiger Wert für die Windows-OCR-Grenze
+es: Valor de límite del OCR de Windows no válido
+it: Valore del limite dell'OCR di Windows non valido
+
+en: Dimensions before OCR: {file}
+fr: Dimensions avant OCR : {file}
+de: Abmessungen vor der OCR: {file}
+es: Dimensiones antes del OCR: {file}
+it: Dimensioni prima dell'OCR: {file}
+
+en: Could not prepare the copy for OCR
+fr: Copie préparée pour l’OCR impossible
+de: Kopie für die OCR konnte nicht vorbereitet werden
+es: No se pudo preparar la copia para el OCR
+it: Impossibile preparare la copia per l'OCR
+
+en: Could not start {program}
+fr: Démarrage de {program} impossible
+de: {program} konnte nicht gestartet werden
+es: No se pudo iniciar {program}
+it: Impossibile avviare {program}
+
+en: Tesseract also failed: {error}
+fr: Tesseract a aussi échoué : {error}
+de: Tesseract ist ebenfalls fehlgeschlagen: {error}
+es: Tesseract también falló: {error}
+it: Anche Tesseract non è riuscito: {error}
+
+en: Windows OCR (fallback, less accurate)
+fr: OCR Windows (secours, moins précis)
+de: Windows-OCR (Ersatz, weniger genau)
+es: OCR de Windows (respaldo, menos preciso)
+it: OCR di Windows (riserva, meno preciso)
+
+en: none (Tesseract to install)
+fr: aucun (Tesseract à installer)
+de: keine (Tesseract installieren)
+es: ninguno (hay que instalar Tesseract)
+it: nessuno (Tesseract da installare)
+
+# src/pages.rs
+
+en: PDF page not found
+fr: Page PDF introuvable
+de: PDF-Seite nicht gefunden
+es: Página PDF no encontrada
+it: Pagina PDF non trovata
+
+en: The rendering of the PDF page is invalid
+fr: Le rendu de la page PDF est invalide
+de: Die Darstellung der PDF-Seite ist ungültig
+es: La representación de la página PDF no es válida
+it: Il rendering della pagina PDF non è valido
+
+en: This document contains no page.
+fr: Ce document ne contient aucune page.
+de: Dieses Dokument enthält keine Seite.
+es: Este documento no contiene ninguna página.
+it: Questo documento non contiene pagine.
+
+en: Could not read the image {file}
+fr: Impossible de lire l'image {file}
+de: Bild {file} konnte nicht gelesen werden
+es: No se pudo leer la imagen {file}
+it: Impossibile leggere l'immagine {file}
+
+en: Could not make a local copy of the original file
+fr: Copie locale du fichier original impossible
+de: Lokale Kopie der Originaldatei nicht möglich
+es: No se pudo hacer una copia local del archivo original
+it: Impossibile creare una copia locale del file originale
+
+en: page
+fr: page
+de: Seite
+es: página
+it: pagina
+
+en: Could not copy to {folder}
+fr: Copie impossible vers {folder}
+de: Kopieren nach {folder} nicht möglich
+es: No se pudo copiar en {folder}
+it: Impossibile copiare in {folder}
+
+en: Rendering page {number} of the PDF failed
+fr: Le rendu de la page {number} du PDF a échoué
+de: Darstellung von Seite {number} des PDFs fehlgeschlagen
+es: Falló la representación de la página {number} del PDF
+it: Il rendering della pagina {number} del PDF non è riuscito
+
+en: This PDF contains no page.
+fr: Ce PDF ne contient aucune page.
+de: Dieses PDF enthält keine Seite.
+es: Este PDF no contiene ninguna página.
+it: Questo PDF non contiene pagine.
+
+en: Inconsistent OCR text
+fr: Texte OCR incohérent
+de: Inkonsistenter OCR-Text
+es: Texto OCR incoherente
+it: Testo OCR incoerente
+
+en: Could not read the JPEG {file}
+fr: Impossible de lire le JPEG {file}
+de: JPEG {file} konnte nicht gelesen werden
+es: No se pudo leer el JPEG {file}
+it: Impossibile leggere il JPEG {file}
+
+en: Copying the JPEG {file}
+fr: Copie du JPEG {file}
+de: Kopieren des JPEG {file}
+es: Copia del JPEG {file}
+it: Copia del JPEG {file}
+
+en: Reading the file…
+fr: Lecture du fichier…
+de: Datei wird gelesen…
+es: Leyendo el archivo…
+it: Lettura del file…
+
+en: Converting with LibreOffice…
+fr: Conversion avec LibreOffice…
+de: Umwandlung mit LibreOffice…
+es: Convirtiendo con LibreOffice…
+it: Conversione con LibreOffice…
+
+en: Preparing page
+fr: Préparation de la page
+de: Vorbereitung von Seite
+es: Preparando la página
+it: Preparazione della pagina
+
+en: Recognizing the text (OCR) of page
+fr: Reconnaissance du texte (OCR) de la page
+de: Texterkennung (OCR) von Seite
+es: Reconociendo el texto (OCR) de la página
+it: Riconoscimento del testo (OCR) della pagina
+
+en: Imported document
+fr: Document importé
+de: Importiertes Dokument
+es: Documento importado
+it: Documento importato
+
+en: EPSON scan of {date}
+fr: Scan EPSON du {date}
+de: EPSON-Scan vom {date}
+es: Escaneo EPSON del {date}
+it: Scansione EPSON del {date}
+
+# src/office.rs
+
+en: Could not start LibreOffice
+fr: Lancement de LibreOffice impossible
+de: LibreOffice konnte nicht gestartet werden
+es: No se pudo iniciar LibreOffice
+it: Impossibile avviare LibreOffice
+
+en: LibreOffice is not responding (conversion abandoned after 3 minutes)
+fr: LibreOffice ne répond pas (conversion abandonnée après 3 minutes)
+de: LibreOffice antwortet nicht (Umwandlung nach 3 Minuten abgebrochen)
+es: LibreOffice no responde (conversión abandonada tras 3 minutos)
+it: LibreOffice non risponde (conversione interrotta dopo 3 minuti)
+
+en: LibreOffice did not produce a PDF
+fr: LibreOffice n'a pas produit de PDF
+de: LibreOffice hat kein PDF erzeugt
+es: LibreOffice no ha generado ningún PDF
+it: LibreOffice non ha prodotto un PDF
+
+en: Format not supported
+fr: Format non pris en charge
+de: Format nicht unterstützt
+es: Formato no compatible
+it: Formato non supportato
+
+en: This format (.doc, .rtf) needs LibreOffice
+fr: Ce format (.doc, .rtf) nécessite LibreOffice
+de: Dieses Format (.doc, .rtf) benötigt LibreOffice
+es: Este formato (.doc, .rtf) necesita LibreOffice
+it: Questo formato (.doc, .rtf) richiede LibreOffice
+
+en: The file is not a valid document (unreadable archive)
+fr: Le fichier n'est pas un document valide (archive illisible)
+de: Die Datei ist kein gültiges Dokument (Archiv nicht lesbar)
+es: El archivo no es un documento válido (archivo comprimido ilegible)
+it: Il file non è un documento valido (archivio illeggibile)
+
+en: {name} missing from the document
+fr: {name} absent du document
+de: {name} fehlt im Dokument
+es: Falta {name} en el documento
+it: {name} assente dal documento
+
+en: Unreadable XML content: {error}
+fr: Contenu XML illisible : {error}
+de: Nicht lesbarer XML-Inhalt: {error}
+es: Contenido XML ilegible: {error}
+it: Contenuto XML illeggibile: {error}
+
+en: “{file}”: .doc and .rtf files need LibreOffice. Save it as .docx or .odt, or install LibreOffice.
+fr: « {file} » : les fichiers .doc et .rtf nécessitent LibreOffice. Enregistrez-le en .docx ou .odt, ou installez LibreOffice.
+de: „{file}“: .doc- und .rtf-Dateien benötigen LibreOffice. Speichern Sie sie als .docx oder .odt oder installieren Sie LibreOffice.
+es: «{file}»: los archivos .doc y .rtf necesitan LibreOffice. Guárdelo como .docx u .odt, o instale LibreOffice.
+it: «{file}»: i file .doc e .rtf richiedono LibreOffice. Salvalo come .docx o .odt, oppure installa LibreOffice.
+
+en: This document contains no text.
+fr: Ce document ne contient aucun texte.
+de: Dieses Dokument enthält keinen Text.
+es: Este documento no contiene texto.
+it: Questo documento non contiene testo.
+
+# src/pdf.rs
+
+en: Add at least one page before exporting.
+fr: Ajoutez au moins une page avant l'export.
+de: Fügen Sie vor dem Export mindestens eine Seite hinzu.
+es: Añada al menos una página antes de exportar.
+it: Aggiungi almeno una pagina prima di esportare.
+
+en: Could not write the PDF
+fr: Écriture du PDF impossible
+de: PDF konnte nicht geschrieben werden
+es: No se pudo escribir el PDF
+it: Impossibile scrivere il PDF
+
+# src/paperwork_import.rs
+
+en: Reading the text of page {number}
+fr: Lecture du texte de la page {number}
+de: Text von Seite {number} wird gelesen
+es: Leyendo el texto de la página {number}
+it: Lettura del testo della pagina {number}
+
+en: Invalid Paperwork folder name
+fr: Nom de dossier Paperwork invalide
+de: Ungültiger Paperwork-Ordnername
+es: Nombre de carpeta de Paperwork no válido
+it: Nome di cartella Paperwork non valido
+
+en: No page and no doc.pdf
+fr: Aucune page ni doc.pdf
+de: Keine Seite und keine doc.pdf
+es: Ni páginas ni doc.pdf
+it: Nessuna pagina né doc.pdf
+
+en: Page {number}: OCR timed out
+fr: Page {number} : délai OCR dépassé
+de: Seite {number}: OCR-Zeitüberschreitung
+es: Página {number}: tiempo de OCR agotado
+it: Pagina {number}: tempo OCR scaduto
+
+en: No importable page
+fr: Aucune page importable
+de: Keine importierbare Seite
+es: Ninguna página importable
+it: Nessuna pagina importabile
+
+en: error: timeout or rendering
+fr: en erreur : délai ou rendu
+de: Fehler: Zeitüberschreitung oder Darstellung
+es: error: tiempo agotado o representación
+it: errore: tempo scaduto o rendering
+
+en: Invalid folder name
+fr: Nom de dossier invalide
+de: Ungültiger Ordnername
+es: Nombre de carpeta no válido
+it: Nome di cartella non valido
+
+en: error: timed out
+fr: en erreur : délai dépassé
+de: Fehler: Zeitüberschreitung
+es: error: tiempo agotado
+it: errore: tempo scaduto
+
+en: error: {error}
+fr: en erreur : {error}
+de: Fehler: {error}
+es: error: {error}
+it: errore: {error}
+
+en: PDF kept with a replacement thumbnail
+fr: PDF conservé avec vignette de remplacement
+de: PDF mit Ersatzminiatur beibehalten
+es: PDF conservado con miniatura de sustitución
+it: PDF conservato con miniatura sostitutiva
+
+en: Could not make a local copy of the original PDF
+fr: Copie locale du PDF original impossible
+de: Lokale Kopie des Original-PDFs nicht möglich
+es: No se pudo hacer una copia local del PDF original
+it: Impossibile creare una copia locale del PDF originale
+
+en: Reading the library: {error}
+fr: Lecture de la bibliothèque : {error}
+de: Lesen der Bibliothek: {error}
+es: Lectura de la biblioteca: {error}
+it: Lettura della libreria: {error}
+
+# src/scanner.rs
+
+en: Could not initialize COM: {error}
+fr: Initialisation COM impossible : {error}
+de: COM konnte nicht initialisiert werden: {error}
+es: No se pudo inicializar COM: {error}
+it: Impossibile inizializzare COM: {error}
+
+en: The scanning thread stopped.
+fr: Le thread de numérisation s'est arrêté.
+de: Der Scan-Thread wurde beendet.
+es: El hilo de escaneo se detuvo.
+it: Il thread di scansione si è arrestato.
+
+en: Timed out during {step}
+fr: Délai dépassé pendant {step}
+de: Zeitüberschreitung während {step}
+es: Tiempo agotado durante {step}
+it: Tempo scaduto durante {step}
+
+en: Failure during {step}
+fr: Échec pendant {step}
+de: Fehler während {step}
+es: Error durante {step}
+it: Errore durante {step}
+
+en: WinRT operation refused during {step}
+fr: Opération WinRT refusée pendant {step}
+de: WinRT-Vorgang verweigert während {step}
+es: Operación WinRT rechazada durante {step}
+it: Operazione WinRT rifiutata durante {step}
+
+en: WinRT operation cancelled during {step}
+fr: Opération WinRT annulée pendant {step}
+de: WinRT-Vorgang abgebrochen während {step}
+es: Operación WinRT cancelada durante {step}
+it: Operazione WinRT annullata durante {step}
+
+en: the scanner detection
+fr: la détection du scanner
+de: der Scannererkennung
+es: la detección del escáner
+it: il rilevamento dello scanner
+
+en: the opening of the scanner
+fr: l'ouverture du scanner
+de: des Öffnens des Scanners
+es: la apertura del escáner
+it: l'apertura dello scanner
+
+en: This source is not supported.
+fr: Cette source n'est pas prise en charge.
+de: Diese Quelle wird nicht unterstützt.
+es: Este origen no es compatible.
+it: Questa origine non è supportata.
+
+en: No compatible image format.
+fr: Aucun format image compatible.
+de: Kein kompatibles Bildformat.
+es: Ningún formato de imagen compatible.
+it: Nessun formato di immagine compatibile.
+
+en: the preparation of the scan folder
+fr: la préparation du dossier de numérisation
+de: der Vorbereitung des Scanordners
+es: la preparación de la carpeta de escaneo
+it: la preparazione della cartella di scansione
+
+en: the acquisition of the page
+fr: l'acquisition de la page
+de: der Erfassung der Seite
+es: la adquisición de la página
+it: l'acquisizione della pagina
+
+en: The scanner produced no image.
+fr: Le scanner n'a produit aucune image.
+de: Der Scanner hat kein Bild erzeugt.
+es: El escáner no ha producido ninguna imagen.
+it: Lo scanner non ha prodotto alcuna immagine.
+
+en: The scanner is busy. Close the other scanning applications, then try again.
+fr: Le scanner est occupé. Fermez les autres applications de numérisation puis réessayez.
+de: Der Scanner ist belegt. Schließen Sie die anderen Scananwendungen und versuchen Sie es erneut.
+es: El escáner está ocupado. Cierre las demás aplicaciones de escaneo y vuelva a intentarlo.
+it: Lo scanner è occupato. Chiudi le altre applicazioni di scansione e riprova.
+
+en: Windows does not recognize this driver as a compatible WIA 2.0 scanner (0x80210015).
+fr: Windows ne reconnaît pas ce pilote comme un scanner WIA 2.0 compatible (0x80210015).
+de: Windows erkennt diesen Treiber nicht als kompatiblen WIA-2.0-Scanner (0x80210015).
+es: Windows no reconoce este controlador como un escáner WIA 2.0 compatible (0x80210015).
+it: Windows non riconosce questo driver come scanner WIA 2.0 compatibile (0x80210015).
+
+en: The Windows scan did not succeed: {details}
+fr: La numérisation Windows n'a pas abouti : {details}
+de: Der Windows-Scan ist fehlgeschlagen: {details}
+es: El escaneo de Windows no se completó: {details}
+it: La scansione di Windows non è riuscita: {details}

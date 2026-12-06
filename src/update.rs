@@ -47,21 +47,21 @@ impl Available {
     pub fn install(&self) -> Result<()> {
         self.update
             .download_and_install()
-            .context("Mise à jour impossible")
+            .context(crate::t!("Update failed"))
     }
 }
 
 /// Interroge GitHub. `Ok(None)` : Papier est à jour.
 pub fn check() -> Result<Option<Available>> {
     let config = Config {
-        endpoints: vec![ENDPOINT.parse().context("Adresse de mise à jour invalide")?],
+        endpoints: vec![ENDPOINT.parse().context(crate::t!("Invalid update address"))?],
         pubkey: PUBLIC_KEY.trim().to_string(),
         windows: Some(WindowsConfig {
             installer_args: None,
             install_mode: Some(WindowsUpdateInstallMode::Passive),
         }),
     };
-    let current = Version::parse(current_version()).context("Version de Papier invalide")?;
+    let current = Version::parse(current_version()).context(crate::t!("Invalid Papier version"))?;
     let update = UpdaterBuilder::new(current, config)
         .timeout(Duration::from_secs(20))
         .build()?
@@ -83,11 +83,11 @@ pub fn latest_tesseract() -> Result<String> {
         .build()?
         .get(crate::platform::tesseract_download_page())
         .send()
-        .context("Page d'UB Mannheim injoignable")?
+        .context(crate::t!("UB Mannheim page unreachable"))?
         .error_for_status()?
         .text()
-        .context("Page d'UB Mannheim illisible")?;
-    latest_installer_version(&page).context("Aucun installeur trouvé sur la page d'UB Mannheim")
+        .context(crate::t!("UB Mannheim page unreadable"))?;
+    latest_installer_version(&page).context(crate::t!("No installer found on the UB Mannheim page"))
 }
 
 /// Plus grande version des installeurs « tesseract-ocr-w64-setup-5.5.3.20260724.exe » cités.

@@ -218,12 +218,24 @@ enum Message {
 const HISTORY_FILE: &str = "historique.txt";
 
 /// Ajoute « version<TAB>libellé » en tête de l'historique (remplace une ligne de même version).
+/// Met « version<TAB>libellé » en tête de historique.txt. Si la version y est
+/// déjà avec ses traductions (« en: …<TAB>fr: … »), cette ligne est gardée telle
+/// quelle : le libellé saisi ne la remplace pas.
 fn with_history_entry(text: &str, version: Version, label: &str) -> String {
     let version = version.to_string();
-    let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut out = format!("{version}\t{label}\n");
+    let same_version = |line: &str| line.split('\t').next().map(str::trim) == Some(version.as_str());
+    let translated = text
+        .lines()
+        .find(|line| same_version(line) && line.split('\t').skip(1).any(|field| field.starts_with("en: ")));
+    let mut out = match translated {
+        Some(line) => format!("{}\n", line.trim_end()),
+        None => {
+            let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("{version}\t{label}\n")
+        }
+    };
     for line in text.lines() {
-        if line.trim().is_empty() || line.split('\t').next().map(str::trim) == Some(version.as_str()) {
+        if line.trim().is_empty() || same_version(line) {
             continue;
         }
         out.push_str(line);
@@ -1116,6 +1128,15 @@ mod tests {
         assert_eq!(Systems::parse("{\"macos\":true}"), Systems { windows: true, linux: true, macos: true });
         assert_eq!(Systems::parse(""), Systems::default());
         assert_eq!(s.names(), ["Linux", "macOS"]);
+    }
+
+    #[test]
+    fn history_keeps_an_already_translated_line() {
+        let text = "0.9.0\ten: Five languages\tfr: Cinq langues\n0.8.1\tAncien\n";
+        let out = with_history_entry(text, Version(0, 9, 0), "Saisi à la publication");
+        assert_eq!(out, text);
+        let out = with_history_entry("0.8.1\tAncien\n", Version(0, 9, 0), "  Nouveau   libellé ");
+        assert_eq!(out, "0.9.0\tNouveau libellé\n0.8.1\tAncien\n");
     }
 }
 

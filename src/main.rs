@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{i18n, model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use store::Store;
+use papier::t;
 enum Event {
     OcrProgress {
         document: String,
@@ -273,6 +274,8 @@ pub struct Papier {
     /// Fermeture : dernier envoi vers la référence avant de fermer la fenêtre.
     pub closing: Closing,
     pub check_updates: bool,
+    /// Langue de l'interface choisie dans les Préférences (`None` : langue du système).
+    pub ui_language: Option<i18n::Lang>,
     pub skipped_version: Option<String>,
     /// Exécutable Tesseract choisi à la main dans les Préférences.
     pub tesseract_program: Option<PathBuf>,
@@ -323,7 +326,7 @@ impl Papier {
             && !storage::forced_by_environment()
             && !storage::contains_database(&root);
         let opened = if chosen_missing {
-            Err(anyhow::anyhow!("base introuvable"))
+            Err(anyhow::anyhow!(t!("database not found")))
         } else {
             Store::open(root.clone())
         };
@@ -331,9 +334,10 @@ impl Papier {
             Ok(store) => (store, None),
             Err(error) => (
                 Store::open(std::env::temp_dir().join("Papier")).expect("Stockage local indisponible"),
-                Some(format!(
-                    "Base de documents inaccessible dans {} ({error}). Papier utilise une base temporaire : vérifiez que le disque est branché, ou choisissez la base dans les Préférences.",
-                    root.display()
+                Some(t!(
+                    "Document database unreachable in {folder} ({error}). Papier is using a temporary database: check that the drive is connected, or choose the database in the Preferences.",
+                    folder = root.display(),
+                    error = error
                 )),
             ),
         };
@@ -346,9 +350,9 @@ impl Papier {
         let mut documents = store.documents().unwrap_or_default();
         if documents.is_empty() && read_only.is_none() {
             for (title, tag_name, color, pages) in [
-                ("Reçu de classement", "Administratif", "6B7C93", 3u32),
-                ("Notes de rangement", "Personnel", "4C8B78", 1u32),
-                ("Dossier à archiver", "Travail", "B39654", 2u32),
+                (t!("Filing receipt"), t!("Administrative"), "6B7C93", 3u32),
+                (t!("Tidying notes"), t!("Personal"), "4C8B78", 1u32),
+                (t!("Folder to archive"), t!("Work"), "B39654", 2u32),
             ] {
                 let mut doc = Document::new(title);
                 for n in 1..=pages {
@@ -361,7 +365,7 @@ impl Papier {
                             let _ = path;
                         }
                     }
-                    doc.pages.push(model::Page { id,image:name,ocr:format!("Reçu de classement. Exemple de document numérisé. Classement et conservation de vos documents. Vous pouvez ajouter des étiquettes et exporter en PDF. Page {}.",n),rotation:0,crop:[0.0,0.0,1.0,1.0],width:1240,height:1754 });
+                    doc.pages.push(model::Page { id,image:name,ocr:t!("Filing receipt. Example of a scanned document. Filing and keeping your documents. You can add tags and export as PDF. Page {number}.", number = n),rotation:0,crop:[0.0,0.0,1.0,1.0],width:1240,height:1754 });
                 }
                 if let Ok(tag) = store.create_tag(tag_name, color) {
                     doc.tags.push(tag);
@@ -407,7 +411,7 @@ impl Papier {
             (None, _) => reference::Status::Off,
             (Some(_), None) if read_only.is_some() => reference::Status::Off,
             (Some(_), Some(_)) => reference::Status::Checking,
-            (Some(_), None) => reference::Status::Error("base temporaire, synchronisation suspendue".into()),
+            (Some(_), None) => reference::Status::Error(t!("temporary database, synchronization paused").into()),
         };
         let mut app = Self {
             store,
@@ -524,6 +528,7 @@ impl Papier {
             read_only,
             closing: Closing::Open,
             check_updates: settings.check_updates,
+            ui_language: settings.language.as_deref().and_then(i18n::Lang::from_tag),
             skipped_version: settings.skipped_version.clone(),
             tesseract_program: settings.tesseract_program.clone(),
             tesseract_ready: settings.tesseract_ready,
@@ -553,7 +558,7 @@ impl Papier {
             app.start_update_check(false);
         }
         if repaired_tags > 0 {
-            app.notify(format!("{repaired_tags} étiquette(s) Paperwork mal nommée(s) corrigée(s) (« ,rgb(… » retiré)."), false);
+            app.notify(t!("{count} badly named Paperwork tag(s) fixed (“,rgb(…” removed).", count = repaired_tags), false);
         }
         if let Some(error) = startup_error {
             app.storage_error = Some(error.clone());
@@ -578,6 +583,7 @@ impl Papier {
             scanner_name: self.preferred_scanner_name.clone(),
             scan_source: Some(self.scan_source),
             check_updates: self.check_updates,
+            language: self.ui_language.map(|lang| lang.code().to_string()),
             skipped_version: self.skipped_version.clone(),
             tesseract_program: self.tesseract_program.clone(),
             // En mode test (sans Tesseract), l'état réel du PC n'est pas modifié :
@@ -607,7 +613,7 @@ impl Papier {
             return;
         }
         if self.paperwork_progress.is_some() {
-            self.notify("L’import Paperwork est déjà en cours.", true);
+            self.notify(t!("The Paperwork import is already running."), true);
             return;
         }
         let folder = match rfd::FileDialog::new().set_directory(&self.paperwork_folder).pick_folder() {
@@ -639,7 +645,7 @@ impl Papier {
     pub fn cancel_paperwork_import(&mut self) {
         if let Some(cancel) = &self.paperwork_cancel {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-            self.notify("Annulation demandée, fin du document en cours…", false);
+            self.notify(t!("Cancellation requested, finishing the current document…"), false);
         }
     }
 
@@ -672,7 +678,7 @@ impl Papier {
         }
         // Absent (ou sans les langues) à la vérification précédente, présent maintenant.
         if self.tesseract_ready == Some(false) && usable {
-            self.notify("Tesseract est prêt : les prochaines reconnaissances l’utiliseront.", false);
+            self.notify(t!("Tesseract is ready: the next recognitions will use it."), false);
             if self.documents.iter().any(|document| !document.pages.is_empty()) && self.read_only.is_none() {
                 self.tesseract_new_modal = true;
             }
@@ -722,7 +728,7 @@ impl Papier {
             Err(error) => {
                 eprintln!("Dernière version de Tesseract : {error}");
                 if manual {
-                    self.notify(format!("Dernière version de Tesseract inconnue : {error}"), true);
+                    self.notify(t!("Latest version of Tesseract unknown: {error}", error = error), true);
                 }
                 return;
             }
@@ -734,7 +740,7 @@ impl Papier {
         if update::is_newer(&latest, &installed) && self.tesseract_skipped_version.as_deref() != Some(latest.as_str()) {
             if self.tesseract_newer.is_none() {
                 self.notify(
-                    format!("Nouvelle version de Tesseract disponible : {latest} (installée : {installed}). Voir Préférences › Reconnaissance de texte."),
+                    t!("New version of Tesseract available: {latest} (installed: {installed}). See Preferences › Text recognition.", latest = latest, installed = installed),
                     false,
                 );
             }
@@ -753,7 +759,7 @@ impl Papier {
     /// Ouvre la page de téléchargement officielle et guette l'installation.
     pub fn open_tesseract_download(&mut self) {
         if let Err(error) = open::that_detached(platform::tesseract_download_page()) {
-            self.notify(format!("Impossible d’ouvrir le navigateur : {error}"), true);
+            self.notify(t!("Could not open the browser: {error}", error = error), true);
             return;
         }
         self.tesseract_watch = true;
@@ -761,7 +767,7 @@ impl Papier {
 
     /// Désigne à la main l'exécutable Tesseract.
     pub fn choose_tesseract_program(&mut self) {
-        let mut dialog = rfd::FileDialog::new().set_title("Où se trouve Tesseract ?");
+        let mut dialog = rfd::FileDialog::new().set_title(t!("Where is Tesseract?"));
         if cfg!(windows) {
             dialog = dialog.add_filter("tesseract.exe", &["exe"]);
         }
@@ -777,7 +783,7 @@ impl Papier {
         }
         let name = program.file_stem().map(|stem| stem.to_string_lossy().to_lowercase()).unwrap_or_default();
         if name != "tesseract" {
-            self.notify("Choisissez le programme tesseract (tesseract.exe sous Windows).", true);
+            self.notify(t!("Choose the tesseract program (tesseract.exe on Windows)."), true);
             return;
         }
         self.tesseract_program = Some(program.clone());
@@ -800,7 +806,7 @@ impl Papier {
             return;
         }
         if self.ocr_reread_progress.is_some() {
-            self.notify("Une relecture OCR est déjà en cours.", true);
+            self.notify(t!("An OCR re-reading is already running."), true);
             self.ocr_reread_modal = true;
             return;
         }
@@ -808,7 +814,7 @@ impl Papier {
             match self.store.paperwork_documents() {
                 Ok(ids) => self.documents.iter().filter(|document| ids.contains(&document.id)).cloned().collect::<Vec<_>>(),
                 Err(error) => {
-                    self.notify(format!("Impossible de retrouver les documents Paperwork : {error}"), true);
+                    self.notify(t!("Could not find the Paperwork documents: {error}", error = error), true);
                     return;
                 }
             }
@@ -820,11 +826,11 @@ impl Papier {
         let total = documents.iter().map(|document| document.pages.len()).sum::<usize>();
         if total == 0 {
             let message = if scope == RereadScope::All {
-                "Aucune page à relire."
+                t!("No page to re-read.")
             } else if paperwork_only {
-                "Aucune page importée de Paperwork à relire."
+                t!("No page imported from Paperwork to re-read.")
             } else {
-                "Ce document ne contient aucune page à relire."
+                t!("This document has no page to re-read.")
             };
             self.notify(message, false);
             if scope != RereadScope::Selected {
@@ -874,9 +880,9 @@ impl Papier {
         }
         self.notify(
             if errors.is_empty() {
-                format!("{updated} titre(s) régénéré(s). Les titres personnalisés sont conservés.")
+                t!("{count} title(s) regenerated. Custom titles are kept.", count = updated)
             } else {
-                format!("{updated} titre(s) régénéré(s), {} erreur(s) : {}", errors.len(), errors[0])
+                t!("{count} title(s) regenerated, {errors} error(s): {first}", count = updated, errors = errors.len(), first = errors[0])
             },
             !errors.is_empty(),
         );
@@ -885,11 +891,11 @@ impl Papier {
     /// Répartit à nouveau, page par page, le texte des PDF importés avant la correction.
     pub fn repair_pdf_texts(&mut self) {
         if !matches!(self.work, Work::Idle) {
-            self.notify("Un travail est en cours : réessayez quand il sera terminé.", true);
+            self.notify(t!("A task is running: try again when it is finished."), true);
             return;
         }
         self.work = Work::Saving;
-        self.notify("Réparation du texte des PDF en cours…", false);
+        self.notify(t!("Repairing the text of PDFs…"), false);
         let (tx, ctx, root) = (self.events_tx.clone(), self.egui_context.clone(), self.store.root.clone());
         std::thread::spawn(move || {
             let result = pages::repair_pdf_texts(&root).map_err(|e| format!("{e:#}"));
@@ -901,7 +907,7 @@ impl Papier {
     pub fn cancel_ocr_reread(&mut self) {
         if let Some(cancel) = &self.ocr_reread_cancel {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-            self.notify("Annulation demandée, fin de la page en cours…", false);
+            self.notify(t!("Cancellation requested, finishing the current page…"), false);
         }
     }
 
@@ -1049,7 +1055,7 @@ impl Papier {
                     }
                 }
             }
-            Err(error) => self.notify(format!("Collection non modifiée : {error}"), true),
+            Err(error) => self.notify(t!("Collection not changed: {error}", error = error), true),
         }
     }
 
@@ -1065,7 +1071,7 @@ impl Papier {
                     }
                 }
             }
-            Err(error) => self.notify(format!("Étiquette non modifiée : {error}"), true),
+            Err(error) => self.notify(t!("Tag not changed: {error}", error = error), true),
         }
     }
 
@@ -1076,7 +1082,7 @@ impl Papier {
             return;
         }
         if !matches!(self.work, Work::Idle) || self.ocr_reread_progress.is_some() || self.paperwork_progress.is_some() {
-            self.notify("Un travail est en cours : fusionnez quand il sera terminé.", true);
+            self.notify(t!("A task is running: merge when it is finished."), true);
             return;
         }
         let Some(first) = order.first() else { return };
@@ -1093,11 +1099,11 @@ impl Papier {
                 self.ocr_view = false;
                 self.scroll_to_selected_doc = true;
                 self.notify(
-                    format!("{} documents fusionnés dans « {} » ({} pages).", order.len(), merged.title, merged.pages.len()),
+                    t!("{count} documents merged into “{title}” ({pages} pages).", count = order.len(), title = merged.title, pages = merged.pages.len()),
                     false,
                 );
             }
-            Err(error) => self.notify(format!("Fusion impossible : {error:#}"), true),
+            Err(error) => self.notify(t!("Could not merge: {error}", error = format!("{error:#}")), true),
         }
     }
 
@@ -1153,7 +1159,7 @@ impl Papier {
             || self.ocr_reread_progress.is_some()
             || self.storage_progress.is_some()
         {
-            self.notify("Un travail est en cours : installez la mise à jour quand il sera terminé.", true);
+            self.notify(t!("A task is running: install the update when it is finished."), true);
             return;
         }
         self.persist_preferences();
@@ -1164,7 +1170,7 @@ impl Papier {
             // Sous Windows, l'installeur démarre et Papier se ferme ici.
             let result = found
                 .install()
-                .map(|()| format!("Papier {} est installé : relancez Papier pour l’utiliser.", found.version))
+                .map(|()| t!("Papier {version} is installed: restart Papier to use it.", version = found.version))
                 .map_err(|error| format!("{error:#}"));
             let _ = tx.send(Event::UpdateFinished(result));
             ctx.request_repaint();
@@ -1178,6 +1184,13 @@ impl Papier {
         }
     }
 
+    /// Change la langue de l'interface (`None` : langue du système) et la mémorise.
+    pub fn set_ui_language(&mut self, choice: Option<i18n::Lang>) {
+        self.ui_language = choice;
+        i18n::set_language(choice);
+        self.persist_preferences();
+    }
+
     pub fn toggle_check_updates(&mut self) {
         self.check_updates = !self.check_updates;
         self.persist_preferences();
@@ -1186,7 +1199,7 @@ impl Papier {
     pub fn notify(&mut self, message: impl Into<String>, error: bool) {
         let mut message = message.into();
         if error && self.read_only.is_some() && message.contains("readonly") {
-            message = "Lecture seule : cette modification n'est pas enregistrée.".into();
+            message = t!("Read-only: this change is not saved.").into();
         }
         self.toast = Some((message, error, std::time::Instant::now()));
     }
@@ -1194,9 +1207,9 @@ impl Papier {
     /// Lecture seule : refuse une action qui ajouterait des pages ou du texte.
     fn refuse_in_read_only(&mut self) -> bool {
         let Some(other) = &self.read_only else { return false };
-        let message = format!(
-            "Lecture seule : Papier est ouvert sur {}. Fermez-le là-bas, puis « Rouvrir normalement ».",
-            other.poste
+        let message = t!(
+            "Read-only: Papier is open on {computer}. Close it there, then “Reopen normally”.",
+            computer = other.poste
         );
         self.notify(message, true);
         true
@@ -1277,7 +1290,7 @@ impl Papier {
     pub fn cancel_import(&mut self) {
         if let Some(cancel) = &self.import_cancel {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-            self.notify("Annulation demandée : fin de la page en cours…", false);
+            self.notify(t!("Cancellation requested, finishing the current page…"), false);
         }
     }
 
@@ -1317,19 +1330,19 @@ impl Papier {
             return;
         }
         if self.storage_progress.is_some() {
-            self.notify("Déplacement de la base en cours : réessayez une fois terminé.", true);
+            self.notify(t!("The database is being moved: try again once it is finished."), true);
             return;
         }
         let (files, ignored) = pages::importable_files(&paths);
         if files.is_empty() {
             self.notify(
-                "Aucun fichier pris en charge (PDF, images, Word, OpenDocument, texte).",
+                t!("No supported file (PDF, images, Word, OpenDocument, text)."),
                 true,
             );
             return;
         }
         if ignored > 0 {
-            self.notify(format!("{ignored} fichier(s) ignoré(s) : format non pris en charge."), false);
+            self.notify(t!("{count} file(s) ignored: format not supported.", count = ignored), false);
         }
         if self.selected_doc().is_some() {
             self.more_menu = false;
@@ -1341,12 +1354,12 @@ impl Papier {
 
     fn storage_busy(&self) -> Option<&'static str> {
         if storage::forced_by_environment() {
-            Some("L'emplacement est imposé par la variable PAPIER_DATA_DIR.")
+            Some(t!("The location is set by the PAPIER_DATA_DIR variable."))
         } else if !matches!(self.work, Work::Idle)
             || self.paperwork_progress.is_some()
             || self.ocr_reread_progress.is_some()
         {
-            Some("Attendez la fin de l'opération en cours (import, OCR…).")
+            Some(t!("Wait for the current operation to finish (import, OCR…)."))
         } else {
             None
         }
@@ -1361,7 +1374,7 @@ impl Papier {
             return;
         }
         let Some(chosen) = rfd::FileDialog::new()
-            .set_title("Nouveau dossier de stockage de Papier")
+            .set_title(t!("New storage folder for Papier"))
             .pick_folder()
         else {
             return;
@@ -1418,7 +1431,7 @@ impl Papier {
             return;
         }
         let Some(chosen) = rfd::FileDialog::new()
-            .set_title("Dossier d'une base Papier existante")
+            .set_title(t!("Folder of an existing Papier database"))
             .pick_folder()
         else {
             return;
@@ -1428,14 +1441,14 @@ impl Papier {
         } else if storage::contains_database(&chosen.join("Papier")) {
             chosen.join("Papier")
         } else {
-            self.storage_error = Some(format!(
-                "Aucune base Papier (papier.sqlite3) dans {}. Pour installer la base dans un nouveau dossier, utilisez « Déplacer vers… ».",
-                chosen.display()
+            self.storage_error = Some(t!(
+                "No Papier database (papier.sqlite3) in {folder}. To put the database in a new folder, use “Move to…”.",
+                folder = chosen.display()
             ));
             return;
         };
         if chosen == self.store.root {
-            self.storage_error = Some("C'est déjà la base utilisée.".into());
+            self.storage_error = Some(t!("This is already the database in use.").into());
             return;
         }
         self.storage_switch_target = Some(chosen);
@@ -1453,7 +1466,7 @@ impl Papier {
 
     pub fn open_storage_folder(&mut self) {
         if let Err(error) = open::that_detached(&self.store.root) {
-            self.notify(format!("Ouverture du dossier impossible : {error}"), true);
+            self.notify(t!("Could not open the folder: {error}", error = error), true);
         }
     }
 
@@ -1478,7 +1491,7 @@ impl Papier {
         }
         if elsewhere.is_some() && self.reference_elsewhere.is_none() {
             if let Some(other) = &elsewhere {
-                self.notify(format!("Papier est aussi ouvert sur {}.", other.poste), true);
+                self.notify(t!("Papier is also open on {computer}.", computer = other.poste), true);
             }
         }
         self.reference_elsewhere = elsewhere;
@@ -1491,7 +1504,7 @@ impl Papier {
         if status != self.reference_status {
             match &status {
                 reference::Status::NewerOnReference => self.notify(
-                    "Le lieu de référence contient une version plus récente de la base : fermez puis rouvrez Papier pour la récupérer.",
+                    t!("The reference location holds a more recent version of the database: close and reopen Papier to retrieve it."),
                     false,
                 ),
                 reference::Status::NeedsConfirmation { .. }
@@ -1514,7 +1527,7 @@ impl Papier {
         self.reference_error = None;
         self.reference_recover_confirm = None;
         let Some(chosen) = rfd::FileDialog::new()
-            .set_title("Lieu de référence de Papier (NAS, disque externe)")
+            .set_title(t!("Papier reference location (NAS, external drive)"))
             .pick_folder()
         else {
             return;
@@ -1527,7 +1540,7 @@ impl Papier {
             });
         match result {
             Ok(target) => {
-                self.notify(format!("Lieu de référence : {}", target.display()), false);
+                self.notify(t!("Reference location: {folder}", folder = target.display()), false);
                 self.reference_folder = Some(target);
                 self.reference_status = reference::Status::Checking;
                 self.reference_command(reference::Command::Reload);
@@ -1542,7 +1555,7 @@ impl Papier {
         self.reference_trash_confirm = None;
         let Some(folder) = self.reference_folder.clone() else { return };
         match reference::trash_contents(&folder) {
-            Ok((0, _)) => self.notify("La corbeille du lieu de référence est déjà vide.", false),
+            Ok((0, _)) => self.notify(t!("The trash of the reference location is already empty."), false),
             Ok(contents) => self.reference_trash_confirm = Some(contents),
             Err(error) => self.reference_error = Some(format!("{error:#}")),
         }
@@ -1554,10 +1567,10 @@ impl Papier {
         let Some(folder) = self.reference_folder.clone() else { return };
         match reference::empty_trash(&folder) {
             Ok((files, bytes)) => self.notify(
-                format!("Corbeille du lieu de référence vidée : {files} fichier(s), {}.", reference::size_text(bytes)),
+                t!("Trash of the reference location emptied: {files} file(s), {size}.", files = files, size = reference::size_text(bytes)),
                 false,
             ),
-            Err(error) => self.reference_error = Some(format!("Corbeille non vidée : {error:#}")),
+            Err(error) => self.reference_error = Some(t!("Trash not emptied: {error}", error = format!("{error:#}"))),
         }
     }
 
@@ -1642,13 +1655,13 @@ impl Papier {
         let mut command = match std::env::current_exe() {
             Ok(exe) => std::process::Command::new(exe),
             Err(error) => {
-                self.notify(format!("Redémarrage impossible ({error}) : relancez Papier."), true);
+                self.notify(t!("Could not restart ({error}): start Papier again.", error = error), true);
                 return;
             }
         };
         command.args(arguments);
         if let Err(error) = command.spawn() {
-            self.notify(format!("Redémarrage impossible ({error}) : relancez Papier."), true);
+            self.notify(t!("Could not restart ({error}): start Papier again.", error = error), true);
             return;
         }
         self.reference_command(reference::Command::Stop);
@@ -1665,7 +1678,7 @@ impl Papier {
         };
         if doc.pages.is_empty() {
             self.notify(
-                "Ajoutez une image ou une page avant de lancer la reconnaissance.",
+                t!("Add an image or a page before running the recognition."),
                 true,
             );
             return;
@@ -1848,7 +1861,7 @@ impl Papier {
         let files = pages::native_files(&self.store.root, &doc);
         let destination = match files.as_slice() {
             [] => {
-                self.notify("Ce document n'a aucun fichier à exporter.", true);
+                self.notify(t!("This document has no file to export."), true);
                 return;
             }
             [(_, name)] => {
@@ -1860,7 +1873,7 @@ impl Papier {
                 dialog.save_file()
             }
             _ => rfd::FileDialog::new()
-                .set_title(format!("Dossier où copier les {} fichiers d'origine", files.len()))
+                .set_title(t!("Folder where the {count} original files are copied", count = files.len()))
                 .pick_folder(),
         };
         let Some(destination) = destination else {
@@ -1884,7 +1897,7 @@ impl Papier {
         };
         let Some(path) = rfd::FileDialog::new()
             .set_file_name(platform::export_filename(&doc.title))
-            .add_filter("Document PDF", &["pdf"])
+            .add_filter(t!("PDF document"), &["pdf"])
             .save_file()
         else {
             return;
@@ -1913,14 +1926,15 @@ impl Papier {
                         .collect::<Vec<_>>();
                     self.documents.splice(0..0, report.documents);
                     if let Some(name) = names.first() {
-                        self.notify(format!("Nouveau scan importé : {name}"), false);
+                        self.notify(t!("New scan imported: {name}", name = name), false);
                     }
                 }
                 watch_import::WatchEvent::Imported(Err(error)) => self.notify(error, true),
                 watch_import::WatchEvent::Failed(path, error) => self.notify(
-                    format!(
-                        "Import automatique impossible ({}): {error}",
-                        path.display()
+                    t!(
+                        "Automatic import failed ({file}): {error}",
+                        file = path.display(),
+                        error = error
                     ),
                     true,
                 ),
@@ -1969,14 +1983,16 @@ impl Papier {
                         self.ocr_reread_progress = None;
                         self.ocr_reread_current = None;
                         self.ocr_reread_cancel = None;
-                        let summary = format!(
-                            "Relecture terminée : {} page(s) traitée(s), {} texte(s) amélioré(s), {} conservé(s), {} erreur(s).{}",
-                            report.processed,
-                            report.updated,
-                            report.kept,
-                            report.errors.len(),
-                            if report.cancelled { " Annulée : les pages enregistrées sont conservées." } else { "" }
+                        let mut summary = t!(
+                            "Re-reading finished: {processed} page(s) processed, {updated} text(s) improved, {kept} kept, {errors} error(s).",
+                            processed = report.processed,
+                            updated = report.updated,
+                            kept = report.kept,
+                            errors = report.errors.len()
                         );
+                        if report.cancelled {
+                            summary = format!("{summary} {}", t!("Cancelled: the saved pages are kept."));
+                        }
                         self.ocr_reread_summary = Some(if let Some(error) = report.errors.first() {
                             format!("{summary} {error}")
                         } else {
@@ -2000,15 +2016,25 @@ impl Papier {
                         self.paperwork_current = None;
                         self.paperwork_cancel = None;
                         self.tags = self.store.all_tags().unwrap_or_default();
-                        let summary = format!("Import Paperwork terminé : {} importé(s), {} déjà importé(s), {} dossier(s) vide(s), {} nom(s) non reconnu(s), {} message(s) d'erreur (détail : import-paperwork.log).{}", report.imported, report.skipped, report.empty.len(), report.unrecognized.len(), report.errors.len(), if report.cancelled { " Annulé." } else { "" });
+                        let mut summary = t!(
+                            "Paperwork import finished: {imported} imported, {skipped} already imported, {empty} empty folder(s), {unrecognized} unrecognized name(s), {errors} error message(s) (details: import-paperwork.log).",
+                            imported = report.imported,
+                            skipped = report.skipped,
+                            empty = report.empty.len(),
+                            unrecognized = report.unrecognized.len(),
+                            errors = report.errors.len()
+                        );
+                        if report.cancelled {
+                            summary = format!("{summary} {}", t!("Cancelled."));
+                        }
                         self.paperwork_summary = Some(summary.clone());
                         self.notify(summary, report.errors.len() > 0);
                         let mut details = Vec::new();
                         if !report.unrecognized.is_empty() {
-                            details.push(format!("Noms non reconnus : {}.", report.unrecognized.join(", ")));
+                            details.push(t!("Unrecognized names: {names}.", names = report.unrecognized.join(", ")));
                         }
                         if let Some(error) = report.errors.first() {
-                            details.push(format!("Première erreur : {error}"));
+                            details.push(t!("First error: {error}", error = error));
                         }
                         if !details.is_empty() {
                             self.paperwork_summary = Some(format!(
@@ -2045,10 +2071,10 @@ impl Papier {
                 }
                 Event::UpdateChecked(result) => match result {
                     Ok(()) => self.notify(
-                        format!("Papier {} est la version la plus récente.", update::current_version()),
+                        t!("Papier {version} is the latest version.", version = update::current_version()),
                         false,
                     ),
-                    Err(error) => self.notify(format!("Vérification des mises à jour impossible : {error}"), true),
+                    Err(error) => self.notify(t!("Could not check for updates: {error}", error = error), true),
                 },
                 Event::PdfTextsRepaired(result) => {
                     self.work = Work::Idle;
@@ -2057,14 +2083,20 @@ impl Papier {
                             self.documents = self.store.documents().unwrap_or_default();
                             self.search_jump = None;
                             self.notify(
-                                format!(
-                                    "{documents} document(s) PDF corrigé(s), {pages} page(s) mises à jour{}.",
-                                    if skipped > 0 { format!(" · {skipped} ignoré(s) (pages ajoutées ou supprimées depuis l’import)") } else { String::new() }
-                                ),
+                                if skipped > 0 {
+                                    t!(
+                                        "{documents} PDF document(s) fixed, {pages} page(s) updated · {skipped} skipped (pages added or deleted since the import).",
+                                        documents = documents,
+                                        pages = pages,
+                                        skipped = skipped
+                                    )
+                                } else {
+                                    t!("{documents} PDF document(s) fixed, {pages} page(s) updated.", documents = documents, pages = pages)
+                                },
                                 false,
                             );
                         }
-                        Err(error) => self.notify(format!("Réparation impossible : {error}"), true),
+                        Err(error) => self.notify(t!("Could not repair: {error}", error = error), true),
                     }
                 }
                 Event::Words { page, words } => {
@@ -2096,7 +2128,7 @@ impl Papier {
                             self.watch_commands = commands;
                             self.watch_events = events;
                             self.watch_thread = Some(thread);
-                            let message = format!("Déplacement annulé, la base actuelle reste utilisée : {error}");
+                            let message = t!("Move cancelled, the current database is still used: {error}", error = error);
                             self.storage_error = Some(message.clone());
                             self.notify(message, true);
                         }
@@ -2127,17 +2159,22 @@ impl Papier {
                             self.add_new_to_active_collection(&ids);
                             self.tags = self.store.all_tags().unwrap_or_default();
                             self.notify(
-                                format!(
-                                    "{}{} document(s) importé(s) · {} page(s) reconnue(s){}.",
-                                    if cancelled { "Import annulé : " } else { "" },
-                                    count,
-                                    done,
-                                    if failed > 0 {
-                                        format!(", {} OCR à reprendre", failed)
+                                {
+                                    let mut message = if failed > 0 {
+                                        t!(
+                                            "{count} document(s) imported · {done} page(s) recognized, {failed} OCR to redo.",
+                                            count = count,
+                                            done = done,
+                                            failed = failed
+                                        )
                                     } else {
-                                        String::new()
+                                        t!("{count} document(s) imported · {done} page(s) recognized.", count = count, done = done)
+                                    };
+                                    if cancelled {
+                                        message = format!("{} {message}", t!("Import cancelled:"));
                                     }
-                                ),
+                                    message
+                                },
                                 false,
                             );
                         }
@@ -2162,9 +2199,9 @@ impl Papier {
                             }
                             self.notify(
                                 format!(
-                                    "{} · {} texte(s) reconnu(s), {} OCR à reprendre.",
-                                    if cancelled { "Ajout annulé, pages déjà faites gardées" } else { "Pages ajoutées" },
-                                    done, failed
+                                    "{} · {}",
+                                    if cancelled { t!("Adding cancelled, pages already done are kept") } else { t!("Pages added") },
+                                    t!("{done} text(s) recognized, {failed} OCR to redo.", done = done, failed = failed)
                                 ),
                                 failed > 0,
                             )
@@ -2183,7 +2220,7 @@ impl Papier {
                             self.documents.insert(0, doc);
                             self.add_new_to_active_collection(&[id]);
                             self.scan_modal = false;
-                            self.notify("Document numérisé et ajouté à vos documents.", false);
+                            self.notify(t!("Document scanned and added to your documents."), false);
                             if std::env::args().any(|arg| arg == "--scan-test") {
                                 std::process::exit(0);
                             }
@@ -2209,7 +2246,7 @@ impl Papier {
                                     doc.modified_at = chrono::Utc::now();
                                     self.store.save_document(doc).map_err(|e| e.to_string())
                                 }
-                                None => Err("Le document actif n'existe plus.".to_string()),
+                                None => Err(t!("The active document no longer exists.").to_string()),
                             };
                             match saved {
                                 Ok(()) => {
@@ -2218,7 +2255,7 @@ impl Papier {
                                     self.last_scanned_doc = Some(document);
                                     self.scan_modal = false;
                                     self.notify(
-                                        format!("{} page(s) numérisée(s) ajoutée(s) au document.", count),
+                                        t!("{count} scanned page(s) added to the document.", count = count),
                                         false,
                                     );
                                 }
@@ -2283,9 +2320,9 @@ impl Papier {
                     }
                     self.notify(
                         if let Some(ref e) = failure {
-                            format!("OCR terminé pour {} page(s). {}", success, e)
+                            t!("OCR finished for {count} page(s). {error}", count = success, error = e)
                         } else {
-                            format!("Texte reconnu sur {} page(s) avec {}.", success, engine)
+                            t!("Text recognized on {count} page(s) with {engine}.", count = success, engine = engine)
                         },
                         failure.is_some(),
                     );
@@ -2307,7 +2344,7 @@ impl Papier {
                                     let _ = self.store.save_document(doc);
                                 }
                             }
-                            self.notify(format!("Texte de la page reconnu avec {}.", engine), false)
+                            self.notify(t!("Text of the page recognized with {engine}.", engine = engine), false)
                         }
                         Err(e) => self.notify(e, true),
                     }
@@ -2315,8 +2352,8 @@ impl Papier {
                 Event::ExportedNative(result) => {
                     self.work = Work::Idle;
                     match result {
-                        Ok((1, path)) => self.notify(format!("Fichier d'origine enregistré : {}", path.display()), false),
-                        Ok((count, path)) => self.notify(format!("{count} fichiers d'origine copiés dans {}", path.display()), false),
+                        Ok((1, path)) => self.notify(t!("Original file saved: {file}", file = path.display()), false),
+                        Ok((count, path)) => self.notify(t!("{count} original files copied to {folder}", count = count, folder = path.display()), false),
                         Err(e) => self.notify(e, true),
                     }
                 }
@@ -2324,7 +2361,7 @@ impl Papier {
                     self.work = Work::Idle;
                     match result {
                         Ok(path) => {
-                            self.notify(format!("PDF enregistré : {}", path.display()), false)
+                            self.notify(t!("PDF saved: {file}", file = path.display()), false)
                         }
                         Err(e) => self.notify(e, true),
                     }
@@ -2656,6 +2693,13 @@ fn window_icon() -> egui::IconData {
 
 fn main() -> eframe::Result {
     install_panic_hook();
+    // Langue de l'interface : choix des Préférences, sinon celle du système.
+    i18n::set_language(
+        model::AppSettings::load(&storage::resolve_root())
+            .language
+            .as_deref()
+            .and_then(i18n::Lang::from_tag),
+    );
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
     if arguments.iter().any(|arg| arg == "--sans-tesseract") {
         // Transmis aussi aux processus d'OCR lancés par Papier.
@@ -2737,7 +2781,7 @@ fn main() -> eframe::Result {
         None
     };
     let viewport = egui::ViewportBuilder::default()
-        .with_title("Papier — Mes documents")
+        .with_title(t!("Papier — My documents"))
         // Taille « restaurée » modeste : avec la mise à l'échelle Windows (125–175 %),
         // 1440×960 dépassait un écran 1920×1080 et cachait la barre de titre.
         .with_inner_size([1200.0, 760.0])
@@ -2779,10 +2823,10 @@ fn main() -> eframe::Result {
             if let Some(old) = &moved_from {
                 if app.storage_error.is_none() {
                     app.notify(
-                        format!(
-                            "Base déplacée dans {}. L'ancien dossier {} est conservé : supprimez-le quand vous aurez vérifié vos documents.",
-                            app.root().display(),
-                            old.display()
+                        t!(
+                            "Database moved to {folder}. The old folder {old} is kept: delete it once you have checked your documents.",
+                            folder = app.root().display(),
+                            old = old.display()
                         ),
                         false,
                     );
@@ -2849,24 +2893,24 @@ impl eframe::App for ElsewhereWindow {
         let mut chosen = None;
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(8.0);
-            ui.heading(format!("Papier est ouvert sur {}", self.presence.poste));
+            ui.heading(t!("Papier is open on {computer}", computer = self.presence.poste));
             ui.add_space(10.0);
-            ui.label(format!(
-                "Papier est ouvert sur {} depuis {}. Un seul PC doit utiliser la base à la fois : sinon, les modifications de l'un remplaceront celles de l'autre.",
-                self.presence.poste,
-                self.presence.since_text()
+            ui.label(t!(
+                "Papier is open on {computer} since {since}. Only one PC should use the database at a time: otherwise the changes made on one will replace those made on the other.",
+                computer = self.presence.poste,
+                since = self.presence.since_text()
             ));
             ui.add_space(6.0);
-            ui.label("En lecture seule, vous consultez vos documents sans rien modifier. « Ouvrir quand même » sert si Papier a été mal fermé sur l'autre PC (plantage, coupure).");
+            ui.label(t!("In read-only mode, you view your documents without changing anything. “Open anyway” is for when Papier was not closed properly on the other PC (crash, power cut)."));
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                if ui.button("Ouvrir en lecture seule").clicked() {
+                if ui.button(t!("Open read-only")).clicked() {
                     chosen = Some(ElsewhereChoice::ReadOnly);
                 }
-                if ui.button("Ouvrir quand même").clicked() {
+                if ui.button(t!("Open anyway")).clicked() {
                     chosen = Some(ElsewhereChoice::OpenAnyway);
                 }
-                if ui.button("Quitter").clicked() {
+                if ui.button(t!("Quit")).clicked() {
                     chosen = Some(ElsewhereChoice::Quit);
                 }
             });
@@ -2888,7 +2932,7 @@ fn ask_open_elsewhere(presence: &reference::Presence) -> ElsewhereChoice {
     let presence = presence.clone();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Papier — Base en cours d'utilisation")
+            .with_title(t!("Papier — Database in use"))
             .with_inner_size([560.0, 230.0])
             .with_resizable(false)
             .with_icon(window_icon()),
@@ -2932,17 +2976,17 @@ impl eframe::App for RecoveryWindow {
             if total > 0 {
                 ui.add(
                     egui::ProgressBar::new(done as f32 / total as f32)
-                        .text(format!("{done} / {total} fichiers")),
+                        .text(format!("{done} / {total} {}", t!("files"))),
                 );
                 ui.label(state.detail());
             } else {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Copie de la base depuis le lieu de référence…");
+                    ui.label(t!("Copying the database from the reference location…"));
                 });
             }
             ui.add_space(10.0);
-            ui.label("Papier s'ouvrira une fois la copie vérifiée.");
+            ui.label(t!("Papier will open once the copy is verified."));
         });
         ctx.request_repaint_after(std::time::Duration::from_millis(150));
     }
@@ -2955,7 +2999,7 @@ impl eframe::App for RecoveryWindow {
 fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Result<String, String> {
     let settings_path = reference::settings_file();
     let Some(folder) = reference::Settings::load(&settings_path).dossier else {
-        return Err("Récupération impossible : aucun lieu de référence n'est configuré.".into());
+        return Err(t!("Could not retrieve: no reference location is set up.").into());
     };
     let root = storage::resolve_root();
     let progress: RecoveryProgress = Arc::new(Mutex::new((reference::Progress::default(), None)));
@@ -2967,20 +3011,20 @@ fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Resul
             }
         })
         .map(|report| match (automatic, report.kept) {
-            (Some(true), Some(kept)) => format!(
-                "Base mise à jour depuis le lieu de référence, plus récente. Les modifications faites ici sans connexion sont conservées dans {}.",
-                kept.display()
+            (Some(true), Some(kept)) => t!(
+                "Database updated from the more recent reference location. The changes made here while offline are kept in {folder}.",
+                folder = kept.display()
             ),
-            (Some(_), _) => "Base mise à jour depuis le lieu de référence.".to_string(),
-            (None, Some(kept)) => format!(
-                "Base récupérée depuis le lieu de référence. L'ancienne base locale est conservée dans {}.",
-                kept.display()
+            (Some(_), _) => t!("Database updated from the reference location.").to_string(),
+            (None, Some(kept)) => t!(
+                "Database retrieved from the reference location. The old local database is kept in {folder}.",
+                folder = kept.display()
             ),
-            (None, None) => "Base récupérée depuis le lieu de référence.".to_string(),
+            (None, None) => t!("Database retrieved from the reference location.").to_string(),
         })
         .map_err(|error| match automatic {
-            Some(_) => format!("Mise à jour depuis le lieu de référence impossible : {error:#}. Papier s'ouvre sur la base locale."),
-            None => format!("Récupération impossible : {error:#}. La base locale n'a pas été remplacée."),
+            Some(_) => t!("Could not update from the reference location: {error}. Papier opens on the local database.", error = format!("{error:#}")),
+            None => t!("Could not retrieve: {error}. The local database was not replaced.", error = format!("{error:#}")),
         });
         if let Ok(mut p) = shared.lock() {
             p.1 = Some(result);
@@ -2988,7 +3032,7 @@ fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Resul
     });
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(if automatic.is_some() { "Papier — Mise à jour" } else { "Papier — Récupération" })
+            .with_title(if automatic.is_some() { t!("Papier — Update") } else { t!("Papier — Retrieval") })
             .with_inner_size([480.0, 190.0])
             .with_resizable(false)
             .with_icon(window_icon()),
@@ -2997,7 +3041,7 @@ fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Resul
         ..Default::default()
     };
     let window_progress = progress.clone();
-    let title = if automatic.is_some() { "Mise à jour de la base" } else { "Récupération de la base" };
+    let title = if automatic.is_some() { t!("Updating the database") } else { t!("Retrieving the database") };
     let _ = eframe::run_native(
         "Papier — récupération",
         options,
@@ -3006,7 +3050,7 @@ fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Resul
     // Fenêtre fermée avant la fin : on attend tout de même la copie.
     let _ = worker.join();
     let result = progress.lock().ok().and_then(|p| p.1.clone());
-    result.unwrap_or_else(|| Err("Récupération interrompue.".into()))
+    result.unwrap_or_else(|| Err(t!("Retrieval interrupted.").into()))
 }
 
 /// Si la fenêtre (non maximisée) est plus grande que l'écran qui la contient,

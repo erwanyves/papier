@@ -41,7 +41,7 @@ fn file_name(title: &str, page: Option<usize>) -> String {
         clean = "Document".into();
     }
     match page {
-        Some(i) => format!("{clean} - page {}.pdf", i + 1),
+        Some(i) => format!("{clean} - {}.pdf", crate::t!("page {number}", number = i + 1)),
         None => format!("{clean}.pdf"),
     }
 }
@@ -80,7 +80,7 @@ pub fn prepare(root: &Path, doc: &Document, page: Option<usize>, searchable: boo
         Some(i) => {
             let mut single = doc.clone();
             single.pages = doc.pages.get(i).cloned().into_iter().collect();
-            anyhow::ensure!(!single.pages.is_empty(), "Page introuvable.");
+            anyhow::ensure!(!single.pages.is_empty(), crate::t!("Page not found."));
             crate::pages::export_document(root, &single, &path, searchable)?;
         }
         None => crate::pages::export_document(root, doc, &path, searchable)?,
@@ -113,7 +113,7 @@ pub fn start(path: &Path) -> Result<bool> {
 
 #[cfg(not(windows))]
 pub fn start(_path: &Path) -> Result<bool> {
-    anyhow::bail!("Le glisser vers une autre application n'est disponible que sous Windows.")
+    anyhow::bail!(crate::t!("Dragging to another application is only available on Windows."))
 }
 
 /// À appeler au début de chaque image (crochet d'entrée d'eframe) : rend à egui

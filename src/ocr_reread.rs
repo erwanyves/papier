@@ -52,7 +52,7 @@ pub fn run(
     let store = match Store::open(root.clone()) {
         Ok(store) => store,
         Err(error) => {
-            report.errors.push(format!("Stockage indisponible : {error}"));
+            report.errors.push(crate::t!("Storage unavailable: {error}", error = error));
             let _ = sender.send(Event::Done(report));
             return;
         }
@@ -66,7 +66,7 @@ pub fn run(
                 let _ = sender.send(Event::Done(report));
                 return;
             }
-            let current = format!("{} · page {}", document.title, index + 1);
+            let current = format!("{} · {}", document.title, crate::t!("page {number}", number = index + 1));
             let path = root.join("pages").join(&page.image);
             let mut saved_text = None;
             match crate::platform::ocr_with_limit(&path, language, max_dimension) {
@@ -79,7 +79,7 @@ pub fn run(
                         Ok(false) => report.kept += 1,
                         Err(error) => report
                             .errors
-                            .push(format!("{current} : enregistrement impossible : {error}")),
+                            .push(crate::t!("{page}: could not save: {error}", page = current, error = error)),
                     }
                 }
                 Err(error) => report.errors.push(format!("{current} : {error}")),

@@ -10,5 +10,5 @@ pub fn discover() -> Result<Vec<ScanDevice>> {
 }
 
 pub fn scan(_device: &ScanDevice, _source: ScanSource, _folder: &Path) -> Result<Vec<PathBuf>> {
-    bail!("La numérisation directe n'est disponible que sous Windows. Numérisez avec l'outil du système dans le dossier surveillé : Papier importera les fichiers automatiquement.")
+    bail!(crate::t!("Direct scanning is only available on Windows. Scan with the system tool, then drag the files into the Papier window to import them."))
 }

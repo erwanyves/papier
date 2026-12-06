@@ -1,46 +1,77 @@
 # Papier
 
-Application de bureau pour classer des documents numérisés (Windows, macOS, Linux). Rust, eframe/egui et SQLite : les documents, les images et le texte reconnu restent sur l'ordinateur.
+Desktop application for filing scanned documents (Windows, macOS, Linux). Built with Rust, eframe/egui and SQLite: documents, images and recognized text stay on the computer.
 
-## Installer
+The interface is available in English, French, German, Spanish and Italian (see [Languages](#languages)).
 
-Téléchargez l'installeur de votre système dans la page **Releases** du dépôt :
+## Install
 
-| Système | Fichier | Remarque |
+Download the installer for your system from the repository's **Releases** page:
+
+| System | File | Note |
 |---|---|---|
-| Windows | `-setup.exe` | Application non signée : SmartScreen demande « Informations complémentaires → Exécuter quand même ». |
-| macOS (Apple Silicon) | `.dmg` | Application non signée : au premier lancement, clic droit → Ouvrir, ou Réglages → Confidentialité et sécurité → Ouvrir quand même. |
-| Linux | `.deb` (Debian, Ubuntu…) ou `.AppImage` | AppImage : `chmod +x Papier*.AppImage` puis lancer. |
+| Windows | `-setup.exe` | Unsigned application: SmartScreen asks for “More info → Run anyway”. |
+| macOS (Apple Silicon) | `.dmg` | Unsigned application: on first launch, right-click → Open, or System Settings → Privacy & Security → Open Anyway. |
+| Linux | `.deb` (Debian, Ubuntu…) or `.AppImage` | AppImage: `chmod +x Papier*.AppImage`, then run it. |
 
-### Selon le système
+### Depending on the system
 
-- **Windows** : numérisation directe (WinRT/WIA), bouton « Ouvrir l'appli Scanneur » et OCR Windows intégré.
-- **macOS / Linux** : numérisez avec l'outil du système (Capture d'image, Simple Scan…) dans le dossier surveillé (`Images/Scans`) : Papier importe les fichiers automatiquement. L'OCR demande Tesseract (`brew install tesseract tesseract-lang` ou `sudo apt install tesseract-ocr tesseract-ocr-fra`).
-- **LibreOffice** est facultatif partout : il améliore l'import des documents bureautiques, un repli intégré existe sans lui.
+- **Windows**: direct scanning (WinRT/WIA), an “Open the Windows Scan app” button and built-in Windows OCR.
+- **macOS / Linux**: scan with the system tool (Image Capture, Simple Scan…), then drag the files into Papier. OCR needs Tesseract (`brew install tesseract tesseract-lang` or `sudo apt install tesseract-ocr tesseract-ocr-fra`).
+- **LibreOffice** is optional everywhere: it improves the import of office documents; a built-in fallback exists without it.
 
-## Publier une version
+## Languages
 
-Une seule fois : `premiere-publication.bat` (crée le dépôt GitHub et y enregistre la clé de signature).
+Papier follows the system language when it is English, French, German, Spanish or Italian, and falls back to English otherwise. The language can be chosen in Preferences → Language, or forced for one run with the `PAPIER_LANG` environment variable (for example `PAPIER_LANG=de`).
 
-Ensuite, pour chaque version :
+English is the reference language. Every text shown to the user is written in English in the code with the `t!` macro, and translated in `src/i18n/translations.txt`:
 
-```cmd
-publier.bat 0.2.0 "Ce qui change"
+```rust
+ui.button(t!("Export native format"));                                    // fixed text
+t!("{count} document(s) imported · {done} page(s) recognized.", count = n, done = pages) // text with values
 ```
 
-Le script met la version dans `Cargo.toml`, lance les tests, puis envoie le code et le tag. GitHub Actions construit les installeurs signés des trois systèmes et publie la Release avec `latest.json`.
+```text
+en: {count} document(s) imported · {done} page(s) recognized.
+fr: {count} document(s) importé(s) · {done} page(s) reconnue(s).
+de: {count} Dokument(e) importiert · {done} Seite(n) erkannt.
+es: {count} documento(s) importado(s) · {done} página(s) reconocida(s).
+it: {count} documento/i importato/i · {done} pagina/e riconosciuta/e.
+```
 
-## Mises à jour
+`cargo test i18n` checks that every `t!` text has a block with all five languages (in the order en, fr, de, es, it), that the `{names}` are the same in every language, and that no entry is left unused. Developer diagnostics (console output, internal logs) and folder names on disk are not translated.
 
-Au démarrage, Papier lit `latest.json` dans la dernière Release et propose la nouvelle version (Installer · Plus tard · Ignorer cette version). Chaque installeur est signé avec la clé privée du projet ; Papier vérifie la signature avec la clé publique `assets/papier.key.pub` avant d'installer. Sous Windows l'installeur se lance et Papier se ferme ; sur macOS et en AppImage l'application est remplacée puis relancée par l'utilisateur ; un paquet `.deb` ouvre la page de téléchargement. Le contrôle peut être désactivé dans les Préférences.
+The version history shown in the “?” window comes from `historique.txt`: one line per version, newest first, with the label in each language separated by tabs:
 
-## Lancer
+```text
+0.9.0<TAB>en: …<TAB>fr: …<TAB>de: …<TAB>es: …<TAB>it: …
+```
+
+A line without language prefixes is shown as is in every language.
+
+## Publish a version
+
+Once only: `premiere-publication.bat` (creates the GitHub repository and stores the signing key there).
+
+Then, for each version:
+
+```cmd
+publier.bat 0.2.0 "What changes"
+```
+
+The script sets the version in `Cargo.toml`, adds the line to `historique.txt`, runs the tests, then pushes the code and the tag. If `historique.txt` already holds a translated line for that version, it is kept as is. GitHub Actions builds the signed installers for the three systems and publishes the Release with `latest.json`.
+
+## Updates
+
+At startup, Papier reads `latest.json` in the latest Release and offers the new version (Install · Later · Skip this version). Every installer is signed with the project's private key; Papier checks the signature with the public key `assets/papier.key.pub` before installing. On Windows the installer starts and Papier closes; on macOS and as an AppImage the application is replaced and then restarted by the user; a `.deb` package opens the download page. The check can be turned off in Preferences.
+
+## Run
 
 ```cmd
 cargo run --release
 ```
 
-## Tests et capture
+## Tests and screenshot
 
 ```cmd
 cargo test
@@ -50,72 +81,74 @@ cargo test --test scan_ui
 cargo run --release -- --scan-test
 ```
 
-`cargo test --test scan_ui` ouvre automatiquement la fenêtre du scanner, détecte les périphériques Windows et vérifie qu'aucune panique n'intervient, sans lancer de numérisation et sans toucher à vos documents. `--scan-test` tente une vraie acquisition sur le premier scanner, puis crée le document avec OCR.
+Unit tests always run in French, whatever the system language, because many of them check French texts.
 
-Le test utilise uniquement un dossier temporaire. Il vérifie la reconnaissance Windows sur une image de démonstration, la détection des scanners WinRT et WIA et l'import/export/réouverture d'un PDF de deux pages.
+`cargo test --test scan_ui` opens the scanner window automatically, detects the Windows devices and checks that no panic occurs, without starting a scan and without touching your documents. `--scan-test` attempts a real acquisition on the first scanner, then creates the document with OCR.
 
-## Fonctions
+The self-test uses only a temporary folder. It checks Windows recognition on a sample image, the detection of WinRT and WIA scanners, and the import, export and reopening of a two-page PDF.
 
-### Importer et numériser
+## Features
 
-- Import automatique des nouveaux PDF/PNG/JPG/JPEG/BMP/TIF du dossier `Images\Scans` : contrôle toutes les 3 secondes, taille et date stables pendant 2 secondes, mémoire SQLite des imports et fichiers sources toujours conservés.
-- Bouton « Ouvrir l'appli Scanneur » : Microsoft Scanneur peut enregistrer dans le dossier surveillé pendant que Papier importe en arrière-plan.
-- Importer plusieurs PDF ou images ; chaque fichier devient un document. Une barre de progression suit les imports en cours.
-- Ajouter des pages au document ouvert depuis le menu « Actions ».
-- Scanner en plateau ou chargeur avec l'API WinRT `Windows.Devices.Scanners`, WIA Automation restant disponible en secours.
-- Reconnaissance OCR française, anglaise ou bilingue : Tesseract lorsqu'il est installé, sinon OCR Windows.
-- Relecture OCR Windows des documents Paperwork ou du document affiché : progression page par page, annulation sans perte, et remplacement seulement si le nouveau texte contient davantage de caractères alphanumériques.
-- Les images trop grandes pour `OcrEngine.MaxImageDimension` sont réduites dans une copie temporaire ; les pages enregistrées et les originaux Paperwork restent intacts.
+### Import and scan
 
-### Conserver les originaux
+- Import several PDFs or images, or drag them into the window; each file becomes a document. A progress bar follows the imports in progress.
+- Word, ODT and RTF documents are imported too.
+- Add pages to the open document from the “Actions” menu.
+- “Open the Windows Scan app” button: Microsoft's Scan app saves the file, which you then drag into Papier.
+- Scan from a flatbed or feeder with the WinRT API `Windows.Devices.Scanners`, with WIA Automation as a fallback.
+- OCR in French, English or both: Tesseract when it is installed (detected and checked in Preferences), otherwise Windows OCR.
+- Re-reading of the text of Paperwork documents, of the displayed document or of the whole database: page-by-page progress, cancel without loss, and replacement only if the new text holds more alphanumeric characters.
+- Images too large for `OcrEngine.MaxImageDimension` are reduced in a temporary copy; the saved pages and the Paperwork originals stay intact.
 
-- Chaque fichier importé est copié à l'identique dans le dossier du document (`pages\<id>\originaux`) : les fichiers sources peuvent ensuite être effacés.
-- « Exporter format natif » (barre du haut et menu « Actions ») restitue les fichiers d'origine ; sans original (document scanné), il exporte les images des pages. Le bouton est grisé quand les originaux sont tous des PDF.
+### Keep the originals
 
-### Classer
+- Each imported file is copied unchanged into the document's folder (`pages\<id>\originaux`): the source files can then be deleted.
+- “Export native format” (top bar and “Actions” menu) gives back the original files; without an original (scanned document), it exports the page images. The button is greyed out when the originals are all PDFs.
 
-- Étiquettes colorées, groupement par mois, vignettes et navigation entre pages.
-- Collections : onglet « Collections » du panneau gauche, clic droit sur un document pour l'ajouter ou le retirer, bandeau « Limité à : … » pour ne voir qu'une collection. Un import fait pendant qu'une collection est active y est ajouté.
-- Sélection multiple des documents (Ctrl+clic, Maj+clic, Échap pour annuler) pour ajouter des étiquettes ou une collection, supprimer, ou fusionner.
-- Fusion de documents : clic droit sur une sélection → « Fusionner les N documents… ». L'ordre se règle par glisser dans la fenêtre de confirmation ; le premier document garde son titre et sa date, reçoit les pages des autres, leurs originaux, et l'union des étiquettes et collections.
-- Info-bulle au survol d'un document : titre complet et étiquettes.
+### Organize
 
-### Rechercher
+- Colored tags, grouping by month, thumbnails and navigation between pages.
+- Collections: “Collections” tab of the left panel, right-click a document to add or remove it, “Limited to: …” banner to see only one collection. An import made while a collection is active is added to it.
+- Multiple selection of documents (Ctrl+click, Shift+click, Esc to cancel) to add tags or a collection, delete, or merge.
+- Merge documents: right-click a selection → “Merge the N documents…”. The order is set by dragging in the confirmation window; the first document keeps its title and date and receives the pages of the others, their originals, and all their tags and collections.
+- Tooltip when hovering a document: full title and tags.
 
-- Recherche multi-mots dans les titres, étiquettes et textes reconnus. Dans la barre : mots en ET, `OU`, `"expression exacte"`, `#étiquette`, `@collection`, `-exclure` et parenthèses.
-- Les mots trouvés sont surlignés dans la page et les vignettes.
-- « Recherche avancée… » ouvre une fenêtre flottante (étiquettes toutes ou au moins une, mots-clés en ET ou OU, mots à exclure) ; la liste des documents garde toute sa hauteur.
-- Coche « Filtre » au-dessus des vignettes de page : n'affiche que les pages trouvées par la recherche.
+### Search
 
-### Pages et export
+- Multi-word search in titles, tags and recognized texts. In the bar: words combined with AND, `OR` (or `OU`), `"exact phrase"`, `#tag`, `@collection`, `-exclude` and parentheses.
+- Found words are highlighted in the page and the thumbnails.
+- “Advanced search…” opens a floating window (all tags or at least one, keywords with AND or OR, words to exclude); the document list keeps its full height.
+- “Filter” checkbox above the page thumbnails: shows only the pages found by the search.
 
-- Rotation, rognage non destructif, suppression de pages (aussi par clic droit) et modification du titre.
-- Déplacement des pages par glisser vertical dans la colonne des pages.
-- Glisser une page ou un document hors de Papier (vers l'Explorateur, un courriel…) le dépose en PDF.
-- Export PDF, avec texte OCR invisible sélectionnable dans les PDF produits.
+### Pages and export
 
-### Clavier
+- Rotation, non-destructive cropping, page deletion (also by right-click) and title editing.
+- Move pages by dragging them vertically in the pages column.
+- Dragging a page or a document out of Papier (to the Explorer, an email…) drops it as a PDF.
+- PDF export, with invisible, selectable OCR text in the PDFs produced.
 
-- Flèches haut/bas pour passer d'un document à l'autre, flèches gauche/droite et Page préc./suiv. pour les pages, Tab pour passer de la colonne des documents à celle des pages.
+### Keyboard
 
-### Lieu de référence (NAS, disque externe)
+- Up/down arrows to go from one document to another, left/right arrows and Page Up/Page Down for pages, Tab to move from the documents column to the pages column.
 
-- Une copie maîtresse de la base peut être placée sur un NAS ou un disque externe (Préférences). Papier travaille toujours sur la base locale et synchronise dès que la référence est joignable ; la progression indique les fichiers à copier et ceux mis à la corbeille de la référence (`_corbeille`), que l'on peut vider depuis les Préférences.
-- Deux PC peuvent partager la même référence, un seul à la fois : un témoin signale le poste qui a Papier ouvert. À l'ouverture sur un autre poste, Papier propose « Ouvrir en lecture seule », « Ouvrir quand même » ou « Quitter » ; un bandeau permet ensuite de « Rouvrir normalement ».
-- Si la référence est plus récente, Papier la récupère à l'ouverture (la base locale précédente est conservée à part). À la fermeture, les derniers changements sont envoyés, avec un bouton « Fermer sans attendre ».
+### Reference location (NAS, external drive)
 
-### Divers
+- A master copy of the database can be placed on a NAS or an external drive (Preferences). Papier always works on the local database and synchronizes as soon as the reference is reachable; the progress shows the files to copy and those moved to the reference's trash (`_corbeille`), which can be emptied from Preferences.
+- Two PCs can share the same reference, one at a time: a marker shows which computer has Papier open. When opening on another computer, Papier offers “Open read-only”, “Open anyway” or “Quit”; a banner then offers to “Reopen normally”.
+- If the reference is more recent, Papier retrieves it when opening (the previous local database is kept aside). When closing, the latest changes are sent, with a “Close without waiting” button.
 
-- Préférences locales, aide et exemples initiaux remplaçables.
+### Miscellaneous
 
-## Stockage
+- Local preferences, help, and initial sample documents that can be replaced.
 
-Le dossier de données (`%LOCALAPPDATA%\Papier` sous Windows, `~/Library/Application Support/Papier` sous macOS, `~/.local/share/Papier` sous Linux) contient `papier.db`, `pages\` (images des pages et originaux importés), `preferences.json` et `crash.log` si une panique se produit. Le premier lancement crée trois documents d'exemple s'il n'existe aucun document.
+## Storage
 
-## Limites connues
+The data folder (`%LOCALAPPDATA%\Papier` on Windows, `~/Library/Application Support/Papier` on macOS, `~/.local/share/Papier` on Linux) holds `papier.db`, `pages\` (page images and imported originals), `preferences.json`, and `crash.log` if a panic occurs. The first launch creates three sample documents if there is no document.
 
-- L'acquisition utilise prioritairement WinRT ; les scanners exclusivement TWAIN ne sont pas pris en charge. Seuls les formats, la couleur et la résolution déclarés compatibles sont configurés ; aucune zone, luminosité ou propriété facultative n'est envoyée.
-- Sur l'EPSON Perfection V200, WinRT détecte le plateau et accepte une configuration bitmap couleur à 300 dpi. L'acquisition utilise le pont PowerShell `AsTask`, comme l'OCR, et PowerShell reste masqué (`CREATE_NO_WINDOW`). Après un arrêt de test, le service Windows conserve actuellement `0x80210006` (« périphérique occupé ») dès `FromIdAsync`, avant la création d'une image. Le redémarrage du service et l'arrêt de son processus sont refusés sans droits administrateur : une page réelle et son document ne sont donc pas encore validés. Il faut libérer le scanner (redémarrage du service Windows d'acquisition d'images ou de Windows), puis relancer `--scan-test`.
-- La qualité de l'OCR Windows dépend de la page et des modules linguistiques installés ; les erreurs de reconnaissance restent possibles.
-- Le rognage se règle avec des pourcentages de marge dans cette première version.
-- Aucun original visuel n'a été fourni : l'interface est une création originale inspirée fonctionnellement de Paperwork/OpenPaper.
+## Known limitations
+
+- Acquisition uses WinRT first; TWAIN-only scanners are not supported. Only the formats, color and resolution declared compatible are configured; no area, brightness or optional property is sent.
+- On the EPSON Perfection V200, WinRT detects the flatbed and accepts a 300 dpi color bitmap configuration. Acquisition uses the PowerShell `AsTask` bridge, like OCR, and PowerShell stays hidden (`CREATE_NO_WINDOW`). After a test was stopped, the Windows service currently keeps returning `0x80210006` (“device busy”) from `FromIdAsync`, before an image is created. Restarting the service or stopping its process is refused without administrator rights, so a real page and its document are not yet validated. The scanner must be released (restart the Windows Image Acquisition service or Windows), then run `--scan-test` again.
+- The quality of Windows OCR depends on the page and on the installed language packs; recognition errors remain possible.
+- Cropping is set with margin percentages in this first version.
+- No visual original was provided: the interface is an original creation, functionally inspired by Paperwork/OpenPaper.

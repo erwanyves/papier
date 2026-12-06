@@ -26,9 +26,10 @@ where
     std::thread::spawn(move || {
         let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if initialized.is_err() {
-            let _ = sender.send(Err(anyhow::anyhow!(
-                "Initialisation COM impossible : {initialized:?}"
-            )));
+            let _ = sender.send(Err(anyhow::anyhow!(crate::t!(
+                "Could not initialize COM: {error}",
+                error = format!("{initialized:?}")
+            ))));
             return;
         }
         // Tous les objets WinRT sont créés, utilisés et détruits dans ce thread COM.
@@ -38,7 +39,7 @@ where
     });
     receiver
         .recv()
-        .context("Le thread de numérisation s'est arrêté.")?
+        .context(crate::t!("The scanning thread stopped."))?
 }
 
 fn await_winrt<T>(operation: IAsyncOperation<T>, step: &'static str) -> Result<T>
@@ -54,13 +55,13 @@ where
     ))?;
     let status = receiver
         .recv_timeout(std::time::Duration::from_secs(240))
-        .with_context(|| format!("Délai dépassé pendant {step}"))?;
+        .with_context(|| crate::t!("Timed out during {step}", step = step))?;
     match status {
         AsyncStatus::Completed => operation
             .GetResults()
-            .with_context(|| format!("Échec pendant {step}")),
-        AsyncStatus::Error => Err(anyhow::anyhow!("Opération WinRT refusée pendant {step}")),
-        _ => Err(anyhow::anyhow!("Opération WinRT annulée pendant {step}")),
+            .with_context(|| crate::t!("Failure during {step}", step = step)),
+        AsyncStatus::Error => Err(anyhow::anyhow!(crate::t!("WinRT operation refused during {step}", step = step))),
+        _ => Err(anyhow::anyhow!(crate::t!("WinRT operation cancelled during {step}", step = step))),
     }
 }
 
@@ -80,13 +81,13 @@ where
     ))?;
     let status = receiver
         .recv_timeout(std::time::Duration::from_secs(240))
-        .with_context(|| format!("Délai dépassé pendant {step}"))?;
+        .with_context(|| crate::t!("Timed out during {step}", step = step))?;
     match status {
         AsyncStatus::Completed => operation
             .GetResults()
-            .with_context(|| format!("Échec pendant {step}")),
-        AsyncStatus::Error => Err(anyhow::anyhow!("Opération WinRT refusée pendant {step}")),
-        _ => Err(anyhow::anyhow!("Opération WinRT annulée pendant {step}")),
+            .with_context(|| crate::t!("Failure during {step}", step = step)),
+        AsyncStatus::Error => Err(anyhow::anyhow!(crate::t!("WinRT operation refused during {step}", step = step))),
+        _ => Err(anyhow::anyhow!(crate::t!("WinRT operation cancelled during {step}", step = step))),
     }
 }
 
@@ -97,7 +98,7 @@ fn winrt_devices() -> Result<Vec<ScanDevice>> {
         );
         let information = await_winrt(
             DeviceInformation::FindAllAsyncAqsFilter(&selector)?,
-            "la détection du scanner",
+            crate::t!("the scanner detection"),
         )?;
         let mut devices = Vec::new();
         for device in &information {
@@ -134,7 +135,7 @@ fn scan_winrt(device: ScanDevice, source: ScanSource, folder: PathBuf) -> Result
     scanner_thread(move || {
         let scanner = await_winrt(
             ImageScanner::FromIdAsync(&HSTRING::from(&device.id))?,
-            "l'ouverture du scanner",
+            crate::t!("the opening of the scanner"),
         )?;
         let scan_source = if source == ScanSource::Flatbed {
             ImageScannerScanSource::Flatbed
@@ -142,7 +143,7 @@ fn scan_winrt(device: ScanDevice, source: ScanSource, folder: PathBuf) -> Result
             ImageScannerScanSource::Feeder
         };
         if !scanner.IsScanSourceSupported(scan_source)? {
-            bail!("Cette source n'est pas prise en charge.");
+            bail!(crate::t!("This source is not supported."));
         }
         let configuration = if source == ScanSource::Flatbed {
             scanner
@@ -160,7 +161,7 @@ fn scan_winrt(device: ScanDevice, source: ScanSource, folder: PathBuf) -> Result
         } else if configuration.IsFormatSupported(ImageScannerFormat::DeviceIndependentBitmap)? {
             ImageScannerFormat::DeviceIndependentBitmap
         } else {
-            bail!("Aucun format image compatible.");
+            bail!(crate::t!("No compatible image format."));
         };
         configuration.SetFormat(format)?;
         if configuration.IsColorModeSupported(ImageScannerColorMode::Color)? {
@@ -174,12 +175,12 @@ fn scan_winrt(device: ScanDevice, source: ScanSource, folder: PathBuf) -> Result
         })?;
         let target = await_winrt(
             StorageFolder::GetFolderFromPathAsync(&HSTRING::from(folder.as_os_str()))?,
-            "la préparation du dossier de numérisation",
+            crate::t!("the preparation of the scan folder"),
         )?;
         eprintln!("Acquisition EPSON en cours…");
         let result = await_winrt_with_progress(
             scanner.ScanFilesToFolderAsync(scan_source, &target)?,
-            "l'acquisition de la page",
+            crate::t!("the acquisition of the page"),
         )?;
         let mut files = Vec::new();
         for file in &result.ScannedFiles()? {
@@ -193,7 +194,7 @@ fn scan_winrt(device: ScanDevice, source: ScanSource, folder: PathBuf) -> Result
         drop(configuration);
         drop(scanner);
         if files.is_empty() {
-            bail!("Le scanner n'a produit aucune image.");
+            bail!(crate::t!("The scanner produced no image."));
         }
         Ok(files)
     })
@@ -209,12 +210,12 @@ pub fn scan(device: &ScanDevice, source: ScanSource, folder: &Path) -> Result<Ve
         Err(error) => {
             let details = format!("{error:#}");
             if details.contains(BUSY) || details.contains("scanner est occupé") {
-                bail!("Le scanner est occupé. Fermez les autres applications de numérisation puis réessayez.");
+                bail!(crate::t!("The scanner is busy. Close the other scanning applications, then try again."));
             }
             if details.contains("0x80210015") {
-                bail!("Windows ne reconnaît pas ce pilote comme un scanner WIA 2.0 compatible (0x80210015).");
+                bail!(crate::t!("Windows does not recognize this driver as a compatible WIA 2.0 scanner (0x80210015)."));
             }
-            bail!("La numérisation Windows n'a pas abouti : {details}");
+            bail!(crate::t!("The Windows scan did not succeed: {details}", details = details));
         }
     }
 }

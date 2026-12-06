@@ -12,7 +12,7 @@ pub struct RasterPage {
 }
 
 fn pdf_image(pdf: &hayro_syntax::Pdf, index: usize) -> Result<DynamicImage> {
-    let page = pdf.pages().get(index).context("Page PDF introuvable")?;
+    let page = pdf.pages().get(index).context(crate::t!("PDF page not found"))?;
     let interpreter = hayro_interpret::InterpreterSettings::default();
     let render = hayro::RenderSettings::default();
     let cache = hayro::RenderCache::default();
@@ -27,7 +27,7 @@ fn pdf_image(pdf: &hayro_syntax::Pdf, index: usize) -> Result<DynamicImage> {
         pixmap.height() as u32,
         pixmap.data_as_u8_slice().to_vec(),
     )
-    .context("Le rendu de la page PDF est invalide")?;
+    .context(crate::t!("The rendering of the PDF page is invalid"))?;
     Ok(DynamicImage::ImageRgba8(buffer))
 }
 
@@ -41,10 +41,10 @@ pub fn load_raster(path: &Path) -> Result<RasterPage> {
         return rasters_for(path)?
             .into_iter()
             .next()
-            .context("Ce document ne contient aucune page.");
+            .context(crate::t!("This document contains no page."));
     }
     let image = image::open(path)
-        .with_context(|| format!("Impossible de lire l'image {}", path.display()))?;
+        .with_context(|| crate::t!("Could not read the image {file}", file = path.display()))?;
     Ok(RasterPage {
         image,
         text: String::new(),
@@ -168,9 +168,9 @@ pub fn free_path(folder: &Path, name: &std::ffi::OsStr) -> PathBuf {
 fn keep_original(root: &Path, path: &Path, document: &mut crate::model::Document) -> Result<()> {
     let folder = originals_folder(root, &document.id);
     std::fs::create_dir_all(&folder)?;
-    let name = path.file_name().context("Nom de fichier invalide")?;
+    let name = path.file_name().context(crate::t!("Invalid file name"))?;
     let target = free_path(&folder, name);
-    std::fs::copy(path, &target).context("Copie locale du fichier original impossible")?;
+    std::fs::copy(path, &target).context(crate::t!("Could not make a local copy of the original file"))?;
     let is_pdf = path
         .extension()
         .and_then(|e| e.to_str())
@@ -225,7 +225,7 @@ pub fn native_files(root: &Path, doc: &crate::model::Document) -> Vec<(PathBuf, 
             let path = root.join("pages").join(&page.image);
             let extension = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "jpg".into());
             let name = if several {
-                format!("{stem} - page {:02}.{extension}", index + 1)
+                format!("{stem} - {} {:02}.{extension}", crate::t!("page"), index + 1)
             } else {
                 format!("{stem}.{extension}")
             };
@@ -252,17 +252,17 @@ pub fn native_export_useful(root: &Path, doc: &crate::model::Document) -> bool {
 pub fn export_native(root: &Path, doc: &crate::model::Document, destination: &Path) -> Result<usize> {
     let files = native_files(root, doc);
     if files.is_empty() {
-        bail!("Ce document n'a aucun fichier à exporter.");
+        bail!(crate::t!("This document has no file to export."));
     }
     if files.len() == 1 && !destination.is_dir() {
         std::fs::copy(&files[0].0, destination)
-            .with_context(|| format!("Copie impossible vers {}", destination.display()))?;
+            .with_context(|| crate::t!("Could not copy to {folder}", folder = destination.display()))?;
         return Ok(1);
     }
     std::fs::create_dir_all(destination)?;
     for (path, name) in &files {
         let target = free_path(destination, name);
-        std::fs::copy(path, &target).with_context(|| format!("Copie impossible de {}", path.display()))?;
+        std::fs::copy(path, &target).with_context(|| crate::t!("Could not copy {file}", file = path.display()))?;
     }
     Ok(files.len())
 }
@@ -276,7 +276,7 @@ pub fn render_pdf_pages(path: &Path) -> Result<Vec<RasterPage>> {
     for index in 0..pdf.pages().len() {
         let image = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pdf_image(&pdf, index))) {
             Ok(result) => result?,
-            Err(_) => bail!("Le rendu de la page {} du PDF a échoué", index + 1),
+            Err(_) => bail!(crate::t!("Rendering page {number} of the PDF failed", number = index + 1)),
         };
         output.push(RasterPage {
             image,
@@ -284,7 +284,7 @@ pub fn render_pdf_pages(path: &Path) -> Result<Vec<RasterPage>> {
         });
     }
     if output.is_empty() {
-        bail!("Ce PDF ne contient aucune page.");
+        bail!(crate::t!("This PDF contains no page."));
     }
     Ok(output)
 }
@@ -324,7 +324,7 @@ pub fn append_files_with_text(
     document: &mut crate::model::Document,
     language: crate::model::OcrLanguage,
 ) -> Result<(usize, usize)> {
-    anyhow::ensure!(paths.len() == texts.len(), "Texte OCR incohérent");
+    anyhow::ensure!(paths.len() == texts.len(), crate::t!("Inconsistent OCR text"));
     let mut ocr_done = 0;
     let mut ocr_failed = 0;
     for (path, supplied_text) in paths.iter().zip(texts) {
@@ -332,11 +332,11 @@ pub fn append_files_with_text(
         if extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg") {
             let id = uuid::Uuid::new_v4().to_string();
             let (width, height) = image::image_dimensions(path)
-                .with_context(|| format!("Impossible de lire le JPEG {}", path.display()))?;
+                .with_context(|| crate::t!("Could not read the JPEG {file}", file = path.display()))?;
             let image = format!("{id}.jpg");
             let destination = root.join("pages").join(&image);
             if let Some(parent) = destination.parent() { std::fs::create_dir_all(parent)?; }
-            std::fs::copy(path, &destination).with_context(|| format!("Copie du JPEG {}", path.display()))?;
+            std::fs::copy(path, &destination).with_context(|| crate::t!("Copying the JPEG {file}", file = path.display()))?;
             let text = if !supplied_text.trim().is_empty() {
                 supplied_text.clone()
             } else {
@@ -392,10 +392,10 @@ pub enum ImportStep {
 impl ImportStep {
     pub fn label(self) -> &'static str {
         match self {
-            ImportStep::Reading => "Lecture du fichier…",
-            ImportStep::Converting => "Conversion avec LibreOffice…",
-            ImportStep::Rendering => "Préparation de la page",
-            ImportStep::Ocr => "Reconnaissance du texte (OCR) de la page",
+            ImportStep::Reading => crate::t!("Reading the file…"),
+            ImportStep::Converting => crate::t!("Converting with LibreOffice…"),
+            ImportStep::Rendering => crate::t!("Preparing page"),
+            ImportStep::Ocr => crate::t!("Recognizing the text (OCR) of page"),
         }
     }
 }
@@ -494,7 +494,7 @@ fn append_one(
         let pdf = hayro_syntax::Pdf::new(Arc::new(bytes)).map_err(|e| anyhow::anyhow!("{:?}", e))?;
         let total = pdf.pages().len();
         if total == 0 {
-            bail!("Ce PDF ne contient aucune page.");
+            bail!(crate::t!("This PDF contains no page."));
         }
         state.pages = total;
         let _ = progress(&state);
@@ -508,7 +508,7 @@ fn append_one(
             }
             let image = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pdf_image(&pdf, index))) {
                 Ok(result) => result?,
-                Err(_) => bail!("Le rendu de la page {} du PDF a échoué", index + 1),
+                Err(_) => bail!(crate::t!("Rendering page {number} of the PDF failed", number = index + 1)),
             };
             let text = texts.get(index).map(|t| t.trim().to_string()).unwrap_or_default();
             add_page(root, document, RasterPage { image, text }, language, &mut state, progress, counts)?;
@@ -629,7 +629,7 @@ pub fn import_files_with_progress(
         let name = path
             .file_stem()
             .and_then(|s| s.to_str())
-            .unwrap_or("Document importé");
+            .unwrap_or(crate::t!("Imported document"));
         let mut document = Document::new(title.clone().unwrap_or_else(|| name.to_string()));
         let finished = append_one(path, root, &mut document, language, (index + 1, paths.len()), progress, &mut counts)?;
         if finished || !document.pages.is_empty() {
@@ -690,9 +690,9 @@ pub fn create_scanned(
     source: ScanSource,
     ocr_language: crate::model::OcrLanguage,
 ) -> Result<crate::model::Document> {
-    let mut doc = crate::model::Document::new(format!(
-        "Scan EPSON du {}",
-        chrono::Local::now().format("%d/%m/%Y")
+    let mut doc = crate::model::Document::new(crate::t!(
+        "EPSON scan of {date}",
+        date = crate::model::short_date(chrono::Local::now())
     ));
     doc.pages = scan_pages(root, &doc.id, device, source, ocr_language)?;
     crate::store::Store::open(root.to_path_buf())?.save_document(&doc)?;

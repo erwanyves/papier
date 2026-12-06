@@ -67,7 +67,7 @@ pub fn title(date: NaiveDateTime, text: &str) -> String {
     let local = Local.from_local_datetime(&date).single()
         .or_else(|| Local.from_local_datetime(&date).earliest())
         .unwrap_or_else(|| Local.from_utc_datetime(&date));
-    let date = crate::model::french_date(local.with_timezone(&Utc));
+    let date = crate::model::long_date(local.with_timezone(&Utc));
     let words = text
         .split_whitespace()
         .filter(|word| word.chars().filter(|character| character.is_alphabetic()).count() >= 3)
@@ -287,7 +287,7 @@ fn supplied_text(folder: &Path, number: u32) -> Result<String> {
     if text.is_file() {
         return std::fs::read_to_string(&text)
             .or_else(|_| std::fs::read(&text).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
-            .with_context(|| format!("Lecture du texte de la page {number}"));
+            .with_context(|| crate::t!("Reading the text of page {number}", number = number));
     }
     Ok(String::new())
 }
@@ -338,15 +338,15 @@ fn labels(folder: &Path, store: &Store) -> Result<Vec<crate::model::Tag>> {
 }
 
 fn import_one(folder: &Path, root: &Path, language: OcrLanguage, cancel: &AtomicBool) -> Result<(Document, Vec<String>)> {
-    if cancel.load(Ordering::Relaxed) { bail!("Annulé"); }
+    if cancel.load(Ordering::Relaxed) { bail!(crate::t!("Cancelled.")); }
     let store = Store::open(root.to_path_buf())?;
-    let date = folder.file_name().and_then(|v| v.to_str()).and_then(source_date).context("Nom de dossier Paperwork invalide")?;
+    let date = folder.file_name().and_then(|v| v.to_str()).and_then(source_date).context(crate::t!("Invalid Paperwork folder name"))?;
     let pdf = folder.join("doc.pdf");
     let (paths, texts) = if pdf.is_file() {
         (Vec::new(), Vec::new())
     } else {
         let paths = page_files(folder)?;
-        if paths.is_empty() { bail!("Aucune page ni doc.pdf") }
+        if paths.is_empty() { bail!(crate::t!("No page and no doc.pdf")) }
         let mut texts = paths.iter().map(|path| supplied_text(folder, crate::paperwork_worker::page_number(path)))
             .collect::<Result<Vec<_>>>()?;
         // Texte de pages dont l'image a disparu : on l'ajoute à la dernière page pour
@@ -367,7 +367,7 @@ fn import_one(folder: &Path, root: &Path, language: OcrLanguage, cancel: &Atomic
         }
         (paths, texts)
     };
-    let mut document = Document::new(crate::model::french_date(Utc::now()));
+    let mut document = Document::new(crate::model::long_date(Utc::now()));
     let local = Local.from_local_datetime(&date).single().or_else(|| Local.from_local_datetime(&date).earliest()).map(|d| d.with_timezone(&Utc)).unwrap_or_else(|| Utc.from_utc_datetime(&date));
     document.created_at = local;
     document.modified_at = local;
@@ -376,7 +376,7 @@ fn import_one(folder: &Path, root: &Path, language: OcrLanguage, cancel: &Atomic
         import_pdf(folder, &pdf, root, &mut document, language, cancel, &mut warnings)?;
     } else {
         for (path, supplied) in paths.iter().zip(texts.iter()) {
-            if cancel.load(Ordering::Relaxed) { bail!("Annulé"); }
+            if cancel.load(Ordering::Relaxed) { bail!(crate::t!("Cancelled.")); }
             let raster = crate::pages::load_raster(path)?;
             let id = uuid::Uuid::new_v4().to_string();
             let (image, width, height) = if supplied.trim().is_empty() {
@@ -397,13 +397,13 @@ fn import_one(folder: &Path, root: &Path, language: OcrLanguage, cancel: &Atomic
                 let _ = std::fs::remove_dir_all(&workspace);
                 match outcome {
                     crate::paperwork_worker::Outcome::Completed => text.unwrap_or_default(),
-                    crate::paperwork_worker::Outcome::Cancelled => bail!("Annulé"),
+                    crate::paperwork_worker::Outcome::Cancelled => bail!(crate::t!("Cancelled.")),
                     crate::paperwork_worker::Outcome::TimedOut => {
-                        warnings.push(format!("Page {} : délai OCR dépassé", crate::paperwork_worker::page_number(path)));
+                        warnings.push(crate::t!("Page {number}: OCR timed out", number = crate::paperwork_worker::page_number(path)));
                         String::new()
                     }
                     crate::paperwork_worker::Outcome::Failed(error) => {
-                        warnings.push(format!("Page {} : {error}", crate::paperwork_worker::page_number(path)));
+                        warnings.push(format!("{}: {error}", crate::t!("Page {number}", number = crate::paperwork_worker::page_number(path))));
                         String::new()
                     }
                 }
@@ -419,13 +419,13 @@ fn import_one(folder: &Path, root: &Path, language: OcrLanguage, cancel: &Atomic
             document.pages.push(page);
         }
     }
-    if document.pages.is_empty() { bail!("Aucune page importable"); }
+    if document.pages.is_empty() { bail!(crate::t!("No importable page")); }
     document.title = title(date, &document.ocr_text());
     if !warnings.is_empty() {
-        document.title = format!("{} · en erreur : délai ou rendu", document.title);
+        document.title = format!("{} · {}", document.title, crate::t!("error: timeout or rendering"));
     }
     document.tags = labels(folder, &store)?;
-    let source = folder.file_name().and_then(|v| v.to_str()).context("Nom de dossier invalide")?;
+    let source = folder.file_name().and_then(|v| v.to_str()).context(crate::t!("Invalid folder name"))?;
     store.save_paperwork_document(&document, source)?;
     Ok((document, warnings))
 }
@@ -445,7 +445,7 @@ fn import_pdf(folder: &Path, pdf: &Path, root: &Path, document: &mut Document, l
     let (outcome, result) = crate::paperwork_worker::render_pdf(pdf, &workspace, language, cancel, timeout);
     if matches!(outcome, crate::paperwork_worker::Outcome::Cancelled) {
         let _ = std::fs::remove_dir_all(&workspace);
-        bail!("Annulé");
+        bail!(crate::t!("Cancelled."));
     }
     let embedded = std::fs::read(workspace.join("text.json")).ok()
         .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
@@ -467,8 +467,8 @@ fn import_pdf(folder: &Path, pdf: &Path, root: &Path, document: &mut Document, l
     }
     match outcome {
         crate::paperwork_worker::Outcome::Completed => {}
-        crate::paperwork_worker::Outcome::TimedOut => warnings.push("en erreur : délai dépassé".into()),
-        crate::paperwork_worker::Outcome::Failed(error) => warnings.push(format!("en erreur : {error}")),
+        crate::paperwork_worker::Outcome::TimedOut => warnings.push(crate::t!("error: timed out").into()),
+        crate::paperwork_worker::Outcome::Failed(error) => warnings.push(crate::t!("error: {error}", error = error)),
         crate::paperwork_worker::Outcome::Cancelled => unreachable!(),
     }
     if paths.is_empty() {
@@ -478,12 +478,12 @@ fn import_pdf(folder: &Path, pdf: &Path, root: &Path, document: &mut Document, l
             paths.push(fallback.clone());
             texts.push(supplied.get(index).cloned().or_else(|| embedded.get(index).cloned()).unwrap_or_default());
         }
-        warnings.push("PDF conservé avec vignette de remplacement".into());
+        warnings.push(crate::t!("PDF kept with a replacement thumbnail").into());
     }
     crate::pages::append_files_with_text(&paths, &texts, root, document, language)?;
     let original = root.join("pages").join(&document.id).join("document-original.pdf");
     if let Some(parent) = original.parent() { std::fs::create_dir_all(parent)?; }
-    std::fs::copy(pdf, &original).context("Copie locale du PDF original impossible")?;
+    std::fs::copy(pdf, &original).context(crate::t!("Could not make a local copy of the original PDF"))?;
     document.source_pdf = Some(format!("{}/document-original.pdf", document.id));
     let _ = std::fs::remove_dir_all(&workspace);
     Ok(())
@@ -523,7 +523,7 @@ pub fn run(folder: PathBuf, root: PathBuf, language: OcrLanguage, sender: Sender
             folders
         }
         Err(error) => {
-            report.errors.push(format!("Lecture de la bibliothèque : {error}"));
+            report.errors.push(crate::t!("Reading the library: {error}", error = error));
             let _ = sender.send(Event::Done(report));
             return;
         }

@@ -255,7 +255,7 @@ impl Store {
     pub fn update_tag(&self, id: &str, name: &str, color: &str) -> Result<String> {
         let name = name.trim();
         if name.is_empty() {
-            anyhow::bail!("Le nom de l’étiquette est vide.");
+            anyhow::bail!(crate::t!("The tag name is empty."));
         }
         let other: Option<String> = self
             .conn
@@ -409,7 +409,7 @@ impl Store {
                 .iter()
                 .find(|d| d.id == id)
                 .cloned()
-                .with_context(|| format!("Document introuvable : {id}"))
+                .with_context(|| crate::t!("Document not found: {id}", id = id))
         };
         let mut target = find(target_id)?;
         let mut sources = Vec::new();
@@ -419,7 +419,7 @@ impl Store {
             }
         }
         if sources.is_empty() {
-            anyhow::bail!("Choisissez au moins deux documents à fusionner.");
+            anyhow::bail!(crate::t!("Choose at least two documents to merge."));
         }
         let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
         let result = self.merge_into(&mut target, &sources, &mut moved);
@@ -459,7 +459,7 @@ impl Store {
                     let to = pages_root.join(&new_image);
                     if from.exists() {
                         if to.exists() {
-                            anyhow::bail!("Fichier déjà présent : {}", to.display());
+                            anyhow::bail!(crate::t!("File already present: {file}", file = to.display()));
                         }
                         move_file(&from, &to)?;
                         moved.push((from, to));
@@ -477,7 +477,7 @@ impl Store {
             let source_file = source.source_pdf.as_ref().map(|s| pages_root.join(s));
             for file in crate::pages::originals(&self.root, source) {
                 std::fs::create_dir_all(&originals)?;
-                let name = file.file_name().context("Nom de fichier invalide")?.to_os_string();
+                let name = file.file_name().context(crate::t!("Invalid file name"))?.to_os_string();
                 let to = crate::pages::free_path(&originals, &name);
                 move_file(&file, &to)?;
                 moved.push((file.clone(), to.clone()));
@@ -573,7 +573,7 @@ impl Store {
     pub fn create_collection(&self, name: &str, color: &str) -> Result<Collection> {
         let name = name.trim();
         if name.is_empty() {
-            anyhow::bail!("Le nom de la collection est vide.");
+            anyhow::bail!(crate::t!("The collection name is empty."));
         }
         let existing = self
             .conn
@@ -606,7 +606,7 @@ impl Store {
     pub fn update_collection(&self, id: &str, name: &str, color: &str) -> Result<()> {
         let name = name.trim();
         if name.is_empty() {
-            anyhow::bail!("Le nom de la collection est vide.");
+            anyhow::bail!(crate::t!("The collection name is empty."));
         }
         let taken: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM collections WHERE name=?1 COLLATE NOCASE AND id<>?2)",
@@ -614,7 +614,7 @@ impl Store {
             |row| row.get(0),
         )?;
         if taken {
-            anyhow::bail!("Une collection « {name} » existe déjà.");
+            anyhow::bail!(crate::t!("A collection “{name}” already exists.", name = name));
         }
         self.conn.execute(
             "UPDATE collections SET name=?1, color=?2 WHERE id=?3",
@@ -687,7 +687,7 @@ impl Store {
         std::fs::create_dir_all(&folder)?;
         let path = folder.join(file_name);
         std::fs::write(&path, bytes)
-            .with_context(|| format!("Impossible d'enregistrer {}", path.display()))?;
+            .with_context(|| crate::t!("Could not save {file}", file = path.display()))?;
         Ok(path)
     }
 
@@ -705,7 +705,7 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
     }
     if std::fs::rename(from, to).is_err() {
         std::fs::copy(from, to)
-            .with_context(|| format!("Déplacement impossible de {}", from.display()))?;
+            .with_context(|| crate::t!("Could not move {file}", file = from.display()))?;
         let _ = std::fs::remove_file(from);
     }
     Ok(())

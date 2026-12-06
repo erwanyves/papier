@@ -19,7 +19,7 @@ fn powershell(script: &str) -> Result<Output> {
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(script)
         .output()
-        .context("Windows PowerShell est nécessaire pour accéder au scanner et à la reconnaissance Windows.")
+        .context(crate::t!("Windows PowerShell is needed to access the scanner and Windows recognition."))
 }
 
 pub(crate) fn script_file(name: &str, content: &str) -> Result<PathBuf> {
@@ -63,10 +63,10 @@ try {
     )?;
     let output = powershell(script.to_string_lossy().as_ref())?;
     if !output.status.success() {
-        bail!(
-            "Impossible d'interroger les scanners WIA : {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        bail!(crate::t!(
+            "Could not query the WIA scanners: {error}",
+            error = String::from_utf8_lossy(&output.stderr)
+        ));
     }
     Ok(String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -153,13 +153,13 @@ try {
     if !output.status.success() {
         let details = String::from_utf8_lossy(&output.stderr);
         if details.contains("0x80070005") {
-            bail!("Le scanner EPSON est détecté, mais son pilote WIA refuse l'acquisition (0x80070005). Fermez les autres logiciels de numérisation et essayez de numériser depuis les paramètres Windows. Si le problème persiste, réinstallez le pilote EPSON V200 ou utilisez Epson Scan puis importez l'image dans Papier.");
+            bail!(crate::t!("The EPSON scanner is detected, but its WIA driver refuses the acquisition (0x80070005). Close the other scanning programs and try scanning from the Windows settings. If the problem persists, reinstall the EPSON V200 driver or use Epson Scan, then import the image into Papier."));
         }
-        bail!(
-            "La numérisation n'a pas abouti : {}\nJournal WIA : {}",
-            details,
-            String::from_utf8_lossy(&output.stdout)
-        );
+        bail!(crate::t!(
+            "The scan did not succeed: {details}\nWIA log: {log}",
+            details = details,
+            log = String::from_utf8_lossy(&output.stdout)
+        ));
     }
     let files = String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -168,7 +168,7 @@ try {
         .filter(|p| p.exists())
         .collect::<Vec<_>>();
     if files.is_empty() {
-        bail!("Aucune page n'a été numérisée.");
+        bail!(crate::t!("No page was scanned."));
     }
     Ok(files)
 }
@@ -224,11 +224,11 @@ pub fn tesseract_download_page() -> &'static str {
 /// Conseils d'installation adaptés au système.
 pub fn tesseract_install_hint() -> &'static str {
     if cfg!(windows) {
-        "Téléchargez l'installeur 64 bits (tesseract-ocr-w64-setup…exe). Pendant l'installation, dépliez « Additional language data (download) » et cochez « French » : sans cela, seul l'anglais est installé. Gardez le dossier proposé : Papier le trouvera tout seul."
+        crate::t!("Download the 64-bit installer (tesseract-ocr-w64-setup…exe). During installation, expand “Additional language data (download)” and tick “French”: without it, only English is installed. Keep the proposed folder: Papier will find it on its own.")
     } else if cfg!(target_os = "macos") {
-        "Avec Homebrew : brew install tesseract tesseract-lang (tesseract-lang apporte le français)."
+        crate::t!("With Homebrew: brew install tesseract tesseract-lang (tesseract-lang adds French).")
     } else {
-        "Debian, Ubuntu : sudo apt install tesseract-ocr tesseract-ocr-fra. Fedora : sudo dnf install tesseract tesseract-langpack-fra."
+        crate::t!("Debian, Ubuntu: sudo apt install tesseract-ocr tesseract-ocr-fra. Fedora: sudo dnf install tesseract tesseract-langpack-fra.")
     }
 }
 
@@ -445,8 +445,8 @@ fn windows_ocr(image: &Path, language: OcrLanguage) -> Result<String> {
     // Cela évite qu'une projection WinRT retarde la suppression ou la modification du document.
     let temporary_image = std::env::temp_dir().join(format!("papier-ocr-image-{}.png", uuid::Uuid::new_v4()));
     let decoded = image::open(image)
-        .with_context(|| format!("Décodage de l’image OCR impossible : {}", image.display()))?;
-    decoded.save(&temporary_image).context("Copie temporaire de l’image OCR impossible")?;
+        .with_context(|| crate::t!("Could not decode the OCR image: {file}", file = image.display()))?;
+    decoded.save(&temporary_image).context(crate::t!("Could not make a temporary copy of the OCR image"))?;
     drop(decoded);
     let result = windows_ocr_inner(&temporary_image, language);
     cleanup_temporary(&temporary_image);
@@ -515,7 +515,7 @@ try {
         OcrLanguage::FrenchAndEnglish => "fra+eng",
     };
     let absolute = image.canonicalize()
-        .with_context(|| format!("Image OCR introuvable : {}", image.display()))?;
+        .with_context(|| crate::t!("OCR image not found: {file}", file = image.display()))?;
     // StorageFile handles ordinary Windows paths, not Rust's extended-length \\?\ prefix.
     let absolute = absolute.to_string_lossy().strip_prefix(r"\\?\")
         .map(PathBuf::from)
@@ -540,16 +540,16 @@ try {
         .arg("-Out")
         .arg(&result_file)
         .output()
-        .context("Démarrage de la reconnaissance Windows impossible")?;
+        .context(crate::t!("Could not start Windows recognition"))?;
     if !output.status.success() {
         let _ = std::fs::remove_file(&result_file);
-        bail!(
-            "Reconnaissance impossible : {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        bail!(crate::t!(
+            "Recognition failed: {error}",
+            error = String::from_utf8_lossy(&output.stderr)
+        ));
     }
     let text = std::fs::read_to_string(&result_file)
-        .context("Lecture UTF-8 du résultat OCR impossible");
+        .context(crate::t!("Could not read the OCR result as UTF-8"));
     cleanup_temporary(&result_file); // Seul notre résultat temporaire est supprimé.
     Ok(text?.trim().to_string())
 }
@@ -558,8 +558,8 @@ try {
 fn windows_ocr_words(image: &Path, language: OcrLanguage) -> Result<Vec<crate::words::WordBox>> {
     let temporary_image = std::env::temp_dir().join(format!("papier-ocr-mots-{}.png", uuid::Uuid::new_v4()));
     let decoded = image::open(image)
-        .with_context(|| format!("Décodage de l’image OCR impossible : {}", image.display()))?;
-    decoded.save(&temporary_image).context("Copie temporaire de l’image OCR impossible")?;
+        .with_context(|| crate::t!("Could not decode the OCR image: {file}", file = image.display()))?;
+    decoded.save(&temporary_image).context(crate::t!("Could not make a temporary copy of the OCR image"))?;
     drop(decoded);
     let result = windows_ocr_words_inner(&temporary_image, language);
     cleanup_temporary(&temporary_image);
@@ -630,7 +630,7 @@ try {
 "#,
     )?;
     let absolute = image.canonicalize()
-        .with_context(|| format!("Image OCR introuvable : {}", image.display()))?;
+        .with_context(|| crate::t!("OCR image not found: {file}", file = image.display()))?;
     let absolute = absolute.to_string_lossy().strip_prefix(r"\\?\")
         .map(PathBuf::from)
         .unwrap_or(absolute);
@@ -645,12 +645,12 @@ try {
         .arg("-Out")
         .arg(&result_file)
         .output()
-        .context("Démarrage de la reconnaissance Windows impossible")?;
+        .context(crate::t!("Could not start Windows recognition"))?;
     if !output.status.success() {
         let _ = std::fs::remove_file(&result_file);
-        bail!("Repérage des mots impossible : {}", String::from_utf8_lossy(&output.stderr));
+        bail!(crate::t!("Could not locate the words: {error}", error = String::from_utf8_lossy(&output.stderr)));
     }
-    let text = std::fs::read_to_string(&result_file).context("Lecture du repérage des mots impossible");
+    let text = std::fs::read_to_string(&result_file).context(crate::t!("Could not read the word positions"));
     cleanup_temporary(&result_file);
     Ok(crate::words::from_windows_ocr(&text?))
 }
@@ -690,17 +690,17 @@ try {
         ])
         .arg(script)
         .output()
-        .context("Lecture de la limite OCR Windows impossible")?;
+        .context(crate::t!("Could not read the Windows OCR limit"))?;
     if !output.status.success() {
-        bail!(
-            "Limite OCR Windows indisponible : {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        bail!(crate::t!(
+            "Windows OCR limit unavailable: {error}",
+            error = String::from_utf8_lossy(&output.stderr)
+        ));
     }
     String::from_utf8_lossy(&output.stdout)
         .trim()
         .parse::<u32>()
-        .context("Valeur de limite OCR Windows invalide")
+        .context(crate::t!("Invalid Windows OCR limit value"))
 }
 
 /// Copie de travail pour l'OCR : niveaux de gris, puis contraste étiré
@@ -709,11 +709,11 @@ try {
 /// Renvoie le fichier temporaire et une résolution estimée pour Tesseract.
 fn prepared_for_ocr(image: &Path, max_dimension: Option<u32>) -> Result<(PathBuf, u32)> {
     let (width, height) = image::image_dimensions(image)
-        .with_context(|| format!("Dimensions avant OCR : {}", image.display()))?;
+        .with_context(|| crate::t!("Dimensions before OCR: {file}", file = image.display()))?;
     let mut gray = match max_dimension {
         Some(limit) if width.max(height) > limit => resized_for_ocr(image, limit)?.to_luma8(),
         _ => image::open(image)
-            .with_context(|| format!("Décodage de l’image OCR impossible : {}", image.display()))?
+            .with_context(|| crate::t!("Could not decode the OCR image: {file}", file = image.display()))?
             .to_luma8(),
     };
     let mut histogram = [0u64; 256];
@@ -736,7 +736,7 @@ fn prepared_for_ocr(image: &Path, max_dimension: Option<u32>) -> Result<(PathBuf
     // Résolution estimée en supposant un A4 (29,7 cm = 11,69 pouces sur le grand côté).
     let dpi = ((gray.width().max(gray.height()) as f32 / 11.69).round() as u32).clamp(100, 600);
     let temporary = std::env::temp_dir().join(format!("papier-ocr-prepare-{}.png", uuid::Uuid::new_v4()));
-    gray.save(&temporary).context("Copie préparée pour l’OCR impossible")?;
+    gray.save(&temporary).context(crate::t!("Could not prepare the copy for OCR"))?;
     Ok((temporary, dpi))
 }
 
@@ -755,7 +755,7 @@ fn run_tesseract(tesseract: &Tesseract, image: &Path, language: OcrLanguage, dpi
         .arg("--dpi")
         .arg(dpi.to_string())
         .output()
-        .with_context(|| format!("Démarrage de {} impossible", tesseract.program.display()))?;
+        .with_context(|| crate::t!("Could not start {program}", program = tesseract.program.display()))?;
     if !output.status.success() {
         bail!("{} : {}", tesseract.origin, String::from_utf8_lossy(&output.stderr).trim());
     }
@@ -792,7 +792,7 @@ fn ocr_page(image: &Path, language: OcrLanguage, windows_limit: Option<u32>) -> 
     };
     match (windows, tesseract_error) {
         (Ok(text), _) => Ok((text, "Windows OCR".to_string())),
-        (Err(error), Some(previous)) => Err(error.context(format!("Tesseract a aussi échoué : {previous:#}"))),
+        (Err(error), Some(previous)) => Err(error.context(crate::t!("Tesseract also failed: {error}", error = format!("{previous:#}")))),
         (Err(error), None) => Err(error),
     }
 }
@@ -828,7 +828,7 @@ fn run_tesseract_words(tesseract: &Tesseract, image: &Path, language: OcrLanguag
         .arg(dpi.to_string())
         .arg("tsv")
         .output()
-        .with_context(|| format!("Démarrage de {} impossible", tesseract.program.display()))?;
+        .with_context(|| crate::t!("Could not start {program}", program = tesseract.program.display()))?;
     if !output.status.success() {
         bail!("{} : {}", tesseract.origin, String::from_utf8_lossy(&output.stderr).trim());
     }
@@ -869,7 +869,7 @@ pub fn ocr_words(image: &Path, language: OcrLanguage) -> Result<Vec<crate::words
     };
     match (windows, tesseract_error) {
         (Ok(words), _) => Ok(words),
-        (Err(error), Some(previous)) => Err(error.context(format!("Tesseract a aussi échoué : {previous:#}"))),
+        (Err(error), Some(previous)) => Err(error.context(crate::t!("Tesseract also failed: {error}", error = format!("{previous:#}")))),
         (Err(error), None) => Err(error),
     }
 }
@@ -882,8 +882,8 @@ pub fn ocr(image: &Path, language: OcrLanguage) -> Result<(String, String)> {
 pub fn ocr_status(language: OcrLanguage) -> String {
     match tesseract_for(language) {
         Some(tesseract) => tesseract.origin.to_string(),
-        None if has_fallback_ocr() => "OCR Windows (secours, moins précis)".into(),
-        None => "aucun (Tesseract à installer)".into(),
+        None if has_fallback_ocr() => crate::t!("Windows OCR (fallback, less accurate)").into(),
+        None => crate::t!("none (Tesseract to install)").into(),
     }
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "papier"
-version = "0.8.1"
+version = "0.8.2"
 edition = "2021"
 description = "Classement local de documents numérisés"
 license = "MIT"
@@ -31,6 +31,8 @@ which = "7.0"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 cargo-packager-updater = "0.2.3"
+# Langue du système, pour choisir celle de l'interface (src/i18n).
+sys-locale = "0.3"
 
 # Numérisation directe WinRT/WIA : Windows uniquement.
 [target.'cfg(windows)'.dependencies]

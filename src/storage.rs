@@ -54,9 +54,9 @@ pub fn set_root(root: &Path) -> Result<()> {
     }
     let temporary = pointer.with_extension("tmp");
     std::fs::write(&temporary, root.to_string_lossy().as_bytes())
-        .context("Impossible d'enregistrer le nouvel emplacement")?;
+        .context(crate::t!("Could not save the new location"))?;
     std::fs::rename(&temporary, &pointer)
-        .context("Impossible d'enregistrer le nouvel emplacement")?;
+        .context(crate::t!("Could not save the new location"))?;
     Ok(())
 }
 
@@ -91,13 +91,13 @@ pub fn move_target(current: &Path, chosen: &Path) -> Result<PathBuf> {
         chosen.join("Papier")
     };
     if is_inside(&target, current) || is_inside(current, &target) {
-        bail!("Choisissez un dossier situé en dehors de l'emplacement actuel.");
+        bail!(crate::t!("Choose a folder outside the current location."));
     }
     if target.exists() && !is_empty_dir(&target) {
-        bail!(
-            "Le dossier {} n'est pas vide. Choisissez un dossier vide.",
-            target.display()
-        );
+        bail!(crate::t!(
+            "The folder {folder} is not empty. Choose an empty folder.",
+            folder = target.display()
+        ));
     }
     Ok(target)
 }
@@ -109,7 +109,7 @@ pub fn synced_folder_warning(path: &Path) -> Option<&'static str> {
     ["onedrive", "dropbox", "google drive", "icloud"]
         .iter()
         .any(|name| text.contains(name))
-        .then_some("Dossier synchronisé : à éviter pour une base ouverte en permanence (risque de conflits). Préférez un dossier local et sauvegardez-le.")
+        .then_some(crate::t!("Synchronized folder: avoid it for a database that is always open (risk of conflicts). Prefer a local folder and back it up."))
 }
 
 fn count(conn: &Connection, table: &str) -> Result<i64> {
@@ -121,7 +121,7 @@ fn collect_files(folder: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
         return Ok(());
     }
     for entry in std::fs::read_dir(folder)
-        .with_context(|| format!("Lecture impossible de {}", folder.display()))?
+        .with_context(|| crate::t!("Could not read {file}", file = folder.display()))?
     {
         let path = entry?.path();
         if path.is_dir() {
@@ -138,17 +138,17 @@ fn collect_files(folder: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
 /// ensuite le nouvel emplacement avec `set_root`. `progress(fait, total)` est appelé pendant la copie.
 pub fn copy_library(from: &Path, to: &Path, mut progress: impl FnMut(usize, usize)) -> Result<()> {
     std::fs::create_dir_all(to)
-        .with_context(|| format!("Impossible de créer {}", to.display()))?;
+        .with_context(|| crate::t!("Could not create {folder}", folder = to.display()))?;
     if !is_empty_dir(to) {
-        bail!("Le dossier {} n'est pas vide.", to.display());
+        bail!(crate::t!("The folder {folder} is not empty.", folder = to.display()));
     }
 
     // 1. Base de données : copie cohérente, journal WAL compris.
-    let source = Connection::open(from.join(DATABASE)).context("Ouverture de la base actuelle")?;
+    let source = Connection::open(from.join(DATABASE)).context(crate::t!("Opening the current database"))?;
     let destination_db = to.join(DATABASE);
     source
         .execute("VACUUM INTO ?1", [destination_db.to_string_lossy().to_string()])
-        .context("Copie de la base de données impossible")?;
+        .context(crate::t!("Could not copy the database"))?;
 
     // 2. Pages et fichiers d'origine.
     let pages = from.join("pages");
@@ -163,11 +163,11 @@ pub fn copy_library(from: &Path, to: &Path, mut progress: impl FnMut(usize, usiz
             std::fs::create_dir_all(parent)?;
         }
         std::fs::copy(file, &target)
-            .with_context(|| format!("Copie impossible de {}", file.display()))?;
+            .with_context(|| crate::t!("Could not copy {file}", file = file.display()))?;
         let expected = std::fs::metadata(file)?.len();
         let copied = std::fs::metadata(&target)?.len();
         if expected != copied {
-            bail!("Copie incomplète de {}", file.display());
+            bail!(crate::t!("Incomplete copy of {file}", file = file.display()));
         }
         if index % 20 == 0 || index + 1 == total {
             progress(index + 1, total);
@@ -182,11 +182,11 @@ pub fn copy_library(from: &Path, to: &Path, mut progress: impl FnMut(usize, usiz
     }
 
     // 4. Vérification : mêmes nombres de documents, pages et étiquettes.
-    let copy = Connection::open(&destination_db).context("Ouverture de la copie")?;
+    let copy = Connection::open(&destination_db).context(crate::t!("Opening the copy"))?;
     for table in ["documents", "pages", "tags", "document_tags"] {
         let (a, b) = (count(&source, table)?, count(&copy, table)?);
         if a != b {
-            bail!("Vérification échouée ({table} : {a} dans l'original, {b} dans la copie).");
+            bail!(crate::t!("Check failed ({table}: {a} in the original, {b} in the copy).", table = table, a = a, b = b));
         }
     }
     let mut missing = 0usize;
@@ -201,7 +201,7 @@ pub fn copy_library(from: &Path, to: &Path, mut progress: impl FnMut(usize, usiz
         }
     }
     if missing > 0 {
-        bail!("Vérification échouée : {missing} page(s) absente(s) de la copie.");
+        bail!(crate::t!("Check failed: {missing} page(s) missing from the copy.", missing = missing));
     }
     Ok(())
 }

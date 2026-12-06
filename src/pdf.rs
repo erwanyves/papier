@@ -169,7 +169,7 @@ pub fn write_pdf(
     ocr: Option<&[&str]>,
 ) -> Result<()> {
     if pages.is_empty() {
-        bail!("Ajoutez au moins une page avant l'export.");
+        bail!(crate::t!("Add at least one page before exporting."));
     }
     let count = pages.len();
     let objects = 4 + count * 4;
@@ -266,6 +266,6 @@ pub fn write_pdf(
     );
     std::fs::File::create(path)?
         .write_all(&output)
-        .context("Écriture du PDF impossible")?;
+        .context(crate::t!("Could not write the PDF"))?;
     Ok(())
 }

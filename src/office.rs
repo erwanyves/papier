@@ -108,7 +108,7 @@ fn convert_to_pdf(soffice: &Path, source: &Path, out_dir: &Path) -> Result<PathB
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
-    let mut child = command.spawn().context("Lancement de LibreOffice impossible")?;
+    let mut child = command.spawn().context(crate::t!("Could not start LibreOffice"))?;
     let started = Instant::now();
     loop {
         if child.try_wait()?.is_some() {
@@ -117,14 +117,14 @@ fn convert_to_pdf(soffice: &Path, source: &Path, out_dir: &Path) -> Result<PathB
         // Le premier lancement (création du profil) peut prendre une vingtaine de secondes.
         if started.elapsed() > Duration::from_secs(180) {
             let _ = child.kill();
-            bail!("LibreOffice ne répond pas (conversion abandonnée après 3 minutes)");
+            bail!(crate::t!("LibreOffice is not responding (conversion abandoned after 3 minutes)"));
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    let stem = source.file_stem().context("Nom de fichier invalide")?;
+    let stem = source.file_stem().context(crate::t!("Invalid file name"))?;
     let pdf = out_dir.join(stem).with_extension("pdf");
     if !pdf.is_file() {
-        bail!("LibreOffice n'a pas produit de PDF");
+        bail!(crate::t!("LibreOffice did not produce a PDF"));
     }
     Ok(pdf)
 }
@@ -133,18 +133,18 @@ fn convert_to_pdf(soffice: &Path, source: &Path, out_dir: &Path) -> Result<PathB
 
 /// Texte brut du document, sans LibreOffice.
 pub fn extract_text(path: &Path) -> Result<String> {
-    match kind(path).context("Format non pris en charge")? {
+    match kind(path).context(crate::t!("Format not supported"))? {
         Kind::Docx => xml_text(&zip_entry(path, "word/document.xml")?, Flavor::Word),
         Kind::Odt => xml_text(&zip_entry(path, "content.xml")?, Flavor::OpenDocument),
         Kind::Text => Ok(decode_text(&std::fs::read(path)?)),
-        Kind::LegacyOnly => bail!("Ce format (.doc, .rtf) nécessite LibreOffice"),
+        Kind::LegacyOnly => bail!(crate::t!("This format (.doc, .rtf) needs LibreOffice")),
     }
 }
 
 fn zip_entry(path: &Path, name: &str) -> Result<Vec<u8>> {
     let file = std::fs::File::open(path)?;
-    let mut archive = zip::ZipArchive::new(file).context("Le fichier n'est pas un document valide (archive illisible)")?;
-    let mut entry = archive.by_name(name).with_context(|| format!("{name} absent du document"))?;
+    let mut archive = zip::ZipArchive::new(file).context(crate::t!("The file is not a valid document (unreadable archive)"))?;
+    let mut entry = archive.by_name(name).with_context(|| crate::t!("{name} missing from the document", name = name))?;
     let mut bytes = Vec::new();
     entry.read_to_end(&mut bytes)?;
     Ok(bytes)
@@ -246,7 +246,7 @@ fn xml_text(xml: &[u8], flavor: Flavor) -> Result<String> {
                 }
             }
             Ok(Event::Eof) => break,
-            Err(error) => bail!("Contenu XML illisible : {error}"),
+            Err(error) => bail!(crate::t!("Unreadable XML content: {error}", error = error)),
             _ => {}
         }
         buffer.clear();
@@ -452,7 +452,7 @@ pub fn render_text_pages(text: &str) -> Vec<RasterPage> {
 
 /// Pages d'un document bureautique ou texte.
 pub fn office_pages(path: &Path) -> Result<Vec<RasterPage>> {
-    let kind = kind(path).context("Format non pris en charge")?;
+    let kind = kind(path).context(crate::t!("Format not supported"))?;
     // Les fichiers texte n'ont aucune mise en forme : inutile de lancer LibreOffice.
     if kind != Kind::Text {
         if let Some(soffice) = libreoffice() {
@@ -474,15 +474,15 @@ pub fn office_pages(path: &Path) -> Result<Vec<RasterPage>> {
                 Err(_) => {} // sinon, repli sur l'extraction du texte
             }
         } else if kind == Kind::LegacyOnly {
-            bail!(
-                "« {} » : les fichiers .doc et .rtf nécessitent LibreOffice. Enregistrez-le en .docx ou .odt, ou installez LibreOffice.",
-                path.file_name().and_then(|n| n.to_str()).unwrap_or("document")
-            );
+            bail!(crate::t!(
+                "“{file}”: .doc and .rtf files need LibreOffice. Save it as .docx or .odt, or install LibreOffice.",
+                file = path.file_name().and_then(|n| n.to_str()).unwrap_or("document")
+            ));
         }
     }
     let text = extract_text(path)?;
     if text.trim().is_empty() {
-        bail!("Ce document ne contient aucun texte.");
+        bail!(crate::t!("This document contains no text."));
     }
     Ok(render_text_pages(&text))
 }

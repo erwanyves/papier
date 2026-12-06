@@ -83,7 +83,7 @@ fn import_one(
     let report = pages::import_files(&[path.to_path_buf()], root, None, language)
         .map_err(|error| error.to_string())?;
     if report.documents.is_empty() {
-        Err("Le fichier n'a pas pu être importé.".to_string())
+        Err(crate::t!("The file could not be imported.").to_string())
     } else {
         Ok(report)
     }
@@ -159,7 +159,7 @@ pub fn run(
         Err(error) => {
             let _ = events.send(WatchEvent::Failed(
                 root.clone(),
-                format!("Base des imports surveillés indisponible : {error}"),
+                crate::t!("Database of watched imports unavailable: {error}", error = error),
             ));
             return;
         }
