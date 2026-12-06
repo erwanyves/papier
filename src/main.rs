@@ -794,6 +794,7 @@ impl Papier {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let Ok(handle) = frame.window_handle() else { return };
         let RawWindowHandle::Win32(win32) = handle.as_raw() else { return };
+        platform::ensure_keyboard_focus(win32.hwnd.get());
         let (monitor, maximized, minimized) = platform::window_monitor_state(win32.hwnd.get());
         if minimized || self.fullscreen {
             return;

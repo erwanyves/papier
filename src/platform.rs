@@ -877,6 +877,24 @@ pub fn window_monitor_state(hwnd: isize) -> (isize, bool, bool) {
     }
 }
 
+/// Rend le clavier à la fenêtre quand elle est active sans en avoir le focus.
+///
+/// Lancée par l'installeur (fin d'installation ou relance après une mise à
+/// jour), la fenêtre peut devenir active sans recevoir le focus clavier :
+/// Windows envoie alors chaque touche comme une touche « système » (comme avec
+/// Alt) et répond par un bip. On redonne le focus à la fenêtre dans ce cas.
+#[cfg(windows)]
+pub fn ensure_keyboard_focus(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, SetFocus};
+    unsafe {
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        if GetActiveWindow() == hwnd && GetFocus().0.is_null() {
+            let _ = SetFocus(Some(hwnd));
+        }
+    }
+}
+
 /// Bouton gauche de la souris enfoncé (déplacement de fenêtre en cours) ?
 #[cfg(windows)]
 pub fn left_button_down() -> bool {

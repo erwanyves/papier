@@ -1,6 +1,6 @@
 [package]
 name = "papier"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2021"
 description = "Classement local de documents numérisés"
 license = "MIT"
