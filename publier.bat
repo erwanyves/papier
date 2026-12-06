@@ -19,6 +19,7 @@ if exist workflows-a-deplacer\*.yml (
 
 echo [1/4] Version %VERSION% dans Cargo.toml
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\set_version.ps1 %VERSION% || goto echec
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ajouter_historique.ps1 %VERSION% "%NOTES%" || goto annuler
 
 echo [2/4] Tests (quelques minutes)
 cargo test --release > publier.log 2>&1 || (echo Les tests echouent : rien n'est publie. Voir publier.log & goto annuler)
@@ -38,7 +39,7 @@ echo https://github.com/erwanyves/papier/actions
 start "" https://github.com/erwanyves/papier/actions
 goto fin
 :annuler
-git checkout -- Cargo.toml Cargo.lock 2>nul
+git checkout -- Cargo.toml Cargo.lock historique.txt 2>nul
 :echec
 echo.
 echo *** ECHEC : rien n'a ete publie. ***

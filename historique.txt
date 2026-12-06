@@ -1,0 +1,28 @@
+0.8.1	Aide mise à jour (collections, fusion, recherche, copie de référence) et historique des versions dans la fenêtre
+0.8.0	Section OCR dans les Préférences : détection de Tesseract, téléchargement, relecture de tous les documents, alerte de nouvelle version ; retrait du dossier surveillé ; README à jour
+0.7.2	Info-bulle avec le titre complet et les étiquettes au survol d'un document
+0.7.1	Correction du bip à la saisie au premier lancement après une mise à jour
+0.7.0	Fusion de documents (clic droit sur une sélection, ordre réglable par glisser), déplacement des pages par glisser dans la colonne des pages
+0.6.6	Coche Filtre dans les vignettes de page : n'affiche que les pages trouvées par la recherche
+0.6.5	Synchronisation : la progression indique les fichiers à copier et ceux mis à la corbeille ; nouveau bouton « Vider la corbeille du lieu de référence » dans les réglages.
+0.6.4	Panneau gauche plus compact, la liste des documents gagne de la place
+0.6.3	Recherche avancée dans une fenêtre flottante, la liste des documents garde toute sa hauteur
+0.6.2	sélection multiple pour collection et étiquettes
+0.6.1	Clic droit pour supprimer des documents ou des pages, et sélection multiple (Ctrl/Maj)
+0.6.0	Collections de documents (clic droit, onglet, recherche @collection) et corrections d'affichage
+0.5.0	Barre de progression des imports et conservation des originaux, avec export au format natif
+0.4.2	tab entre colonnes documents et pages
+0.4.1	tab entre colonnes, pdfs drag and drop
+0.4.0	Navigation au clavier entre documents et pages (flèches + Tab)- glisser-déposer en PDF vers l'extérieur
+0.3.6	ajout glisser déposer en pdf hors de l'application
+0.3.5	ajour de plusieurs utilisateurs sur une même base
+0.3.4	Ajout base de référence
+0.3.3	suppression de feuille en mode édition
+0.3.2	suppression en mode édition
+0.3.1	amélioration de la lisibilité des tags
+0.3.0	Recherche avancée, gestion des étiquettes, ouverture sur l'écran de la souris
+0.2.0	visualisation des mots clés sélectionnés
+0.1.3	identification des mots de recherche dans la page et les vignettes
+0.1.2	premiere publication avec publierPapier
+0.1.1	Premiere version publique
+0.1.0	Premiere version

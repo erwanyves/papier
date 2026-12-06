@@ -177,6 +177,37 @@ pub fn line(ui: &mut egui::Ui) {
     );
     ui.add_space(1.0);
 }
+/// Historique des versions publiées (historique.txt, une ligne « version<TAB>libellé »,
+/// la plus récente en premier), complété par l'outil de publication à chaque version.
+const HISTORIQUE: &str = include_str!("../historique.txt");
+
+fn version_history(ui: &mut egui::Ui) {
+    let current = env!("CARGO_PKG_VERSION");
+    heading(ui, "Versions", 14.0);
+    space(ui, 8.0);
+    for entry in HISTORIQUE.lines().filter(|l| !l.trim().is_empty()) {
+        let (version, text) = entry.split_once('\t').unwrap_or((entry, ""));
+        let version = version.trim();
+        let this_one = version == current;
+        ui.horizontal_top(|ui| {
+            let number = egui::RichText::new(version)
+                .size(12.0)
+                .strong()
+                .color(if this_one { colors::PRIMARY_DARK } else { colors::TEXT });
+            ui.add_sized(Vec2::new(46.0, 16.0), egui::Label::new(number));
+            ui.vertical(|ui| {
+                ui.add(egui::Label::new(
+                    egui::RichText::new(text.trim()).size(12.0).color(colors::MUTED),
+                ).wrap());
+                if this_one {
+                    label(ui, "version utilisée", 10.5, colors::GREEN);
+                }
+            });
+        });
+        space(ui, 6.0);
+    }
+}
+
 pub fn dialog(
     ctx: &egui::Context,
     title: &str,
@@ -3062,19 +3093,19 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             for (title, body) in [
                 (
                     "1. Rassemblez",
-                    "Importez vos PDF et images ou utilisez votre scanner WIA.",
+                    "Importez PDF, images et documents Word, OpenDocument, RTF ou texte, ou numérisez avec votre scanner. Chaque fichier d’origine est conservé.",
                 ),
                 (
                     "2. Retrouvez",
-                    "L’OCR local rend le contenu de vos pages consultable et recherchable.",
+                    "L’OCR rend le texte de vos pages recherchable. Combinez les mots, #étiquette, @collection, OU et -exclure, ou ouvrez la recherche avancée.",
                 ),
                 (
                     "3. Classez",
-                    "Ajoutez des étiquettes colorées et filtrez vos documents.",
+                    "Ajoutez des étiquettes colorées, regroupez vos documents en collections (clic droit), fusionnez-en plusieurs et réordonnez les pages par glisser.",
                 ),
                 (
                     "4. Partagez",
-                    "Modifiez vos pages et exportez le tout dans un seul PDF.",
+                    "Exportez en PDF ou au format d’origine, ou glissez un document ou une page hors de Papier pour le déposer en PDF.",
                 ),
             ] {
                 heading(ui, title, 14.0);
@@ -3084,7 +3115,9 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             }
             line(ui);
             space(ui, 12.0);
-            muted(ui,"Toutes les données sont enregistrées sur cet appareil dans une base SQLite locale.");
+            muted(ui, "Vos documents sont enregistrés sur cet ordinateur. Une copie de référence sur un NAS ou un disque externe peut être synchronisée et partagée entre deux PC (Préférences).");
+            space(ui, 18.0);
+            version_history(ui);
         });
         if !open {
             app.help_modal = false;

@@ -214,6 +214,24 @@ enum Message {
     Failed(usize, String),
 }
 
+/// Fichier d'historique des versions, embarqué dans Papier (fenêtre « ? »).
+const HISTORY_FILE: &str = "historique.txt";
+
+/// Ajoute « version<TAB>libellé » en tête de l'historique (remplace une ligne de même version).
+fn with_history_entry(text: &str, version: Version, label: &str) -> String {
+    let version = version.to_string();
+    let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = format!("{version}\t{label}\n");
+    for line in text.lines() {
+        if line.trim().is_empty() || line.split('\t').next().map(str::trim) == Some(version.as_str()) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 fn publish(root: PathBuf, version: Version, label: String, systems: Systems, tx: Sender<Message>, ctx: egui::Context) {
     let send = |m: Message| {
         let _ = tx.send(m);
@@ -248,9 +266,20 @@ fn publish(root: PathBuf, version: Version, label: String, systems: Systems, tx:
     if let Err(e) = std::fs::write(root.join("Cargo.toml"), &updated) {
         return send(Message::Failed(0, format!("Écriture de Cargo.toml impossible : {e}")));
     }
+    // Historique affiché dans l'aide de Papier : la nouvelle version en tête.
+    let history_path = root.join(HISTORY_FILE);
+    let history = std::fs::read_to_string(&history_path).ok();
+    if let Err(e) = std::fs::write(&history_path, with_history_entry(history.as_deref().unwrap_or(""), version, &label)) {
+        let _ = std::fs::write(root.join("Cargo.toml"), &original);
+        return send(Message::Failed(0, format!("Écriture de {HISTORY_FILE} impossible : {e}")));
+    }
     let restore = || {
         let _ = std::fs::write(root.join("Cargo.toml"), &original);
         let _ = run(&root, "git", &["checkout", "--", "Cargo.lock"]);
+        match &history {
+            Some(text) => { let _ = std::fs::write(&history_path, text); }
+            None => { let _ = std::fs::remove_file(&history_path); }
+        }
     };
 
     // 2. Tests
