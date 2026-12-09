@@ -186,6 +186,10 @@ pub struct AppSettings {
     /// absente = langue du système.
     #[serde(default)]
     pub language: Option<String>,
+    /// Apparence choisie dans les Préférences (« light », « dark ») ;
+    /// absente = thème du bureau.
+    #[serde(default)]
+    pub appearance: Option<String>,
 }
 
 pub fn default_scan_folder() -> PathBuf {
@@ -229,6 +233,7 @@ impl AppSettings {
                         tesseract_ready: None,
                         tesseract_skipped_version: None,
                         language: None,
+                        appearance: None,
                     })
                 })
             })
@@ -247,6 +252,7 @@ impl AppSettings {
                 tesseract_ready: None,
                 tesseract_skipped_version: None,
                 language: None,
+                appearance: None,
             });
         settings.data_dir = root.to_path_buf();
         settings

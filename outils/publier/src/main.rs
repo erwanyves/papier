@@ -538,7 +538,7 @@ impl Watch {
                     self.stop();
                     self.stopped = true;
                     self.note = Some(format!(
-                        "Complément non lancé : {e}\nVous pouvez le lancer depuis la page Actions : « Installeurs » › « Run workflow », branche main, tag = {}, systemes = macos, cocher completer.",
+                        "Complément non lancé : {e}\nVous pouvez le lancer depuis la page Actions : « Installers » › « Run workflow », branche main, tag = {}, systemes = macos, cocher completer.",
                         self.tag
                     ));
                 }

@@ -1629,6 +1629,36 @@ de: Automatisch folgt der Sprache des Systems, oder Englisch, wenn sie nicht ver
 es: Automático sigue el idioma del sistema, o el inglés si no está disponible.
 it: Automatica segue la lingua del sistema, o l'inglese se non è disponibile.
 
+en: Appearance
+fr: Apparence
+de: Erscheinungsbild
+es: Apariencia
+it: Aspetto
+
+en: Same as the desktop
+fr: Comme le bureau
+de: Wie der Desktop
+es: Como el escritorio
+it: Come il desktop
+
+en: Light
+fr: Clair
+de: Hell
+es: Claro
+it: Chiaro
+
+en: Dark
+fr: Sombre
+de: Dunkel
+es: Oscuro
+it: Scuro
+
+en: Same as the desktop follows the light or dark mode of Windows, macOS or Linux.
+fr: Comme le bureau suit le mode clair ou sombre de Windows, macOS ou Linux.
+de: Wie der Desktop folgt dem hellen oder dunklen Modus von Windows, macOS oder Linux.
+es: Como el escritorio sigue el modo claro u oscuro de Windows, macOS o Linux.
+it: Come il desktop segue la modalità chiara o scura di Windows, macOS o Linux.
+
 en: Reference location
 fr: Lieu de référence
 de: Referenzort

@@ -276,6 +276,8 @@ pub struct Papier {
     pub check_updates: bool,
     /// Langue de l'interface choisie dans les Préférences (`None` : langue du système).
     pub ui_language: Option<i18n::Lang>,
+    /// Apparence choisie dans les Préférences (`None` : thème du bureau).
+    pub appearance: Option<egui::Theme>,
     pub skipped_version: Option<String>,
     /// Exécutable Tesseract choisi à la main dans les Préférences.
     pub tesseract_program: Option<PathBuf>,
@@ -375,6 +377,11 @@ impl Papier {
             }
         }
         let settings = model::AppSettings::load(&store.root);
+        ui::set_appearance(&cc.egui_ctx, match settings.appearance.as_deref() {
+            Some("light") => Some(egui::Theme::Light),
+            Some("dark") => Some(egui::Theme::Dark),
+            _ => None,
+        });
         platform::set_tesseract_program(settings.tesseract_program.clone());
         let tags = store.all_tags().unwrap_or_default();
         let collections = store.all_collections().unwrap_or_default();
@@ -529,6 +536,11 @@ impl Papier {
             closing: Closing::Open,
             check_updates: settings.check_updates,
             ui_language: settings.language.as_deref().and_then(i18n::Lang::from_tag),
+            appearance: match settings.appearance.as_deref() {
+                Some("light") => Some(egui::Theme::Light),
+                Some("dark") => Some(egui::Theme::Dark),
+                _ => None,
+            },
             skipped_version: settings.skipped_version.clone(),
             tesseract_program: settings.tesseract_program.clone(),
             tesseract_ready: settings.tesseract_ready,
@@ -584,6 +596,10 @@ impl Papier {
             scan_source: Some(self.scan_source),
             check_updates: self.check_updates,
             language: self.ui_language.map(|lang| lang.code().to_string()),
+            appearance: self.appearance.map(|theme| match theme {
+                egui::Theme::Light => "light".to_string(),
+                egui::Theme::Dark => "dark".to_string(),
+            }),
             skipped_version: self.skipped_version.clone(),
             tesseract_program: self.tesseract_program.clone(),
             // En mode test (sans Tesseract), l'état réel du PC n'est pas modifié :
@@ -1188,6 +1204,13 @@ impl Papier {
     pub fn set_ui_language(&mut self, choice: Option<i18n::Lang>) {
         self.ui_language = choice;
         i18n::set_language(choice);
+        self.persist_preferences();
+    }
+
+    /// Change l'apparence (`None` : suivre le thème du bureau) et la mémorise.
+    pub fn set_appearance(&mut self, choice: Option<egui::Theme>) {
+        self.appearance = choice;
+        ui::set_appearance(&self.egui_context, choice);
         self.persist_preferences();
     }
 
@@ -2407,7 +2430,15 @@ impl eframe::App for Papier {
         }
     }
 
+    /// Fond de la fenêtre entre les panneaux : celui du thème (au lieu du gris
+    /// presque noir d'eframe, visible en bande sous la barre du haut).
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Couleurs du thème affiché (clair ou sombre, selon le bureau ou les Préférences).
+        ui::colors::set_dark(ctx.style().visuals.dark_mode);
         fit_window_to_monitor(ctx);
         #[cfg(windows)]
         self.follow_monitor(ctx, _frame);
@@ -2943,7 +2974,10 @@ fn ask_open_elsewhere(presence: &reference::Presence) -> ElsewhereChoice {
     let _ = eframe::run_native(
         "Papier — base en cours d'utilisation",
         options,
-        Box::new(move |_| Ok(Box::new(ElsewhereWindow { presence, choice: shared }))),
+        Box::new(move |cc| {
+            ui::setup(&cc.egui_ctx);
+            Ok(Box::new(ElsewhereWindow { presence, choice: shared }))
+        }),
     );
     let result = choice.lock().ok().and_then(|c| *c);
     result.unwrap_or(ElsewhereChoice::Quit)
@@ -3045,7 +3079,10 @@ fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Resul
     let _ = eframe::run_native(
         "Papier — récupération",
         options,
-        Box::new(move |_| Ok(Box::new(RecoveryWindow { progress: window_progress, title }))),
+        Box::new(move |cc| {
+            ui::setup(&cc.egui_ctx);
+            Ok(Box::new(RecoveryWindow { progress: window_progress, title }))
+        }),
     );
     // Fenêtre fermée avant la fin : on attend tout de même la copie.
     let _ = worker.join();

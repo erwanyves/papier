@@ -6,37 +6,226 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Margin, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 
+/// Style de l'interface, inspiré du thème « ArtCraft » des applications Craft :
+/// gris neutres, accent bleu, police Inter, boutons en gélule. Un style clair et un
+/// style sombre sont préparés ; egui choisit selon le thème du bureau (ou les Préférences).
 pub fn setup(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
-    style.visuals = egui::Visuals::light();
-    style.visuals.window_fill = colors::SURFACE;
-    style.visuals.panel_fill = colors::SURFACE;
-    style.visuals.extreme_bg_color = Color32::WHITE;
-    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, colors::TEXT);
-    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, colors::TEXT);
-    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, colors::TEXT);
-    style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, colors::TEXT);
-    style.visuals.selection.bg_fill = colors::PRIMARY;
-    style.visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
-    style.spacing.button_padding = Vec2::new(14.0, 9.0);
-    ctx.set_style(style);
+    install_fonts(ctx);
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        ctx.set_style_of(theme, style_for(theme));
+    }
 }
 
+/// Polices : Inter (licence OFL) en tête, les polices d'egui en secours
+/// (symboles, émojis, écritures non latines).
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "inter".into(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf"))),
+    );
+    fonts.font_data.insert(
+        "inter-semibold".into(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf"))),
+    );
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        family.insert(0, "inter".into());
+        // Symboles absents d'Inter et des polices d'egui (≡…) : Hack les a.
+        family.push("Hack".into());
+    }
+    let mut strong = vec!["inter-semibold".to_string()];
+    strong.extend(fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default());
+    fonts.families.insert(egui::FontFamily::Name("strong".into()), strong);
+    ctx.set_fonts(fonts);
+}
+
+/// Police demi-grasse (titres).
+pub fn strong_font(size: f32) -> FontId {
+    FontId::new(size, egui::FontFamily::Name("strong".into()))
+}
+
+/// Applique le choix des Préférences : `None` = suivre le thème du bureau.
+pub fn set_appearance(ctx: &egui::Context, choice: Option<egui::Theme>) {
+    ctx.set_theme(match choice {
+        None => egui::ThemePreference::System,
+        Some(egui::Theme::Light) => egui::ThemePreference::Light,
+        Some(egui::Theme::Dark) => egui::ThemePreference::Dark,
+    });
+}
+
+fn style_for(theme: egui::Theme) -> egui::Style {
+    let dark = theme == egui::Theme::Dark;
+    let p = colors::palette(dark);
+    let mut style = egui::Style::default();
+    style.visuals = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    let v = &mut style.visuals;
+    v.window_fill = p.surface;
+    v.panel_fill = p.surface;
+    v.faint_bg_color = p.raised;
+    v.extreme_bg_color = p.sunken;
+    v.code_bg_color = p.sunken;
+    v.window_stroke = Stroke::new(1.0_f32, p.border);
+    v.window_corner_radius = egui::CornerRadius::same(6);
+    v.menu_corner_radius = egui::CornerRadius::same(6);
+    v.hyperlink_color = p.accent_text;
+    v.warn_fg_color = p.warning;
+    v.error_fg_color = p.error;
+    v.selection.bg_fill = p.accent;
+    v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    v.text_cursor.stroke = Stroke::new(2.0_f32, p.accent);
+    let control = egui::CornerRadius::same(4);
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = p.surface;
+    w.noninteractive.weak_bg_fill = p.surface;
+    w.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border);
+    w.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text);
+    w.noninteractive.corner_radius = control;
+    w.inactive.bg_fill = p.control;
+    w.inactive.weak_bg_fill = p.control;
+    w.inactive.bg_stroke = Stroke::new(1.0_f32, p.control_edge);
+    w.inactive.fg_stroke = Stroke::new(1.0_f32, p.text);
+    w.inactive.corner_radius = control;
+    w.hovered.bg_fill = p.hover;
+    w.hovered.weak_bg_fill = p.hover;
+    w.hovered.bg_stroke = Stroke::new(1.0_f32, p.control_edge);
+    w.hovered.fg_stroke = Stroke::new(1.0_f32, p.text);
+    w.hovered.corner_radius = control;
+    w.hovered.expansion = 0.0;
+    w.active.bg_fill = p.pressed;
+    w.active.weak_bg_fill = p.pressed;
+    w.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
+    w.active.fg_stroke = Stroke::new(1.0_f32, p.text);
+    w.active.corner_radius = control;
+    w.active.expansion = 0.0;
+    w.open = w.active;
+    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
+    style.spacing.button_padding = Vec2::new(14.0, 7.0);
+    style.spacing.interact_size.y = 24.0;
+    style
+}
+
+/// Couleurs de l'interface. Elles dépendent du thème affiché (clair ou sombre) :
+/// `colors::set_dark` est appelé au début de chaque image.
 pub mod colors {
     use eframe::egui::Color32;
-    pub const BACKGROUND: Color32 = Color32::from_rgb(247, 248, 250);
-    pub const SURFACE: Color32 = Color32::WHITE;
-    pub const SIDEBAR: Color32 = Color32::from_rgb(250, 251, 252);
-    pub const TEXT: Color32 = Color32::from_rgb(41, 46, 55);
-    pub const MUTED: Color32 = Color32::from_rgb(124, 132, 145);
-    pub const BORDER: Color32 = Color32::from_rgb(228, 231, 236);
-    pub const PRIMARY: Color32 = Color32::from_rgb(87, 105, 133);
-    pub const PRIMARY_DARK: Color32 = Color32::from_rgb(67, 83, 108);
-    pub const PRIMARY_PALE: Color32 = Color32::from_rgb(235, 239, 245);
-    pub const GREEN: Color32 = Color32::from_rgb(68, 139, 108);
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static DARK: AtomicBool = AtomicBool::new(false);
+
+    pub fn set_dark(dark: bool) {
+        DARK.store(dark, Ordering::Relaxed);
+    }
+    pub fn is_dark() -> bool {
+        DARK.load(Ordering::Relaxed)
+    }
+
+    const fn rgb(v: u32) -> Color32 {
+        Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    }
+
+    /// Une palette complète (valeurs proches du thème « ArtCraft » des applications Craft).
+    pub struct Palette {
+        /// Zone centrale, derrière les fiches.
+        pub background: Color32,
+        /// Panneaux et fenêtres.
+        pub surface: Color32,
+        /// Panneau de gauche.
+        pub sidebar: Color32,
+        /// Éléments posés sur un panneau (fiches, vignettes vides).
+        pub raised: Color32,
+        /// Champs de saisie.
+        pub sunken: Color32,
+        pub control: Color32,
+        pub control_edge: Color32,
+        pub hover: Color32,
+        pub pressed: Color32,
+        pub text: Color32,
+        pub muted: Color32,
+        pub border: Color32,
+        pub accent: Color32,
+        pub accent_text: Color32,
+        pub selected: Color32,
+        pub good: Color32,
+        pub warning: Color32,
+        pub error: Color32,
+        pub banner: Color32,
+        pub toast: Color32,
+    }
+
+    pub const LIGHT: Palette = Palette {
+        background: rgb(0xe4e4e4),
+        surface: rgb(0xf0f0f0),
+        sidebar: rgb(0xebebeb),
+        raised: rgb(0xfafafa),
+        sunken: rgb(0xffffff),
+        control: rgb(0xfafafa),
+        control_edge: rgb(0xbababa),
+        hover: rgb(0xe2e2e2),
+        pressed: rgb(0xcecece),
+        text: rgb(0x141414),
+        muted: rgb(0x585858),
+        border: rgb(0xd6d6d6),
+        accent: rgb(0x2a7de1),
+        accent_text: rgb(0x1062c4),
+        selected: rgb(0xd9e7fb),
+        good: rgb(0x2f7d32),
+        warning: rgb(0x8f5a1c),
+        error: rgb(0xb03030),
+        banner: rgb(0xfbefd9),
+        toast: rgb(0x2b2b2b),
+    };
+
+    pub const DARK_PALETTE: Palette = Palette {
+        background: rgb(0x323232),
+        surface: rgb(0x424242),
+        sidebar: rgb(0x3b3b3b),
+        raised: rgb(0x4d4d4d),
+        sunken: rgb(0x2e2e2e),
+        control: rgb(0x535353),
+        control_edge: rgb(0x686868),
+        hover: rgb(0x5e5e5e),
+        pressed: rgb(0x6b6b6b),
+        text: rgb(0xeeeeee),
+        muted: rgb(0xbdbdbd),
+        border: rgb(0x555555),
+        accent: rgb(0x378ef0),
+        accent_text: rgb(0x8cb6fa),
+        selected: rgb(0x34496a),
+        good: rgb(0x85dc6a),
+        warning: rgb(0xe8b046),
+        error: rgb(0xff8080),
+        banner: rgb(0x5a4a2c),
+        toast: rgb(0x1e1e1e),
+    };
+
+    pub fn palette(dark: bool) -> &'static Palette {
+        if dark { &DARK_PALETTE } else { &LIGHT }
+    }
+    fn p() -> &'static Palette {
+        palette(is_dark())
+    }
+
+    pub fn background() -> Color32 { p().background }
+    pub fn surface() -> Color32 { p().surface }
+    pub fn sidebar() -> Color32 { p().sidebar }
+    pub fn raised() -> Color32 { p().raised }
+    pub fn text() -> Color32 { p().text }
+    pub fn muted() -> Color32 { p().muted }
+    pub fn border() -> Color32 { p().border }
+    /// Accent (boutons principaux, sélection) : texte blanc dessus.
+    pub fn primary() -> Color32 { p().accent }
+    /// Accent pour du texte (onglet choisi, liens, boutons discrets).
+    pub fn primary_dark() -> Color32 { p().accent_text }
+    /// Fond d'un élément choisi.
+    pub fn primary_pale() -> Color32 { p().selected }
+    pub fn green() -> Color32 { p().good }
+    pub fn warning() -> Color32 { p().warning }
+    pub fn error() -> Color32 { p().error }
+    pub fn banner() -> Color32 { p().banner }
+    /// Fond des messages passagers (texte blanc dessus).
+    pub fn toast() -> Color32 { p().toast }
     /// Cadre des mots recherchés.
-    pub const SEARCH_HIT: Color32 = Color32::from_rgb(214, 48, 49);
+    pub fn search_hit() -> Color32 { rgb(0xd63031) }
 }
 
 pub fn hex(hex: &str) -> Color32 {
@@ -52,20 +241,27 @@ pub fn label(
     ui.label(egui::RichText::new(text).size(size).color(color))
 }
 pub fn muted(ui: &mut egui::Ui, text: impl Into<String>) {
-    label(ui, text, 12.0, colors::MUTED);
+    label(ui, text, 12.0, colors::muted());
 }
 pub fn heading(ui: &mut egui::Ui, text: &str, size: f32) -> egui::Response {
-    label(ui, text, size, colors::TEXT).on_hover_text(text)
+    // Police demi-grasse si `setup` l'a installée (pas dans les tests).
+    let strong = egui::FontFamily::Name("strong".into());
+    let font = if ui.ctx().fonts(|f| f.families().contains(&strong)) {
+        strong_font(size)
+    } else {
+        FontId::proportional(size)
+    };
+    ui.label(egui::RichText::new(text).font(font).color(colors::text())).on_hover_text(text)
 }
 pub fn space(ui: &mut egui::Ui, y: f32) {
     ui.add_space(y)
 }
 /// Onglet du panneau de gauche, de largeur fixe (texte tronqué si besoin).
 fn side_tab(ui: &mut egui::Ui, text: &str, selected: bool, width: f32) -> egui::Response {
-    let color = if selected { colors::PRIMARY_DARK } else { colors::MUTED };
+    let color = if selected { colors::primary_dark() } else { colors::muted() };
     let button = egui::Button::new(egui::RichText::new(text).size(12.5).color(color))
         .wrap_mode(egui::TextWrapMode::Truncate)
-        .fill(if selected { colors::PRIMARY_PALE } else { Color32::TRANSPARENT })
+        .fill(if selected { colors::primary_pale() } else { Color32::TRANSPARENT })
         .corner_radius(7);
     ui.add_sized(Vec2::new(width, 38.0), button)
 }
@@ -73,16 +269,16 @@ pub fn primary(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
     ui.add_enabled(
         enabled,
         egui::Button::new(egui::RichText::new(text).color(Color32::WHITE).size(13.0))
-            .fill(colors::PRIMARY)
+            .fill(colors::primary())
             .corner_radius(7)
             .min_size(Vec2::new(112.0, 38.0)),
     )
 }
 pub fn outline(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(egui::RichText::new(text).size(12.5).color(colors::TEXT))
-            .fill(colors::SURFACE)
-            .stroke(Stroke::new(1.0_f32, colors::BORDER))
+        egui::Button::new(egui::RichText::new(text).size(12.5).color(colors::text()))
+            .fill(colors::surface())
+            .stroke(Stroke::new(1.0_f32, colors::border()))
             .corner_radius(7)
             .min_size(Vec2::new(0.0, 36.0)),
     )
@@ -92,9 +288,10 @@ pub fn subtle(ui: &mut egui::Ui, text: &str) -> egui::Response {
         egui::Button::new(
             egui::RichText::new(text)
                 .size(12.0)
-                .color(colors::PRIMARY_DARK),
+                .color(colors::primary_dark()),
         )
         .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::NONE)
         .corner_radius(5),
     )
 }
@@ -119,10 +316,12 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
-/// Mélange `color` avec du blanc (`amount` = part de la couleur).
+/// Mélange `color` avec le fond des panneaux (`amount` = part de la couleur) :
+/// du blanc en thème clair, le gris du panneau en thème sombre.
 fn tint(color: Color32, amount: f32) -> Color32 {
-    let mix = |c: u8| (255.0 - (255.0 - c as f32) * amount).round() as u8;
-    Color32::from_rgb(mix(color.r()), mix(color.g()), mix(color.b()))
+    let base = if colors::is_dark() { colors::raised() } else { Color32::WHITE };
+    let mix = |c: u8, b: u8| (b as f32 + (c as f32 - b as f32) * amount).round() as u8;
+    Color32::from_rgb(mix(color.r(), base.r()), mix(color.g(), base.g()), mix(color.b(), base.b()))
 }
 
 /// La couleur assombrie juste assez pour être lisible sur `background`
@@ -134,13 +333,19 @@ pub fn readable_on(color: Color32, background: Color32) -> Color32 {
             return shade;
         }
         let keep = 1.0 - step as f32 * 0.05;
-        shade = Color32::from_rgb(
-            (color.r() as f32 * keep) as u8,
-            (color.g() as f32 * keep) as u8,
-            (color.b() as f32 * keep) as u8,
-        );
+        shade = if luminance(background) < 0.18 {
+            // Fond sombre : on éclaircit au lieu d'assombrir.
+            let lift = |c: u8| (255.0 - (255.0 - c as f32) * keep) as u8;
+            Color32::from_rgb(lift(color.r()), lift(color.g()), lift(color.b()))
+        } else {
+            Color32::from_rgb(
+                (color.r() as f32 * keep) as u8,
+                (color.g() as f32 * keep) as u8,
+                (color.b() as f32 * keep) as u8,
+            )
+        };
     }
-    colors::TEXT
+    colors::text()
 }
 
 /// Fond et texte d'une gélule d'étiquette.
@@ -173,7 +378,7 @@ pub fn line(ui: &mut egui::Ui) {
     let rect = ui.available_rect_before_wrap();
     ui.painter().line_segment(
         [rect.left_top(), rect.right_top()],
-        Stroke::new(1.0_f32, colors::BORDER),
+        Stroke::new(1.0_f32, colors::border()),
     );
     ui.add_space(1.0);
 }
@@ -212,14 +417,14 @@ fn version_history(ui: &mut egui::Ui) {
             let number = egui::RichText::new(version)
                 .size(12.0)
                 .strong()
-                .color(if this_one { colors::PRIMARY_DARK } else { colors::TEXT });
+                .color(if this_one { colors::primary_dark() } else { colors::text() });
             ui.add_sized(Vec2::new(46.0, 16.0), egui::Label::new(number));
             ui.vertical(|ui| {
                 ui.add(egui::Label::new(
-                    egui::RichText::new(text.trim()).size(12.0).color(colors::MUTED),
+                    egui::RichText::new(text.trim()).size(12.0).color(colors::muted()),
                 ).wrap());
                 if this_one {
-                    label(ui, t!("current version"), 10.5, colors::GREEN);
+                    label(ui, t!("current version"), 10.5, colors::green());
                 }
             });
         });
@@ -282,8 +487,8 @@ pub fn dialog_with_footer(
         .order(egui::Order::Foreground)
         .frame(
             Frame::window(&ctx.style())
-                .fill(Color32::WHITE)
-                .stroke(Stroke::new(1.0_f32, colors::BORDER))
+                .fill(colors::surface())
+                .stroke(Stroke::new(1.0_f32, colors::border()))
                 .shadow(egui::Shadow {
                     offset: [0, 10],
                     blur: 32,
@@ -327,7 +532,7 @@ pub fn dialog_with_footer(
                 egui::Layout::top_down(Align::LEFT),
                 |ui| {
                     egui::Frame::NONE
-                        .fill(colors::SURFACE)
+                        .fill(colors::surface())
                         .inner_margin(Margin::symmetric(24, 14))
                         .show(ui, |ui| {
                             ui.set_width(width - 50.0);
@@ -360,7 +565,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
         .exact_height(50.0)
         .frame(
             Frame::NONE
-                .fill(colors::SURFACE)
+                .fill(colors::surface())
                 .inner_margin(Margin::symmetric(26, 0)),
         )
         .show(ctx, |ui| {
@@ -373,7 +578,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
             .exact_width(294.0)
             .frame(
                 Frame::NONE
-                    .fill(colors::SIDEBAR)
+                    .fill(colors::sidebar())
                     .inner_margin(Margin::symmetric(18, 18)),
             )
             .show(ctx, |ui| sidebar(app, ui));
@@ -381,7 +586,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     egui::CentralPanel::default()
         .frame(
             Frame::NONE
-                .fill(colors::BACKGROUND)
+                .fill(colors::background())
                 .inner_margin(if focus { Margin::symmetric(10, 8) } else { Margin::symmetric(22, 10) }),
         )
         .show(ctx, |ui| {
@@ -419,7 +624,7 @@ fn drop_overlay(app: &Papier, ctx: &egui::Context) {
         .interactable(false)
         .show(ctx, |ui| {
             let painter = ui.painter();
-            painter.rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(67, 83, 108, 200));
+            painter.rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(20, 70, 140, 215));
             let inner = screen.shrink(24.0);
             painter.rect_stroke(
                 inner,
@@ -475,7 +680,7 @@ fn drop_choice(app: &mut Papier, ctx: &egui::Context) {
                     ui,
                     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                     13.0,
-                    colors::TEXT,
+                    colors::text(),
                 );
                 space(ui, 4.0);
             }
@@ -548,12 +753,12 @@ fn elsewhere_banner(app: &mut Papier, ctx: &egui::Context) {
     egui::TopBottomPanel::top("elsewhere_banner")
         .frame(
             Frame::NONE
-                .fill(Color32::from_rgb(252, 241, 222))
+                .fill(colors::banner())
                 .inner_margin(Margin::symmetric(26, 8)),
         )
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                label(ui, text, 13.0, colors::TEXT);
+                label(ui, text, 13.0, colors::text());
                 if read_only {
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         if outline(ui, t!("Reopen normally"))
@@ -593,7 +798,7 @@ fn closing_window(app: &mut Papier, ctx: &egui::Context) {
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .show(ctx, |ui| {
             Frame::NONE
-                .fill(Color32::WHITE)
+                .fill(colors::surface())
                 .corner_radius(14)
                 .inner_margin(Margin::same(26))
                 .show(ui, |ui| {
@@ -658,7 +863,7 @@ fn storage_progress_window(app: &Papier, ctx: &egui::Context) {
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .show(ctx, |ui| {
             Frame::NONE
-                .fill(Color32::WHITE)
+                .fill(colors::surface())
                 .corner_radius(14)
                 .inner_margin(Margin::same(26))
                 .show(ui, |ui| {
@@ -676,6 +881,25 @@ fn storage_progress_window(app: &Papier, ctx: &egui::Context) {
         });
 }
 
+/// Logo de Papier (l'icône de l'application), chargé une fois.
+fn logo_texture(ctx: &egui::Context) -> egui::TextureHandle {
+    let id = egui::Id::new("logo-papier");
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    let image = image::load_from_memory(include_bytes!("../assets/papier.png"))
+        .map(|i| i.to_rgba8())
+        .unwrap_or_else(|_| image::RgbaImage::new(1, 1));
+    let size = [image.width() as usize, image.height() as usize];
+    let texture = ctx.load_texture(
+        "logo-papier",
+        egui::ColorImage::from_rgba_unmultiplied(size, &image.into_raw()),
+        egui::TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
+}
+
 fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
     ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
         if outline(ui, "≡")
@@ -685,35 +909,12 @@ fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
             app.sidebar_open = !app.sidebar_open;
         }
         ui.add_space(12.0);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(33.0, 38.0), Sense::hover());
-        let painter = ui.painter_at(rect);
-        painter.rect(
-            Rect::from_min_size(rect.min + Vec2::new(3.0, 1.0), Vec2::new(24.0, 31.0)),
-            4.0,
-            colors::PRIMARY_PALE,
-            Stroke::new(1.2_f32, colors::PRIMARY),
-            StrokeKind::Inside,
-        );
-        painter.rect(
-            Rect::from_min_size(rect.min + Vec2::new(7.0, 5.0), Vec2::new(20.0, 27.0)),
-            3.0,
-            colors::SURFACE,
-            Stroke::new(1.2_f32, colors::PRIMARY),
-            StrokeKind::Inside,
-        );
-        for y in [13, 18, 23] {
-            painter.line_segment(
-                [
-                    rect.min + Vec2::new(12.0, y as f32),
-                    rect.min + Vec2::new(22.0, y as f32),
-                ],
-                Stroke::new(1.2_f32, colors::PRIMARY),
-            );
-        }
+        let logo = logo_texture(ui.ctx());
+        ui.add(egui::Image::new((logo.id(), Vec2::splat(30.0))).corner_radius(7));
         ui.add_space(6.0);
         heading(ui, "Papier", 20.0);
         ui.add_space(5.0);
-        label(ui, t!("Your documents, simply."), 11.5, colors::MUTED);
+        label(ui, t!("Your documents, simply."), 11.5, colors::muted());
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             if outline(ui, "?")
                 .on_hover_text(t!("Help and privacy"))
@@ -723,16 +924,16 @@ fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
             }
             ui.add_space(8.0);
             if matches!(app.reference_status, crate::reference::Status::Off) {
-                label(ui, t!("Stored on this device"), 11.5, colors::MUTED);
+                label(ui, t!("Stored on this device"), 11.5, colors::muted());
                 ui.add_space(4.0);
-                label(ui, "•", 10.0, colors::GREEN);
+                label(ui, "•", 10.0, colors::green());
             } else {
                 // État du lieu de référence ; un clic ouvre les Préférences.
                 let color = reference_color(&app.reference_status);
                 let response = ui
                     .add(
                         egui::Label::new(
-                            egui::RichText::new(app.reference_status.text()).size(11.5).color(colors::MUTED),
+                            egui::RichText::new(app.reference_status.text()).size(11.5).color(colors::muted()),
                         )
                         .sense(Sense::click()),
                     )
@@ -754,15 +955,15 @@ fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
 fn reference_color(status: &crate::reference::Status) -> Color32 {
     use crate::reference::Status;
     match status {
-        Status::Off | Status::UpToDate { .. } | Status::Finished => colors::GREEN,
-        Status::Checking | Status::Pending | Status::Sending(_) => colors::PRIMARY,
-        Status::Offline { pending: false } => colors::MUTED,
-        Status::Offline { pending: true } => Color32::from_rgb(190, 120, 40),
+        Status::Off | Status::UpToDate { .. } | Status::Finished => colors::green(),
+        Status::Checking | Status::Pending | Status::Sending(_) => colors::primary(),
+        Status::Offline { pending: false } => colors::muted(),
+        Status::Offline { pending: true } => colors::warning(),
         Status::NewerOnReference
         | Status::NeedsConfirmation { .. }
         | Status::Foreign
         | Status::Unrecognized
-        | Status::Error(_) => Color32::from_rgb(170, 60, 60),
+        | Status::Error(_) => colors::error(),
     }
 }
 
@@ -853,7 +1054,7 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
         },
     );
     egui::Frame::NONE
-        .fill(colors::SIDEBAR)
+        .fill(colors::sidebar())
         .show(ui, |ui| {
             line(ui);
             space(ui, 8.0);
@@ -873,7 +1074,7 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
             }
             muted(ui, t!("Your documents never leave this device."));
             ui.horizontal(|ui| {
-                label(ui, "•", 9.0, colors::GREEN);
+                label(ui, "•", 9.0, colors::green());
                 muted(
                     ui,
                     t!("{count} document(s) · local storage", count = app.documents.len()),
@@ -975,13 +1176,13 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
         app.multi.clear();
     }
     ui.horizontal(|ui| {
-        label(ui, t!("MY DOCUMENTS"), 10.0, if app.arrows_on_documents { colors::PRIMARY } else { colors::MUTED });
+        label(ui, t!("MY DOCUMENTS"), 10.0, if app.arrows_on_documents { colors::primary() } else { colors::muted() });
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            label(ui, filtered.len().to_string(), 10.0, colors::MUTED);
+            label(ui, filtered.len().to_string(), 10.0, colors::muted());
             if app.multi.len() > 1 {
                 let text = t!("{count} selected ×", count = app.multi.len());
                 if ui
-                    .add(egui::Button::new(egui::RichText::new(text).size(10.0).color(colors::PRIMARY_DARK)).frame(false))
+                    .add(egui::Button::new(egui::RichText::new(text).size(10.0).color(colors::primary_dark())).frame(false))
                     .on_hover_text(t!("Cancel the multiple selection (Esc)"))
                     .clicked()
                 {
@@ -998,7 +1199,7 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
             if filtered.is_empty() {
                 space(ui, 36.0);
                 ui.vertical_centered(|ui| {
-                    label(ui, t!("Search"), 32.0, colors::MUTED);
+                    label(ui, t!("Search"), 32.0, colors::muted());
                     space(ui, 8.0);
                     heading(ui, t!("No document found"), 14.0);
                     space(ui, 5.0);
@@ -1060,7 +1261,7 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
             ui.label(egui::RichText::new(&doc.title).strong());
             if doc.tags.len() > 1 {
                 let names: Vec<&str> = doc.tags.iter().map(|t| t.name.as_str()).collect();
-                ui.label(egui::RichText::new(names.join(", ")).small().color(colors::MUTED));
+                ui.label(egui::RichText::new(names.join(", ")).small().color(colors::muted()));
             }
         })
     } else {
@@ -1070,16 +1271,16 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
         rect,
         8.0,
         if selected {
-            colors::PRIMARY_PALE
+            colors::primary_pale()
         } else {
-            colors::SURFACE
+            colors::surface()
         },
         Stroke::new(
             1.0_f32,
             if selected {
-                colors::PRIMARY.gamma_multiply(0.35)
+                colors::primary().gamma_multiply(0.35)
             } else {
-                colors::BORDER
+                colors::border()
             },
         ),
         StrokeKind::Inside,
@@ -1088,7 +1289,7 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
         ui.painter().rect(
             Rect::from_min_size(rect.min, Vec2::new(3.0, height)),
             2.0,
-            colors::PRIMARY,
+            colors::primary(),
             Stroke::NONE,
             StrokeKind::Inside,
         );
@@ -1103,7 +1304,7 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
         ui.painter().rect(
             image_rect,
             3.0,
-            Color32::from_rgb(240, 241, 243),
+            colors::raised(),
             Stroke::NONE,
             StrokeKind::Inside,
         );
@@ -1117,9 +1318,9 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
         title,
         FontId::proportional(12.0),
         if selected {
-            colors::PRIMARY_DARK
+            colors::primary_dark()
         } else {
-            colors::TEXT
+            colors::text()
         },
     );
     ui.painter().text(
@@ -1127,14 +1328,14 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
         Align2::LEFT_TOP,
         long_date(doc.created_at),
         FontId::proportional(10.5),
-        colors::MUTED,
+        colors::muted(),
     );
     ui.painter().text(
         egui::pos2(x, top + 45.0),
         Align2::LEFT_TOP,
         page_count(doc.pages.len()),
         FontId::proportional(10.5),
-        colors::MUTED,
+        colors::muted(),
     );
     if let Some(tag) = doc.tags.first() {
         let r = Rect::from_min_size(egui::pos2(x, top + 65.0), Vec2::new(7.0, 7.0));
@@ -1145,14 +1346,14 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
             Align2::LEFT_TOP,
             truncate(&tag.name, 16),
             FontId::proportional(10.0),
-            colors::MUTED,
+            colors::muted(),
         );
     }
     // Sélection multiple : numéro d'ordre (ordre des clics, utilisé par « Fusionner »).
     if app.multi.len() > 1 {
         if let Some(position) = app.multi.iter().position(|id| *id == doc.id) {
             let center = egui::pos2(rect.right() - 16.0, rect.top() + 16.0);
-            ui.painter().circle(center, 10.0, colors::PRIMARY, Stroke::new(1.5_f32, Color32::WHITE));
+            ui.painter().circle(center, 10.0, colors::primary(), Stroke::new(1.5_f32, Color32::WHITE));
             ui.painter().text(
                 center,
                 Align2::CENTER_CENTER,
@@ -1239,7 +1440,7 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
     response.context_menu(|ui| {
         ui.set_min_width(230.0);
         if many {
-            ui.label(egui::RichText::new(t!("{count} documents selected", count = targets.len())).color(colors::MUTED));
+            ui.label(egui::RichText::new(t!("{count} documents selected", count = targets.len())).color(colors::muted()));
             ui.separator();
         }
         // Étiquettes : ajouter celles qui manquent à au moins un document,
@@ -1272,10 +1473,10 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
             ui.separator();
             egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 if tag_addable.is_empty() {
-                    ui.label(egui::RichText::new(t!("No other tag.")).color(colors::MUTED));
+                    ui.label(egui::RichText::new(t!("No other tag.")).color(colors::muted()));
                 }
                 for tag in &tag_addable {
-                    let text = egui::RichText::new(&tag.name).color(readable_on(tag_color(tag), colors::SURFACE));
+                    let text = egui::RichText::new(&tag.name).color(readable_on(tag_color(tag), colors::surface()));
                     if ui.button(text).clicked() {
                         tag_toggle = Some(((*tag).clone(), true));
                         ui.close();
@@ -1288,7 +1489,7 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
                 ui.set_min_width(200.0);
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                     for tag in &tag_removable {
-                        let text = egui::RichText::new(&tag.name).color(readable_on(tag_color(tag), colors::SURFACE));
+                        let text = egui::RichText::new(&tag.name).color(readable_on(tag_color(tag), colors::surface()));
                         if ui.button(text).clicked() {
                             tag_toggle = Some(((*tag).clone(), false));
                             ui.close();
@@ -1311,13 +1512,13 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
         ui.menu_button(t!("Add to a collection"), |ui| {
             ui.set_min_width(200.0);
             if collections.is_empty() {
-                ui.label(egui::RichText::new(t!("No collection yet.")).color(colors::MUTED));
+                ui.label(egui::RichText::new(t!("No collection yet.")).color(colors::muted()));
             } else if addable.is_empty() {
-                ui.label(egui::RichText::new(t!("Already in every collection.")).color(colors::MUTED));
+                ui.label(egui::RichText::new(t!("Already in every collection.")).color(colors::muted()));
             }
             for collection in &addable {
                 let text = egui::RichText::new(&collection.name)
-                    .color(readable_on(collection_color(collection), colors::SURFACE));
+                    .color(readable_on(collection_color(collection), colors::surface()));
                 if ui.button(text).clicked() {
                     toggle = Some(((*collection).clone(), true));
                     ui.close();
@@ -1334,7 +1535,7 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
                 ui.set_min_width(200.0);
                 for collection in &removable {
                     let text = egui::RichText::new(&collection.name)
-                        .color(readable_on(collection_color(collection), colors::SURFACE));
+                        .color(readable_on(collection_color(collection), colors::surface()));
                     if ui.button(text).clicked() {
                         toggle = Some(((*collection).clone(), false));
                         ui.close();
@@ -1356,7 +1557,7 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
         } else {
             t!("Delete the document…").to_string()
         };
-        if ui.button(egui::RichText::new(label).color(Color32::from_rgb(176, 48, 48))).clicked() {
+        if ui.button(egui::RichText::new(label).color(colors::error())).clicked() {
             delete = true;
             ui.close();
         }
@@ -1431,7 +1632,7 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
 
 fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        label(ui, t!("COLLECTIONS"), 10.0, colors::MUTED);
+        label(ui, t!("COLLECTIONS"), 10.0, colors::muted());
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             if subtle(ui, t!("+ New")).clicked() {
                 app.collection_management = true;
@@ -1457,7 +1658,7 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
                 let width = ui.available_width();
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::click());
                 if response.hovered() || selected {
-                    ui.painter().rect(rect, 7.0, colors::PRIMARY_PALE, Stroke::NONE, StrokeKind::Inside);
+                    ui.painter().rect(rect, 7.0, colors::primary_pale(), Stroke::NONE, StrokeKind::Inside);
                 }
                 ui.painter().rect(
                     Rect::from_center_size(rect.left_center() + Vec2::new(12.0, 0.0), Vec2::new(10.0, 10.0)),
@@ -1471,14 +1672,14 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
                     Align2::LEFT_CENTER,
                     truncate(&collection.name, 28),
                     FontId::proportional(13.0),
-                    if selected { colors::PRIMARY_DARK } else { colors::TEXT },
+                    if selected { colors::primary_dark() } else { colors::text() },
                 );
                 ui.painter().text(
                     rect.right_center() - Vec2::new(12.0, 0.0),
                     Align2::RIGHT_CENTER,
                     count.to_string(),
                     FontId::proportional(11.0),
-                    colors::MUTED,
+                    colors::muted(),
                 );
                 if response.clicked() {
                     app.collection_filter = if selected { None } else { Some(collection.id.clone()) };
@@ -1527,7 +1728,7 @@ fn truncate(text: &str, length: usize) -> String {
 
 fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        label(ui, t!("TAGS"), 10.0, colors::MUTED);
+        label(ui, t!("TAGS"), 10.0, colors::muted());
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             if subtle(ui, t!("+ New")).clicked() {
                 app.tag_management = true;
@@ -1556,7 +1757,7 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
             ui.painter().rect(
                 rect,
                 7.0,
-                colors::PRIMARY_PALE,
+                colors::primary_pale(),
                 Stroke::NONE,
                 StrokeKind::Inside,
             );
@@ -1573,9 +1774,9 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
             &tag.name,
             FontId::proportional(13.0),
             if selected {
-                colors::PRIMARY_DARK
+                colors::primary_dark()
             } else {
-                colors::TEXT
+                colors::text()
             },
         );
         ui.painter().text(
@@ -1583,7 +1784,7 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
             Align2::RIGHT_CENTER,
             count.to_string(),
             FontId::proportional(11.0),
-            colors::MUTED,
+            colors::muted(),
         );
         if response.clicked() {
             app.tag_filter = if selected { None } else { Some(tag.id) };
@@ -1775,7 +1976,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             |ui| {
                 ui.set_width(rail_width);
                 ui.set_height(body_height);
-                label(ui, t!("DOCUMENT PAGES"), 9.5, if app.arrows_on_documents { colors::MUTED } else { colors::PRIMARY });
+                label(ui, t!("DOCUMENT PAGES"), 9.5, if app.arrows_on_documents { colors::muted() } else { colors::primary() });
                 // Coche « Filtre » : ne garder que les vignettes des pages touchées par la recherche.
                 let hits: Vec<bool> = doc
                     .pages
@@ -1834,9 +2035,9 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                 Stroke::new(
                                     if selected { 2.0_f32 } else { 1.0_f32 },
                                     if selected {
-                                        colors::PRIMARY
+                                        colors::primary()
                                     } else {
-                                        colors::BORDER
+                                        colors::border()
                                     },
                                 ),
                                 StrokeKind::Inside,
@@ -1852,7 +2053,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                 ui.painter().rect_stroke(
                                     rect.expand(2.0),
                                     5.0,
-                                    Stroke::new(2.5_f32, colors::SEARCH_HIT),
+                                    Stroke::new(2.5_f32, colors::search_hit()),
                                     StrokeKind::Outside,
                                 );
                             }
@@ -1860,7 +2061,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                 rect.left_bottom() + Vec2::new(14.0, -13.0),
                                 10.0,
                                 if selected {
-                                    colors::PRIMARY
+                                    colors::primary()
                                 } else {
                                     Color32::from_rgb(106, 113, 125)
                                 },
@@ -1881,7 +2082,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                             response.context_menu(|ui| {
                                 ui.set_min_width(180.0);
                                 if ui
-                                    .button(egui::RichText::new(t!("Delete page {number}…", number = i + 1)).color(Color32::from_rgb(176, 48, 48)))
+                                    .button(egui::RichText::new(t!("Delete page {number}…", number = i + 1)).color(colors::error()))
                                     .clicked()
                                 {
                                     delete_page = true;
@@ -1929,7 +2130,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                 if let Some((_, r)) = slots.first() {
                                     ui.painter().line_segment(
                                         [egui::pos2(r.left() - 2.0, line_y), egui::pos2(r.right() + 2.0, line_y)],
-                                        Stroke::new(3.0_f32, colors::PRIMARY),
+                                        Stroke::new(3.0_f32, colors::primary()),
                                     );
                                 }
                                 // Défilement automatique près des bords de la colonne.
@@ -2027,7 +2228,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                     .find(|z| *z < app.preview_zoom - 0.01)
                                     .unwrap_or(whole_page);
                             }
-                            label(ui, fit_name(app.preview_zoom), 12.0, colors::TEXT);
+                            label(ui, fit_name(app.preview_zoom), 12.0, colors::text());
                             if outline(ui, "+").on_hover_text(t!("Zoom in (also: Ctrl + wheel, double-click)")).clicked() {
                                 app.preview_zoom = zoom_steps
                                     .iter()
@@ -2074,7 +2275,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                     if outline(ui, "→").on_hover_text(t!("Next page")).clicked() {
                                         app.page_index = (app.page_index + 1).min(doc.pages.len() - 1);
                                     }
-                                    label(ui, format!("{} / {}", index + 1, doc.pages.len()), 12.5, colors::TEXT);
+                                    label(ui, format!("{} / {}", index + 1, doc.pages.len()), 12.5, colors::text());
                                     if outline(ui, "←").on_hover_text(t!("Previous page")).clicked() {
                                         app.page_index = app.page_index.saturating_sub(1);
                                     }
@@ -2143,7 +2344,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                 ui.painter().rect_stroke(
                                     page_rect,
                                     0.0,
-                                    Stroke::new(1.0_f32, colors::BORDER),
+                                    Stroke::new(1.0_f32, colors::border()),
                                     StrokeKind::Outside,
                                 );
                             }
@@ -2187,8 +2388,8 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                 .collect::<Vec<_>>()
                                 .join(" ");
                             ui.horizontal_wrapped(|ui| {
-                                label(ui, t!("Text detected"), 10.5, colors::GREEN);
-                                label(ui, truncate(&text, 100), 10.5, colors::MUTED);
+                                label(ui, t!("Text detected"), 10.5, colors::green());
+                                label(ui, truncate(&text, 100), 10.5, colors::muted());
                             });
                         } else {
                             muted(ui, t!("No text detected · run OCR recognition"));
@@ -2212,7 +2413,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             ui,
             format!("{} / {}", index + 1, doc.pages.len()),
             12.5,
-            colors::TEXT,
+            colors::text(),
         );
         ui.add_space(7.0);
         if outline(ui, t!("Next  →")).clicked() {
@@ -2242,7 +2443,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
 fn empty_document(ui: &mut egui::Ui) {
     ui.vertical_centered(|ui| {
         ui.add_space(170.0);
-        label(ui, "Papier", 48.0, colors::PRIMARY);
+        label(ui, "Papier", 48.0, colors::primary());
         space(ui, 16.0);
         heading(ui, t!("Welcome to Papier"), 27.0);
         space(ui, 10.0);
@@ -2252,7 +2453,7 @@ fn empty_document(ui: &mut egui::Ui) {
 fn empty_pages(ui: &mut egui::Ui) {
     ui.vertical_centered(|ui| {
         space(ui, 140.0);
-        label(ui, t!("Document"), 48.0, colors::MUTED);
+        label(ui, t!("Document"), 48.0, colors::muted());
         space(ui, 14.0);
         heading(ui, t!("This document is still empty"), 20.0);
         space(ui, 8.0);
@@ -2351,7 +2552,7 @@ fn editor(app: &mut Papier, ui: &mut egui::Ui) {
                 rotate(app, 270);
             }
             space(ui, 20.0);
-            label(ui, t!("CROP THE PAGE"), 10.0, colors::MUTED);
+            label(ui, t!("CROP THE PAGE"), 10.0, colors::muted());
             space(ui, 6.0);
             muted(
                 ui,
@@ -2374,7 +2575,7 @@ fn editor(app: &mut Papier, ui: &mut egui::Ui) {
             for (name, i) in [(t!("Left"), 0), (t!("Top"), 1), (t!("Right"), 2), (t!("Bottom"), 3)] {
                 space(ui, 8.0);
                 ui.horizontal(|ui| {
-                    label(ui, name, 12.0, colors::TEXT);
+                    label(ui, name, 12.0, colors::text());
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         if let Some(p) = app.selected_doc_mut().and_then(|d| d.pages.get_mut(index))
                         {
@@ -2661,7 +2862,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 18.0);
             line(ui);
             space(ui, 15.0);
-            label(ui, t!("NEW TAG"), 10.0, colors::MUTED);
+            label(ui, t!("NEW TAG"), 10.0, colors::muted());
             space(ui, 10.0);
             ui.add(
                 egui::TextEdit::singleline(&mut app.tag_draft)
@@ -2679,7 +2880,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                         if selected { 10.0 } else { 8.0 },
                         hex(color),
                         if selected {
-                            Stroke::new(2.0_f32, colors::TEXT)
+                            Stroke::new(2.0_f32, colors::text())
                         } else {
                             Stroke::NONE
                         },
@@ -2722,10 +2923,10 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 t!("Scan one or more pages with your Windows scanner."),
             );
             space(ui, 22.0);
-            label(ui, t!("SCANNER"), 10.0, colors::MUTED);
+            label(ui, t!("SCANNER"), 10.0, colors::muted());
             space(ui, 7.0);
             if app.scanners.is_empty() {
-                Frame::NONE.fill(colors::BACKGROUND).corner_radius(6).inner_margin(14).show(ui,|ui|{ui.horizontal(|ui|{if app.scanner_checking{ui.spinner();muted(ui,t!("Looking for Windows scanners…"));}else{label(ui,"i",14.0,colors::PRIMARY);muted(ui,t!("No Windows scanner detected. Check the connection and the driver."));}});});
+                Frame::NONE.fill(colors::background()).corner_radius(6).inner_margin(14).show(ui,|ui|{ui.horizontal(|ui|{if app.scanner_checking{ui.spinner();muted(ui,t!("Looking for Windows scanners…"));}else{label(ui,"i",14.0,colors::primary());muted(ui,t!("No Windows scanner detected. Check the connection and the driver."));}});});
             } else {
                 let selected = app
                     .scanners
@@ -2748,7 +2949,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             let active_title = app.selected_doc().map(|d| d.title.clone());
             if let Some(title) = active_title {
                 space(ui, 18.0);
-                label(ui, t!("DESTINATION"), 10.0, colors::MUTED);
+                label(ui, t!("DESTINATION"), 10.0, colors::muted());
                 space(ui, 7.0);
                 ui.radio_value(&mut app.scan_append, false, t!("New document"));
                 ui.radio_value(
@@ -2760,7 +2961,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 app.scan_append = false;
             }
             space(ui, 18.0);
-            label(ui, t!("SOURCE"), 10.0, colors::MUTED);
+            label(ui, t!("SOURCE"), 10.0, colors::muted());
             space(ui, 7.0);
             ui.horizontal(|ui| {
                 if app
@@ -2806,7 +3007,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             });
             if let Some(error) = app.scanner_error.clone() {
                 space(ui, 14.0);
-                ui.colored_label(colors::PRIMARY_DARK, error);
+                ui.colored_label(colors::primary_dark(), error);
             }
             space(ui, 16.0);
             if outline(ui, t!("Open the Windows Scan app")).clicked() {
@@ -2871,6 +3072,8 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
         let mut storage_action: Option<&'static str> = None;
         dialog_with_footer(ctx, t!("Preferences"), &mut open, |ui| {
             interface_language_settings(app, ui);
+            space(ui, 22.0);
+            appearance_settings(app, ui);
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
@@ -2881,14 +3084,14 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             let root = app.root().to_path_buf();
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(root.to_string_lossy()).size(13.0).color(colors::TEXT).monospace(),
+                    egui::RichText::new(root.to_string_lossy()).size(13.0).color(colors::text()).monospace(),
                 )
                 .selectable(true)
                 .wrap(),
             );
             if let Some(warning) = crate::storage::synced_folder_warning(&root) {
                 space(ui, 6.0);
-                label(ui, warning, 12.0, Color32::from_rgb(150, 95, 40));
+                label(ui, warning, 12.0, colors::warning());
             }
             space(ui, 10.0);
             ui.horizontal(|ui| {
@@ -2910,7 +3113,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             });
             if let Some(target) = app.storage_move_target.clone() {
                 space(ui, 12.0);
-                label(ui, t!("New folder: {folder}", folder = target.display()), 12.5, colors::TEXT);
+                label(ui, t!("New folder: {folder}", folder = target.display()), 12.5, colors::text());
                 space(ui, 4.0);
                 muted(ui, t!(
                     "{count} document(s) will be copied and checked, then Papier will restart from this folder. The old folder is kept as is: you will delete it yourself after checking.",
@@ -2918,7 +3121,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 ));
                 if let Some(warning) = crate::storage::synced_folder_warning(&target) {
                     space(ui, 4.0);
-                    label(ui, warning, 12.0, Color32::from_rgb(150, 95, 40));
+                    label(ui, warning, 12.0, colors::warning());
                 }
                 space(ui, 8.0);
                 ui.horizontal(|ui| {
@@ -2932,7 +3135,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             }
             if let Some(target) = app.storage_switch_target.clone() {
                 space(ui, 12.0);
-                label(ui, t!("Database found: {folder}", folder = target.display()), 12.5, colors::TEXT);
+                label(ui, t!("Database found: {folder}", folder = target.display()), 12.5, colors::text());
                 space(ui, 4.0);
                 muted(ui, t!("Papier will restart on this database. The current database is not modified."));
                 space(ui, 8.0);
@@ -2947,7 +3150,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             }
             if let Some(error) = &app.storage_error {
                 space(ui, 10.0);
-                label(ui, error.clone(), 12.0, Color32::from_rgb(160, 60, 60));
+                label(ui, error.clone(), 12.0, colors::error());
             }
             space(ui, 20.0);
             line(ui);
@@ -3221,7 +3424,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                         .map(|d| t!("“{title}”", title = truncate(&d.title, 50)))
                         .collect();
                     for title in titles {
-                        label(ui, title, 12.5, colors::TEXT);
+                        label(ui, title, 12.5, colors::text());
                     }
                     if many.len() > 6 {
                         muted(ui, t!("… and {count} more", count = many.len() - 6));
@@ -3233,7 +3436,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                     } else {
                         t!("“{title}”", title = truncate(&doc.title, 60))
                     };
-                    label(ui, text, 13.0, colors::TEXT);
+                    label(ui, text, 13.0, colors::text());
                 }
                 space(ui, 22.0);
                 ui.horizontal(|ui| {
@@ -3333,6 +3536,23 @@ fn interface_language_settings(app: &mut Papier, ui: &mut egui::Ui) {
     muted(ui, t!("Automatic follows the language of the system, or English if it is not available."));
 }
 
+/// Préférences › Apparence : thème du bureau, clair ou sombre.
+fn appearance_settings(app: &mut Papier, ui: &mut egui::Ui) {
+    heading(ui, t!("Appearance"), 17.0);
+    space(ui, 10.0);
+    let mut choice = app.appearance;
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut choice, None, t!("Same as the desktop"));
+        ui.selectable_value(&mut choice, Some(egui::Theme::Light), t!("Light"));
+        ui.selectable_value(&mut choice, Some(egui::Theme::Dark), t!("Dark"));
+    });
+    if choice != app.appearance {
+        app.set_appearance(choice);
+    }
+    space(ui, 8.0);
+    muted(ui, t!("Same as the desktop follows the light or dark mode of Windows, macOS or Linux."));
+}
+
 fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&'static str>) {
     use crate::reference::Status;
     heading(ui, t!("Reference location"), 17.0);
@@ -3345,13 +3565,13 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
         }
         if let Some(error) = &app.reference_error {
             space(ui, 10.0);
-            label(ui, error.clone(), 12.0, Color32::from_rgb(160, 60, 60));
+            label(ui, error.clone(), 12.0, colors::error());
         }
         return;
     };
     ui.add(
         egui::Label::new(
-            egui::RichText::new(folder.to_string_lossy()).size(13.0).color(colors::TEXT).monospace(),
+            egui::RichText::new(folder.to_string_lossy()).size(13.0).color(colors::text()).monospace(),
         )
         .selectable(true)
         .wrap(),
@@ -3359,7 +3579,7 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
     space(ui, 6.0);
     ui.horizontal(|ui| {
         label(ui, "•", 10.0, reference_color(&app.reference_status));
-        label(ui, app.reference_status.text(), 12.5, colors::TEXT);
+        label(ui, app.reference_status.text(), 12.5, colors::text());
     });
     space(ui, 10.0);
     ui.horizontal(|ui| {
@@ -3452,7 +3672,7 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
     }
     if let Some(error) = &app.reference_error {
         space(ui, 10.0);
-        label(ui, error.clone(), 12.0, Color32::from_rgb(160, 60, 60));
+        label(ui, error.clone(), 12.0, colors::error());
     }
 }
 
@@ -3523,8 +3743,8 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
 
 /// Préférences : moteur OCR utilisé, Tesseract trouvé ou à installer.
 fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
-    let warning = Color32::from_rgb(150, 95, 40);
-    let good = Color32::from_rgb(55, 120, 70);
+    let warning = colors::warning();
+    let good = colors::green();
     let engines = app.ocr_engines.clone();
     let usable = engines.as_ref().and_then(|list| list.iter().find(|engine| engine.usable).cloned());
     if crate::platform::tesseract_ignored() {
@@ -3537,7 +3757,7 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
             label(ui, t!("Engine used: {engine}", engine = engine_origin(&engine.origin)), 13.0, good);
             space(ui, 6.0);
             ui.add(
-                egui::Label::new(egui::RichText::new(engine.program.to_string_lossy()).size(12.0).color(colors::TEXT).monospace())
+                egui::Label::new(egui::RichText::new(engine.program.to_string_lossy()).size(12.0).color(colors::text()).monospace())
                     .selectable(true)
                     .wrap(),
             );
@@ -3789,9 +4009,9 @@ fn toast(app: &mut Papier, ctx: &egui::Context) {
             .show(ctx, |ui| {
                 Frame::NONE
                     .fill(if error {
-                        Color32::from_rgb(128, 67, 67)
+                        Color32::from_rgb(150, 52, 52)
                     } else {
-                        colors::PRIMARY_DARK
+                        colors::toast()
                     })
                     .corner_radius(8)
                     .inner_margin(Margin::symmetric(18, 12))
@@ -3838,7 +4058,7 @@ mod modal_tests {
             let mut open = true;
             dialog(ctx, "Préférences", &mut open, |ui| {
                 for index in 0..80 {
-                    label(ui, format!("Ligne de préférences {index}"), 13.0, colors::TEXT);
+                    label(ui, format!("Ligne de préférences {index}"), 13.0, colors::text());
                 }
             });
             let veil = ctx.layer_id_at(egui::pos2(10.0, 10.0))
@@ -3874,14 +4094,14 @@ fn background_progress(app: &mut Papier, ctx: &egui::Context) {
         return;
     }
     egui::TopBottomPanel::bottom("background_progress")
-        .frame(Frame::NONE.fill(colors::SURFACE).inner_margin(Margin::symmetric(22, 10)))
+        .frame(Frame::NONE.fill(colors::surface()).inner_margin(Margin::symmetric(22, 10)))
         .show(ctx, |ui| {
             if files {
                 file_import_progress(app, ui);
             }
             if let Some((done, total)) = import {
                 ui.horizontal(|ui| {
-                    label(ui, t!("Paperwork import"), 12.5, colors::TEXT);
+                    label(ui, t!("Paperwork import"), 12.5, colors::text());
                     let current = app.paperwork_current.clone().unwrap_or_default();
                     progress_bar(ui, done, total, "");
                     muted(ui, current);
@@ -3892,7 +4112,7 @@ fn background_progress(app: &mut Papier, ctx: &egui::Context) {
             }
             if let Some((done, total)) = reread {
                 ui.horizontal(|ui| {
-                    label(ui, t!("OCR re-reading"), 12.5, colors::TEXT);
+                    label(ui, t!("OCR re-reading"), 12.5, colors::text());
                     progress_bar(ui, done, total, t!("pages"));
                     if outline(ui, t!("Cancel")).clicked() {
                         app.cancel_ocr_reread();
@@ -3913,7 +4133,7 @@ fn file_import_progress(app: &mut Papier, ui: &mut egui::Ui) {
             Some(s) if s.files > 1 => t!("Importing · file {number} / {total}", number = s.file, total = s.files),
             _ => t!("Importing").to_string(),
         };
-        label(ui, title, 12.5, colors::TEXT);
+        label(ui, title, 12.5, colors::text());
         match &state {
             Some(s) if s.pages > 0 => {
                 progress_bar(ui, s.page, s.pages, t!("pages"));
@@ -3945,15 +4165,15 @@ fn progress_bar(ui: &mut egui::Ui, done: usize, total: usize, prefix: &str) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(320.0, 12.0), egui::Sense::hover());
         let painter = ui.painter();
-        painter.rect(rect, 6.0, colors::PRIMARY_PALE, egui::Stroke::new(1.0_f32, colors::BORDER), egui::StrokeKind::Inside);
+        painter.rect(rect, 6.0, colors::primary_pale(), egui::Stroke::new(1.0_f32, colors::border()), egui::StrokeKind::Inside);
         if fraction > 0.0 {
             let mut filled = rect;
             filled.set_width((rect.width() * fraction).max(12.0));
-            painter.rect_filled(filled, 6.0, colors::PRIMARY);
+            painter.rect_filled(filled, 6.0, colors::primary());
         }
         ui.add_space(8.0);
         let prefix = if prefix.is_empty() { String::new() } else { format!("{prefix} ") };
-        label(ui, format!("{prefix}{done} / {total} · {:.0} %", fraction * 100.0), 12.5, colors::TEXT);
+        label(ui, format!("{prefix}{done} / {total} · {:.0} %", fraction * 100.0), 12.5, colors::text());
     });
 }
 
@@ -4100,14 +4320,14 @@ fn crop_canvas(app: &mut Papier, ui: &mut egui::Ui, rect: Rect, area: Rect, resp
     painter.rect_filled(Rect::from_min_max(egui::Pos2::new(rect.min.x, shown.bottom()), rect.max), 0.0, veil);
     painter.rect_filled(Rect::from_min_max(egui::Pos2::new(rect.min.x, shown.top()), egui::Pos2::new(shown.left(), shown.bottom())), 0.0, veil);
     painter.rect_filled(Rect::from_min_max(egui::Pos2::new(shown.right(), shown.top()), egui::Pos2::new(rect.max.x, shown.bottom())), 0.0, veil);
-    painter.rect_stroke(shown, 0.0, Stroke::new(2.0_f32, colors::PRIMARY), StrokeKind::Middle);
+    painter.rect_stroke(shown, 0.0, Stroke::new(2.0_f32, colors::primary()), StrokeKind::Middle);
     for (x, y) in [
         (shown.left(), shown.top()), (shown.center().x, shown.top()), (shown.right(), shown.top()),
         (shown.left(), shown.center().y), (shown.right(), shown.center().y),
         (shown.left(), shown.bottom()), (shown.center().x, shown.bottom()), (shown.right(), shown.bottom()),
     ] {
         let handle = Rect::from_center_size(egui::Pos2::new(x, y), Vec2::splat(12.0));
-        painter.rect(handle, 1.5, Color32::WHITE, Stroke::new(1.5_f32, colors::PRIMARY), StrokeKind::Middle);
+        painter.rect(handle, 1.5, Color32::WHITE, Stroke::new(1.5_f32, colors::primary()), StrokeKind::Middle);
     }
     // Curseur adapté à l'action possible.
     if let Some(p) = response.hover_pos() {
@@ -4134,12 +4354,12 @@ fn update_banner(app: &mut Papier, ctx: &egui::Context) {
     egui::TopBottomPanel::top("update_banner")
         .frame(
             Frame::NONE
-                .fill(colors::SIDEBAR)
+                .fill(colors::sidebar())
                 .inner_margin(Margin::symmetric(26, 8)),
         )
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                label(ui, t!("Papier {version} is available.", version = found.version), 13.0, colors::TEXT);
+                label(ui, t!("Papier {version} is available.", version = found.version), 13.0, colors::text());
                 if let Some(notes) = &found.notes {
                     let first = notes.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
                     if !first.is_empty() {
@@ -4184,7 +4404,7 @@ fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], u
                 Align2::RIGHT_TOP,
                 t!("Locating the words…"),
                 FontId::proportional(11.0),
-                colors::MUTED,
+                colors::muted(),
             );
         }
         return;
@@ -4203,7 +4423,7 @@ fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], u
             Align2::RIGHT_TOP,
             message,
             FontId::proportional(11.0),
-            colors::MUTED,
+            colors::muted(),
         );
         return;
     }
@@ -4214,7 +4434,7 @@ fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], u
                 page_rect.min + Vec2::new(x1 * page_rect.width(), y1 * page_rect.height()),
             )
             .expand(3.0);
-            ui.painter().rect_stroke(rect, 2.0, Stroke::new(2.0_f32, colors::SEARCH_HIT), StrokeKind::Outside);
+            ui.painter().rect_stroke(rect, 2.0, Stroke::new(2.0_f32, colors::search_hit()), StrokeKind::Outside);
         }
     }
 }
@@ -4258,8 +4478,8 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
         .default_width(width)
         .frame(
             Frame::window(&ctx.style())
-                .fill(Color32::WHITE)
-                .stroke(Stroke::new(1.0_f32, colors::BORDER))
+                .fill(colors::surface())
+                .stroke(Stroke::new(1.0_f32, colors::border()))
                 .shadow(egui::Shadow {
                     offset: [0, 8],
                     blur: 24,
@@ -4271,7 +4491,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
         )
         .show(ctx, |ui| {
             ui.set_width(width - 28.0);
-            label(ui, t!("TAGS"), 10.0, colors::MUTED);
+            label(ui, t!("TAGS"), 10.0, colors::muted());
             space(ui, 4.0);
             if app.tags.is_empty() {
                 muted(ui, t!("No tag yet."));
@@ -4285,7 +4505,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
             ui.horizontal_wrapped(|ui| {
                 for tag in app.tags.clone() {
                     let chosen = app.advanced.tags.contains(&tag.name);
-                    if ui.add(egui::Button::selectable(chosen, egui::RichText::new(&tag.name).color(readable_on(tag_color(&tag), colors::SURFACE)))).clicked() {
+                    if ui.add(egui::Button::selectable(chosen, egui::RichText::new(&tag.name).color(readable_on(tag_color(&tag), colors::surface())))).clicked() {
                         if chosen {
                             app.advanced.tags.retain(|name| name != &tag.name);
                         } else {
@@ -4300,7 +4520,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 ui.radio_value(&mut app.advanced.all_tags, false, t!("at least one"));
             });
             space(ui, 8.0);
-            label(ui, t!("KEYWORDS"), 10.0, colors::MUTED);
+            label(ui, t!("KEYWORDS"), 10.0, colors::muted());
             space(ui, 4.0);
             field(ui, &mut app.advanced.words, t!("contract job \"user guide\""));
             ui.horizontal(|ui| {
@@ -4308,7 +4528,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 ui.radio_value(&mut app.advanced.all_words, false, t!("at least one (OR)"));
             });
             space(ui, 8.0);
-            label(ui, t!("EXCLUDE"), 10.0, colors::MUTED);
+            label(ui, t!("EXCLUDE"), 10.0, colors::muted());
             space(ui, 4.0);
             let exclude = field(ui, &mut app.advanced.exclude, t!("draft"));
             space(ui, 10.0);
@@ -4353,7 +4573,7 @@ fn color_picker(ui: &mut egui::Ui, selected: &mut String) {
                 rect.center(),
                 if chosen { 10.0 } else { 8.0 },
                 hex(&color),
-                if chosen { Stroke::new(2.0_f32, colors::TEXT) } else { Stroke::NONE },
+                if chosen { Stroke::new(2.0_f32, colors::text()) } else { Stroke::NONE },
             );
             if response.clicked() {
                 *selected = color;
@@ -4364,7 +4584,7 @@ fn color_picker(ui: &mut egui::Ui, selected: &mut String) {
 
 /// Fenêtre « Gérer les étiquettes » : créer, modifier (nom, couleur), supprimer.
 fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
-    label(ui, t!("NEW TAG"), 10.0, colors::MUTED);
+    label(ui, t!("NEW TAG"), 10.0, colors::muted());
     space(ui, 8.0);
     let mut new_color = PALETTE[app.tag_color % PALETTE.len()].to_string();
     let name = ui.add(
@@ -4398,7 +4618,7 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
     space(ui, 18.0);
     line(ui);
     space(ui, 14.0);
-    label(ui, t!("EXISTING TAGS"), 10.0, colors::MUTED);
+    label(ui, t!("EXISTING TAGS"), 10.0, colors::muted());
     space(ui, 6.0);
     if app.tags.is_empty() {
         muted(ui, t!("No tag yet."));
@@ -4467,7 +4687,7 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 let (dot, _) = ui.allocate_exact_size(Vec2::new(14.0, 20.0), Sense::hover());
                 ui.painter().circle(dot.center(), 5.0, tag_color(&tag), Stroke::NONE);
-                label(ui, &tag.name, 13.0, colors::TEXT);
+                label(ui, &tag.name, 13.0, colors::text());
                 muted(ui, format!("· {count}"));
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if subtle(ui, t!("Delete")).clicked() {
@@ -4534,7 +4754,7 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
         let text = format!("{}  {}", membership_mark(count, ids.len()), collection.name);
         if ui
             .add(
-                egui::Button::new(egui::RichText::new(text).color(readable_on(color, colors::SURFACE)).size(13.0))
+                egui::Button::new(egui::RichText::new(text).color(readable_on(color, colors::surface())).size(13.0))
                     .fill(if inside { color.gamma_multiply(0.12) } else { Color32::TRANSPARENT })
                     .min_size(Vec2::new(ui.available_width(), 34.0)),
             )
@@ -4548,7 +4768,7 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
     space(ui, 18.0);
     line(ui);
     space(ui, 15.0);
-    label(ui, t!("NEW COLLECTION"), 10.0, colors::MUTED);
+    label(ui, t!("NEW COLLECTION"), 10.0, colors::muted());
     space(ui, 10.0);
     let field = ui.add(
         egui::TextEdit::singleline(&mut app.collection_draft)
@@ -4585,7 +4805,7 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
 }
 
 fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
-    label(ui, t!("NEW COLLECTION"), 10.0, colors::MUTED);
+    label(ui, t!("NEW COLLECTION"), 10.0, colors::muted());
     space(ui, 8.0);
     let mut new_color = PALETTE[app.collection_color % PALETTE.len()].to_string();
     let name = ui.add(
@@ -4620,7 +4840,7 @@ fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
     space(ui, 18.0);
     line(ui);
     space(ui, 14.0);
-    label(ui, t!("EXISTING COLLECTIONS"), 10.0, colors::MUTED);
+    label(ui, t!("EXISTING COLLECTIONS"), 10.0, colors::muted());
     space(ui, 6.0);
     if app.collections.is_empty() {
         muted(ui, t!("No collection yet."));
@@ -4691,7 +4911,7 @@ fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
                     Stroke::NONE,
                     StrokeKind::Inside,
                 );
-                label(ui, &collection.name, 13.0, colors::TEXT);
+                label(ui, &collection.name, 13.0, colors::text());
                 muted(ui, format!("· {count}"));
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if subtle(ui, t!("Delete")).clicked() {
@@ -4777,7 +4997,7 @@ fn merge_dialog(app: &mut Papier, ctx: &egui::Context) {
                         ui.painter().circle_filled(
                             egui::pos2(grip.left() + 3.0 + column as f32 * 5.0, grip.center().y - 5.0 + line as f32 * 5.0),
                             1.4,
-                            colors::MUTED,
+                            colors::muted(),
                         );
                     }
                 }
@@ -4789,7 +5009,7 @@ fn merge_dialog(app: &mut Papier, ctx: &egui::Context) {
                     page_count(pages)
                 ))
                 .size(12.5)
-                .color(if index == 0 { colors::PRIMARY_DARK } else { colors::TEXT });
+                .color(if index == 0 { colors::primary_dark() } else { colors::text() });
                 let title_response = ui.add(egui::Label::new(text).selectable(false).sense(Sense::click_and_drag()));
                 for response in [&grip_response, &title_response] {
                     if response.hovered() && moving.is_none() {
@@ -4807,7 +5027,7 @@ fn merge_dialog(app: &mut Papier, ctx: &egui::Context) {
             if let (Some(pointer), Some(first)) = (pointer, rows.first()) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 if let Some(r) = rows.get(from) {
-                    ui.painter().rect_filled(r.expand(1.0), 3.0, colors::PRIMARY.gamma_multiply(0.12));
+                    ui.painter().rect_filled(r.expand(1.0), 3.0, colors::primary().gamma_multiply(0.12));
                 }
                 let slot = rows.iter().position(|r| pointer.y < r.center().y).unwrap_or(rows.len());
                 let line_y = match rows.get(slot) {
@@ -4816,7 +5036,7 @@ fn merge_dialog(app: &mut Papier, ctx: &egui::Context) {
                 };
                 ui.painter().line_segment(
                     [egui::pos2(first.left(), line_y), egui::pos2(rows.iter().map(|r| r.right()).fold(first.right(), f32::max), line_y)],
-                    Stroke::new(3.0_f32, colors::PRIMARY),
+                    Stroke::new(3.0_f32, colors::primary()),
                 );
                 if !down {
                     moving = None;
