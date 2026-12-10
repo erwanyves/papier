@@ -1713,6 +1713,16 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
                     app.side_tab = SideTab::Documents;
                     app.page_index = 0;
                 }
+                response.context_menu(|ui| {
+                    if ui.button(t!("Convert into a tag…")).clicked() {
+                        app.collection_management = true;
+                        app.collection_convert = Some(collection.id.clone());
+                        app.collection_edit = None;
+                        app.collection_delete = None;
+                        app.convert_keep = false;
+                        ui.close();
+                    }
+                });
             }
             space(ui, 24.0);
             if app.collections.is_empty() {
@@ -1813,6 +1823,16 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
             FontId::proportional(11.0),
             colors::muted(),
         );
+        response.context_menu(|ui| {
+            if ui.button(t!("Convert into a collection…")).clicked() {
+                app.tag_management = true;
+                app.tag_convert = Some(tag.id.clone());
+                app.tag_edit = None;
+                app.tag_delete = None;
+                app.convert_keep = false;
+                ui.close();
+            }
+        });
         if response.clicked() {
             app.tag_filter = if selected { None } else { Some(tag.id) };
             app.side_tab = SideTab::Documents;
@@ -3403,6 +3423,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             app.collection_management = false;
             app.collection_edit = None;
             app.collection_delete = None;
+            app.collection_convert = None;
         }
     }
     if app.tag_management {
@@ -3412,6 +3433,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             app.tag_management = false;
             app.tag_edit = None;
             app.tag_delete = None;
+            app.tag_convert = None;
         }
     }
     if !app.merge_order.is_empty() {
@@ -4654,8 +4676,11 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
         let count = app.documents.iter().filter(|d| d.tags.iter().any(|t| t.id == tag.id)).count();
         let editing = app.tag_edit.as_ref().is_some_and(|(id, _, _)| id == &tag.id);
         let confirming = app.tag_delete.as_deref() == Some(tag.id.as_str());
+        let converting = app.tag_convert.as_deref() == Some(tag.id.as_str());
         space(ui, 6.0);
-        if editing {
+        if converting {
+            tag_conversion(app, ui, &tag, count);
+        } else if editing {
             let Some((_, name, color)) = app.tag_edit.as_mut() else { continue };
             let field = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
             space(ui, 6.0);
@@ -4720,10 +4745,21 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
                     if subtle(ui, t!("Delete")).clicked() {
                         app.tag_delete = Some(tag.id.clone());
                         app.tag_edit = None;
+                        app.tag_convert = None;
                     }
                     if subtle(ui, t!("Edit")).clicked() {
                         app.tag_edit = Some((tag.id.clone(), tag.name.clone(), tag.color.clone()));
                         app.tag_delete = None;
+                        app.tag_convert = None;
+                    }
+                    if subtle(ui, t!("→ Collection"))
+                        .on_hover_text(t!("Convert this tag into a collection"))
+                        .clicked()
+                    {
+                        app.tag_convert = Some(tag.id.clone());
+                        app.tag_edit = None;
+                        app.tag_delete = None;
+                        app.convert_keep = false;
                     }
                 });
             });
@@ -4733,6 +4769,64 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
     }
     space(ui, 14.0);
     muted(ui, t!("Deleting a tag deletes no document. Giving a tag the name of another one merges them."));
+}
+
+/// Confirmation « étiquette → collection », avec ce qui va se passer.
+fn tag_conversion(app: &mut Papier, ui: &mut egui::Ui, tag: &crate::model::Tag, count: usize) {
+    let existing = app.collections.iter().find(|c| c.name.eq_ignore_ascii_case(tag.name.trim())).cloned();
+    match &existing {
+        Some(collection) => {
+            let already = app
+                .documents
+                .iter()
+                .filter(|d| d.tags.iter().any(|t| t.id == tag.id) && d.collections.iter().any(|c| c.id == collection.id))
+                .count();
+            muted(ui, t!("A collection “{name}” already exists: the {count} document(s) tagged “{tag}” will join it ({already} already in it).", name = collection.name, count = count, tag = tag.name, already = already));
+        }
+        None => muted(ui, t!("Convert “{name}” into a collection: a collection with the same name and color will group its {count} document(s).", name = tag.name, count = count)),
+    }
+    space(ui, 6.0);
+    ui.checkbox(&mut app.convert_keep, t!("Also keep the tag on the documents"));
+    space(ui, 6.0);
+    ui.horizontal(|ui| {
+        if primary(ui, t!("Convert"), true).clicked() {
+            let keep = app.convert_keep;
+            app.tag_convert = None;
+            app.convert_tag(&tag.id, keep);
+        }
+        if outline(ui, t!("Cancel")).clicked() {
+            app.tag_convert = None;
+        }
+    });
+}
+
+/// Confirmation « collection → étiquette », avec ce qui va se passer.
+fn collection_conversion(app: &mut Papier, ui: &mut egui::Ui, collection: &crate::model::Collection, count: usize) {
+    let existing = app.tags.iter().find(|t| t.name.eq_ignore_ascii_case(collection.name.trim())).cloned();
+    match &existing {
+        Some(tag) => {
+            let already = app
+                .documents
+                .iter()
+                .filter(|d| d.collections.iter().any(|c| c.id == collection.id) && d.tags.iter().any(|t| t.id == tag.id))
+                .count();
+            muted(ui, t!("A tag “{name}” already exists: it will be put on the {count} document(s) of the collection ({already} already have it).", name = tag.name, count = count, already = already));
+        }
+        None => muted(ui, t!("Convert “{name}” into a tag: a tag with the same name and color will be put on its {count} document(s).", name = collection.name, count = count)),
+    }
+    space(ui, 6.0);
+    ui.checkbox(&mut app.convert_keep, t!("Also keep the collection"));
+    space(ui, 6.0);
+    ui.horizontal(|ui| {
+        if primary(ui, t!("Convert"), true).clicked() {
+            let keep = app.convert_keep;
+            app.collection_convert = None;
+            app.convert_collection(&collection.id, keep);
+        }
+        if outline(ui, t!("Cancel")).clicked() {
+            app.collection_convert = None;
+        }
+    });
 }
 
 /// Documents visés par une action sur `doc_id` : toute la sélection multiple
@@ -4880,8 +4974,11 @@ fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
             .count();
         let editing = app.collection_edit.as_ref().is_some_and(|(id, _, _)| id == &collection.id);
         let confirming = app.collection_delete.as_deref() == Some(collection.id.as_str());
+        let converting = app.collection_convert.as_deref() == Some(collection.id.as_str());
         space(ui, 6.0);
-        if editing {
+        if converting {
+            collection_conversion(app, ui, &collection, count);
+        } else if editing {
             let Some((_, name, color)) = app.collection_edit.as_mut() else { continue };
             let field = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
             space(ui, 6.0);
@@ -4944,11 +5041,22 @@ fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
                     if subtle(ui, t!("Delete")).clicked() {
                         app.collection_delete = Some(collection.id.clone());
                         app.collection_edit = None;
+                        app.collection_convert = None;
                     }
                     if subtle(ui, t!("Edit")).clicked() {
                         app.collection_edit =
                             Some((collection.id.clone(), collection.name.clone(), collection.color.clone()));
                         app.collection_delete = None;
+                        app.collection_convert = None;
+                    }
+                    if subtle(ui, t!("→ Tag"))
+                        .on_hover_text(t!("Convert this collection into a tag"))
+                        .clicked()
+                    {
+                        app.collection_convert = Some(collection.id.clone());
+                        app.collection_edit = None;
+                        app.collection_delete = None;
+                        app.convert_keep = false;
                     }
                 });
             });
@@ -4958,6 +5066,8 @@ fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {
     }
     space(ui, 14.0);
     muted(ui, t!("Deleting a collection deletes no document and no tag. A document can belong to several collections."));
+    space(ui, 6.0);
+    muted(ui, t!("“→ Tag” turns a collection into a tag put on its documents; “→ Collection”, in Manage tags, does the opposite."));
 }
 
 #[cfg(test)]

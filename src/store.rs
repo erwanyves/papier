@@ -677,6 +677,59 @@ impl Store {
         Ok(())
     }
 
+    /// Transforme une étiquette en collection du même nom et de la même
+    /// couleur : ses documents y sont ajoutés. Si une collection porte déjà ce
+    /// nom, les documents la rejoignent. L'étiquette est supprimée sauf si
+    /// `keep_tag`. Renvoie la collection et le nombre de documents ajoutés.
+    pub fn convert_tag_to_collection(&self, tag_id: &str, keep_tag: bool) -> Result<(Collection, usize)> {
+        let (name, color): (String, String) = self
+            .conn
+            .query_row("SELECT name,color FROM tags WHERE id=?1", [tag_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?
+            .ok_or_else(|| anyhow::anyhow!(crate::t!("This tag no longer exists.")))?;
+        let transaction = self.conn.unchecked_transaction()?;
+        let collection = self.create_collection(&name, &color)?;
+        let added = transaction.execute(
+            "INSERT OR IGNORE INTO collection_documents(collection_id,document_id,added_at)
+            SELECT ?1,document_id,?2 FROM document_tags WHERE tag_id=?3",
+            params![collection.id, Utc::now().to_rfc3339(), tag_id],
+        )?;
+        if !keep_tag {
+            transaction.execute("DELETE FROM document_tags WHERE tag_id=?1", [tag_id])?;
+            transaction.execute("DELETE FROM tags WHERE id=?1", [tag_id])?;
+        }
+        transaction.commit()?;
+        Ok((collection, added))
+    }
+
+    /// Transforme une collection en étiquette du même nom et de la même
+    /// couleur, posée sur tous ses documents. Si une étiquette porte déjà ce
+    /// nom, c'est elle qui est posée. La collection est supprimée sauf si
+    /// `keep_collection`. Renvoie l'étiquette et le nombre de documents qui
+    /// l'ont reçue.
+    pub fn convert_collection_to_tag(&self, collection_id: &str, keep_collection: bool) -> Result<(Tag, usize)> {
+        let (name, color): (String, String) = self
+            .conn
+            .query_row("SELECT name,color FROM collections WHERE id=?1", [collection_id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?
+            .ok_or_else(|| anyhow::anyhow!(crate::t!("This collection no longer exists.")))?;
+        let transaction = self.conn.unchecked_transaction()?;
+        let tag = self.create_tag(&name, &color)?;
+        let added = transaction.execute(
+            "INSERT OR IGNORE INTO document_tags(document_id,tag_id)
+            SELECT document_id,?1 FROM collection_documents WHERE collection_id=?2",
+            params![tag.id, collection_id],
+        )?;
+        if !keep_collection {
+            transaction.execute("DELETE FROM collection_documents WHERE collection_id=?1", [collection_id])?;
+            transaction.execute("DELETE FROM collections WHERE id=?1", [collection_id])?;
+        }
+        transaction.commit()?;
+        Ok((tag, added))
+    }
+
     pub fn save_page_image(
         &self,
         doc: &Document,
@@ -808,6 +861,54 @@ mod tests {
         drop(store);
         let reopened = super::Store::open(dir.path().to_path_buf()).unwrap();
         assert_eq!(reopened.all_collections().unwrap()[0].name, "Impôts 2025");
+    }
+
+    #[test]
+    fn tags_and_collections_convert_into_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = super::Store::open(dir.path().to_path_buf()).unwrap();
+        let maison = store.create_tag("Maison", "4C8B78").unwrap();
+        let mut ids = Vec::new();
+        for titre in ["Plan", "Devis toiture", "Facture"] {
+            let doc = store.new_document(titre).unwrap();
+            ids.push(doc.id);
+        }
+        store.set_tag_on_documents(&maison, &ids[..2], true).unwrap();
+        let get = |id: &str| store.documents().unwrap().into_iter().find(|d| d.id == id).unwrap();
+
+        // Étiquette → collection : même nom, même couleur, étiquette retirée.
+        let (collection, added) = store.convert_tag_to_collection(&maison.id, false).unwrap();
+        assert_eq!((collection.name.as_str(), collection.color.as_str(), added), ("Maison", "4C8B78", 2));
+        assert!(store.all_tags().unwrap().is_empty());
+        assert!(get(&ids[0]).tags.is_empty());
+        assert_eq!(get(&ids[1]).collections[0].id, collection.id);
+        assert!(get(&ids[2]).collections.is_empty());
+
+        // Collection → étiquette, en gardant la collection ; une étiquette du
+        // même nom (casse ignorée) est réutilisée.
+        store.add_to_collection(&collection.id, &[ids[2].clone()]).unwrap();
+        let existante = store.create_tag("maison", "000000").unwrap();
+        store.set_tag_on_documents(&existante, &[ids[2].clone()], true).unwrap();
+        let (tag, added) = store.convert_collection_to_tag(&collection.id, true).unwrap();
+        assert_eq!((tag.id.as_str(), added), (existante.id.as_str(), 2));
+        assert_eq!(store.all_tags().unwrap().len(), 1);
+        assert!(ids.iter().all(|id| get(id).tags.len() == 1));
+        assert_eq!(store.all_collections().unwrap().len(), 1);
+
+        // Puis sans la garder : la collection disparaît, pas les documents.
+        store.convert_collection_to_tag(&collection.id, false).unwrap();
+        assert!(store.all_collections().unwrap().is_empty());
+        assert_eq!(store.documents().unwrap().len(), 3);
+
+        // Vers une collection existante : les documents la rejoignent.
+        let travaux = store.create_collection("Travaux", "B39654").unwrap();
+        store.add_to_collection(&travaux.id, &[ids[0].clone()]).unwrap();
+        let etiquette = store.create_tag("travaux", "6B7C93").unwrap();
+        store.set_tag_on_documents(&etiquette, &ids, true).unwrap();
+        let (cible, added) = store.convert_tag_to_collection(&etiquette.id, true).unwrap();
+        assert_eq!((cible.id.as_str(), added), (travaux.id.as_str(), 2));
+        assert_eq!(store.all_tags().unwrap().len(), 2);
+        assert!(store.convert_tag_to_collection("inconnue", false).is_err());
     }
 
     #[test]

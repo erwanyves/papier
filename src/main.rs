@@ -172,6 +172,12 @@ pub struct Papier {
     pub collection_edit: Option<(String, String, String)>,
     /// Collection dont la suppression attend confirmation.
     pub collection_delete: Option<String>,
+    /// Étiquette dont la conversion en collection attend confirmation.
+    pub tag_convert: Option<String>,
+    /// Collection dont la conversion en étiquette attend confirmation.
+    pub collection_convert: Option<String>,
+    /// Conversion : garder aussi l'étiquette ou la collection d'origine.
+    pub convert_keep: bool,
     pub scan_modal: bool,
     pub scan_test: bool,
     pub scan_ui_test: bool,
@@ -457,6 +463,9 @@ impl Papier {
             collection_color: 0,
             collection_edit: None,
             collection_delete: None,
+            tag_convert: None,
+            collection_convert: None,
+            convert_keep: false,
             scan_modal: false,
             scan_test: false,
             scan_ui_test: false,
@@ -1047,6 +1056,53 @@ impl Papier {
             if !self.collections.iter().any(|c| &c.id == filter) {
                 self.collection_filter = None;
             }
+        }
+    }
+
+    /// Transforme une étiquette en collection. Si la liste était filtrée sur
+    /// cette étiquette et qu'elle disparaît, elle est limitée à la collection.
+    pub fn convert_tag(&mut self, tag_id: &str, keep: bool) {
+        let name = self.tags.iter().find(|t| t.id == tag_id).map(|t| t.name.clone()).unwrap_or_default();
+        match self.store.convert_tag_to_collection(tag_id, keep) {
+            Ok((collection, added)) => {
+                let filtered = self.tag_filter.as_deref() == Some(tag_id);
+                self.reload_collections();
+                self.reload_tags();
+                if filtered && !keep {
+                    self.collection_filter = Some(collection.id.clone());
+                }
+                self.notify(
+                    t!("Tag “{name}” converted into the collection “{collection}” ({count} document(s) added).", name = name, collection = collection.name, count = added),
+                    false,
+                );
+            }
+            Err(error) => self.notify(t!("Could not convert: {error}", error = error), true),
+        }
+    }
+
+    /// Transforme une collection en étiquette. Si la liste était limitée à
+    /// cette collection et qu'elle disparaît, elle est filtrée sur l'étiquette.
+    pub fn convert_collection(&mut self, collection_id: &str, keep: bool) {
+        let name = self
+            .collections
+            .iter()
+            .find(|c| c.id == collection_id)
+            .map(|c| c.name.clone())
+            .unwrap_or_default();
+        match self.store.convert_collection_to_tag(collection_id, keep) {
+            Ok((tag, added)) => {
+                let filtered = self.collection_filter.as_deref() == Some(collection_id);
+                self.reload_tags();
+                self.reload_collections();
+                if filtered && !keep {
+                    self.tag_filter = Some(tag.id.clone());
+                }
+                self.notify(
+                    t!("Collection “{name}” converted into the tag “{tag}” (put on {count} document(s)).", name = name, tag = tag.name, count = added),
+                    false,
+                );
+            }
+            Err(error) => self.notify(t!("Could not convert: {error}", error = error), true),
         }
     }
 

@@ -7,6 +7,90 @@
 
 # src/ui.rs
 
+en: Convert into a tag…
+fr: Transformer en étiquette…
+de: In ein Etikett umwandeln…
+es: Convertir en etiqueta…
+it: Trasforma in etichetta…
+
+en: Convert into a collection…
+fr: Transformer en collection…
+de: In eine Sammlung umwandeln…
+es: Convertir en colección…
+it: Trasforma in raccolta…
+
+en: → Collection
+fr: → Collection
+de: → Sammlung
+es: → Colección
+it: → Raccolta
+
+en: → Tag
+fr: → Étiquette
+de: → Etikett
+es: → Etiqueta
+it: → Etichetta
+
+en: Convert this tag into a collection
+fr: Transformer cette étiquette en collection
+de: Dieses Etikett in eine Sammlung umwandeln
+es: Convertir esta etiqueta en colección
+it: Trasforma questa etichetta in raccolta
+
+en: Convert this collection into a tag
+fr: Transformer cette collection en étiquette
+de: Diese Sammlung in ein Etikett umwandeln
+es: Convertir esta colección en etiqueta
+it: Trasforma questa raccolta in etichetta
+
+en: A collection “{name}” already exists: the {count} document(s) tagged “{tag}” will join it ({already} already in it).
+fr: Une collection « {name} » existe déjà : les {count} document(s) étiqueté(s) « {tag} » la rejoindront ({already} y sont déjà).
+de: Eine Sammlung „{name}“ existiert bereits: Die {count} Dokument(e) mit dem Etikett „{tag}“ werden ihr hinzugefügt ({already} sind schon darin).
+es: Ya existe una colección «{name}»: los {count} documento(s) con la etiqueta «{tag}» se añadirán a ella ({already} ya están).
+it: Esiste già una raccolta «{name}»: i {count} documento/i con l'etichetta «{tag}» vi saranno aggiunti ({already} ci sono già).
+
+en: Convert “{name}” into a collection: a collection with the same name and color will group its {count} document(s).
+fr: Transformer « {name} » en collection : une collection de même nom et de même couleur regroupera ses {count} document(s).
+de: „{name}“ in eine Sammlung umwandeln: Eine Sammlung mit gleichem Namen und gleicher Farbe fasst seine {count} Dokument(e) zusammen.
+es: Convertir «{name}» en colección: una colección con el mismo nombre y color agrupará sus {count} documento(s).
+it: Trasformare «{name}» in raccolta: una raccolta con lo stesso nome e colore riunirà i suoi {count} documento/i.
+
+en: Also keep the tag on the documents
+fr: Garder aussi l’étiquette sur les documents
+de: Das Etikett auch auf den Dokumenten behalten
+es: Conservar también la etiqueta en los documentos
+it: Mantieni anche l'etichetta sui documenti
+
+en: Convert
+fr: Transformer
+de: Umwandeln
+es: Convertir
+it: Trasforma
+
+en: A tag “{name}” already exists: it will be put on the {count} document(s) of the collection ({already} already have it).
+fr: Une étiquette « {name} » existe déjà : elle sera posée sur les {count} document(s) de la collection ({already} l’ont déjà).
+de: Ein Etikett „{name}“ existiert bereits: Es wird an die {count} Dokument(e) der Sammlung vergeben ({already} haben es schon).
+es: Ya existe una etiqueta «{name}»: se pondrá en los {count} documento(s) de la colección ({already} ya la tienen).
+it: Esiste già un'etichetta «{name}»: sarà applicata ai {count} documento/i della raccolta ({already} l'hanno già).
+
+en: Convert “{name}” into a tag: a tag with the same name and color will be put on its {count} document(s).
+fr: Transformer « {name} » en étiquette : une étiquette de même nom et de même couleur sera posée sur ses {count} document(s).
+de: „{name}“ in ein Etikett umwandeln: Ein Etikett mit gleichem Namen und gleicher Farbe wird an ihre {count} Dokument(e) vergeben.
+es: Convertir «{name}» en etiqueta: una etiqueta con el mismo nombre y color se pondrá en sus {count} documento(s).
+it: Trasformare «{name}» in etichetta: un'etichetta con lo stesso nome e colore sarà applicata ai suoi {count} documento/i.
+
+en: Also keep the collection
+fr: Garder aussi la collection
+de: Die Sammlung auch behalten
+es: Conservar también la colección
+it: Mantieni anche la raccolta
+
+en: “→ Tag” turns a collection into a tag put on its documents; “→ Collection”, in Manage tags, does the opposite.
+fr: « → Étiquette » transforme une collection en étiquette posée sur ses documents ; « → Collection », dans Gérer les étiquettes, fait l’inverse.
+de: „→ Etikett“ wandelt eine Sammlung in ein Etikett auf ihren Dokumenten um; „→ Sammlung“ unter Etiketten verwalten macht das Umgekehrte.
+es: «→ Etiqueta» convierte una colección en una etiqueta puesta en sus documentos; «→ Colección», en Gestionar las etiquetas, hace lo contrario.
+it: «→ Etichetta» trasforma una raccolta in un'etichetta applicata ai suoi documenti; «→ Raccolta», in Gestisci le etichette, fa il contrario.
+
 en: Versions
 fr: Versions
 de: Versionen
@@ -2477,6 +2561,24 @@ it: Unisci
 
 # src/main.rs
 
+en: Tag “{name}” converted into the collection “{collection}” ({count} document(s) added).
+fr: Étiquette « {name} » transformée en collection « {collection} » ({count} document(s) ajouté(s)).
+de: Etikett „{name}“ in die Sammlung „{collection}“ umgewandelt ({count} Dokument(e) hinzugefügt).
+es: Etiqueta «{name}» convertida en la colección «{collection}» ({count} documento(s) añadido(s)).
+it: Etichetta «{name}» trasformata nella raccolta «{collection}» ({count} documento/i aggiunto/i).
+
+en: Collection “{name}” converted into the tag “{tag}” (put on {count} document(s)).
+fr: Collection « {name} » transformée en étiquette « {tag} » (posée sur {count} document(s)).
+de: Sammlung „{name}“ in das Etikett „{tag}“ umgewandelt (an {count} Dokument(e) vergeben).
+es: Colección «{name}» convertida en la etiqueta «{tag}» (puesta en {count} documento(s)).
+it: Raccolta «{name}» trasformata nell'etichetta «{tag}» (applicata a {count} documento/i).
+
+en: Could not convert: {error}
+fr: Transformation impossible : {error}
+de: Umwandlung nicht möglich: {error}
+es: No se pudo convertir: {error}
+it: Impossibile trasformare: {error}
+
 en: database not found
 fr: base introuvable
 de: Datenbank nicht gefunden
@@ -3476,6 +3578,18 @@ es: {folder} contiene la referencia de otra base de Papier. Elija otra carpeta.
 it: {folder} contiene il riferimento di un altro archivio Papier. Scegli un'altra cartella.
 
 # src/store.rs
+
+en: This tag no longer exists.
+fr: Cette étiquette n’existe plus.
+de: Dieses Etikett existiert nicht mehr.
+es: Esta etiqueta ya no existe.
+it: Questa etichetta non esiste più.
+
+en: This collection no longer exists.
+fr: Cette collection n’existe plus.
+de: Diese Sammlung existiert nicht mehr.
+es: Esta colección ya no existe.
+it: Questa raccolta non esiste più.
 
 en: The tag name is empty.
 fr: Le nom de l’étiquette est vide.
