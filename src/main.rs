@@ -64,6 +64,11 @@ enum Event {
         words: Vec<words::WordBox>,
     },
     UpdateFinished(Result<String, String>),
+    /// Étiquettes à proposer, calculées hors du fil de l'interface.
+    TagSuggestions {
+        results: Vec<(String, papier::suggest::Outcome)>,
+        manual: bool,
+    },
 }
 
 /// Pages relues par « Relecture OCR ».
@@ -165,6 +170,19 @@ pub struct Papier {
     /// Étiquette dont la suppression attend confirmation.
     pub tag_delete: Option<String>,
     pub tag_management: bool,
+    /// Règles d'étiquetage (« si le texte contient… → étiquette »).
+    pub tag_rules: Vec<papier::suggest::Rule>,
+    /// Étiquettes proposées par document, en attente d'un clic.
+    pub tag_suggestions: HashMap<String, Vec<papier::suggest::Suggestion>>,
+    /// Proposer aussi les étiquettes des documents ressemblants.
+    pub suggest_similar: bool,
+    /// Fenêtre « Règles d'étiquetage ».
+    pub rules_window: bool,
+    /// Nouvelle règle en cours de saisie : texte et étiquette choisie.
+    pub rule_draft: String,
+    pub rule_draft_tag: Option<String>,
+    /// Règle en cours de modification.
+    pub rule_edit: Option<papier::suggest::Rule>,
     /// Collection active : liste et recherche limitées à ses documents.
     pub collection_filter: Option<String>,
     /// Résultat du filtre de la liste, recalculé seulement quand il le faut.
@@ -411,6 +429,7 @@ impl Papier {
         platform::set_tesseract_program(settings.tesseract_program.clone());
         let tags = store.all_tags().unwrap_or_default();
         let collections = store.all_collections().unwrap_or_default();
+        let tag_rules = store.tag_rules().unwrap_or_default();
         {
             // Vignettes de pages supprimées : ménage discret en arrière-plan.
             let ids: HashSet<String> = documents
@@ -478,6 +497,13 @@ impl Papier {
             tag_edit: None,
             tag_delete: None,
             tag_management: false,
+            tag_rules,
+            tag_suggestions: HashMap::new(),
+            suggest_similar: settings.suggest_similar,
+            rules_window: false,
+            rule_draft: String::new(),
+            rule_draft_tag: None,
+            rule_edit: None,
             collection_filter: None,
             filter_cache: Default::default(),
             date_editor: None,
@@ -644,6 +670,7 @@ impl Papier {
                 self.tesseract_ready
             },
             tesseract_skipped_version: self.tesseract_skipped_version.clone(),
+            suggest_similar: self.suggest_similar,
         }
         .save();
     }
@@ -1061,6 +1088,7 @@ impl Papier {
     /// Après une modification des étiquettes : listes et documents relus.
     pub fn reload_tags(&mut self) {
         self.tags = self.store.all_tags().unwrap_or_default();
+        self.reload_tag_rules();
         if let Ok(documents) = self.store.documents() {
             self.documents = documents;
         }
@@ -1157,6 +1185,129 @@ impl Papier {
     }
 
     /// Pose ou retire une étiquette sur plusieurs documents.
+    /// Calcule les étiquettes à proposer pour ces documents (après un import,
+    /// un scan ou une reconnaissance du texte). Les règles « sans demander »
+    /// ajoutent leur étiquette tout de suite ; le reste attend un clic.
+    /// `manual` : demandé par l'utilisateur (message même s'il n'y a rien).
+    pub fn suggest_tags(&mut self, ids: &[String], manual: bool) {
+        if ids.is_empty() || (self.tag_rules.is_empty() && !self.suggest_similar && !manual) {
+            return;
+        }
+        // Comparer à toute la base prend du temps sur une grosse base : calcul
+        // dans un fil à part, sur une copie des documents.
+        let documents = self.documents.clone();
+        let tags = self.tags.clone();
+        let rules = self.tag_rules.clone();
+        let learn = self.suggest_similar;
+        let ids = ids.to_vec();
+        let tx = self.events_tx.clone();
+        let repaint = self.egui_context.clone();
+        std::thread::spawn(move || {
+            let suggester = papier::suggest::Suggester::new(&documents, &tags, &rules, learn);
+            let results = ids
+                .into_iter()
+                .filter_map(|id| documents.iter().find(|d| d.id == id).map(|doc| (id, suggester.suggest(doc))))
+                .collect();
+            let _ = tx.send(Event::TagSuggestions { results, manual });
+            repaint.request_repaint();
+        });
+    }
+
+    /// Résultat de `suggest_tags` : règles « sans demander » appliquées, le
+    /// reste proposé au-dessus du document.
+    fn tag_suggestions_ready(&mut self, results: Vec<(String, papier::suggest::Outcome)>, manual: bool) {
+        let mut added: Vec<String> = Vec::new();
+        let mut proposed = 0;
+        for (id, outcome) in results {
+            // Document supprimé pendant le calcul.
+            let Some(doc) = self.documents.iter().find(|d| d.id == id) else { continue };
+            let current: Vec<String> = doc.tags.iter().map(|t| t.id.clone()).collect();
+            let fresh = |s: &papier::suggest::Suggestion| !current.contains(&s.tag.id);
+            if self.read_only.is_none() {
+                for suggestion in outcome.automatic.iter().filter(|s| fresh(s)) {
+                    if self.tags.iter().any(|t| t.id == suggestion.tag.id) {
+                        self.set_tag_on(std::slice::from_ref(&id), &suggestion.tag, true);
+                        if !added.contains(&suggestion.tag.name) {
+                            added.push(suggestion.tag.name.clone());
+                        }
+                    }
+                }
+            }
+            let list: Vec<_> = outcome.proposed.into_iter().filter(|s| fresh(s)).collect();
+            proposed += list.len();
+            if list.is_empty() {
+                self.tag_suggestions.remove(&id);
+            } else {
+                self.tag_suggestions.insert(id, list);
+            }
+        }
+        if !added.is_empty() {
+            self.notify(t!("Tag(s) added by your rules: {names}", names = added.join(", ")), false);
+        } else if manual && proposed == 0 {
+            self.notify(t!("No tag to suggest for this document."), false);
+        }
+    }
+
+    /// Ajoute une étiquette proposée (ou toutes si `tag_id` est `None`).
+    pub fn accept_suggestion(&mut self, document_id: &str, tag_id: Option<&str>) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let Some(list) = self.tag_suggestions.get_mut(document_id) else { return };
+        let chosen: Vec<Tag> = list
+            .iter()
+            .filter(|s| tag_id.is_none_or(|id| s.tag.id == id))
+            .map(|s| s.tag.clone())
+            .collect();
+        list.retain(|s| !chosen.iter().any(|t| t.id == s.tag.id));
+        if list.is_empty() {
+            self.tag_suggestions.remove(document_id);
+        }
+        let ids = [document_id.to_string()];
+        for tag in chosen {
+            // L'étiquette a pu être supprimée entre-temps.
+            if self.tags.iter().any(|t| t.id == tag.id) {
+                self.set_tag_on(&ids, &tag, true);
+            }
+        }
+    }
+
+    pub fn save_suggestion_preference(&mut self) {
+        // Les propositions déjà affichées restent ; seules les prochaines changent.
+        self.persist_preferences();
+    }
+
+    pub fn reload_tag_rules(&mut self) {
+        self.tag_rules = self.store.tag_rules().unwrap_or_default();
+    }
+
+    /// Enregistre une règle (nouvelle ou modifiée).
+    pub fn save_tag_rule(&mut self, rule: &papier::suggest::Rule) -> bool {
+        if self.refuse_in_read_only() {
+            return false;
+        }
+        match self.store.save_tag_rule(rule) {
+            Ok(()) => {
+                self.reload_tag_rules();
+                true
+            }
+            Err(error) => {
+                self.notify(t!("Rule not saved: {error}", error = error), true);
+                false
+            }
+        }
+    }
+
+    pub fn delete_tag_rule(&mut self, id: &str) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        if let Err(error) = self.store.delete_tag_rule(id) {
+            self.notify(t!("Rule not deleted: {error}", error = error), true);
+        }
+        self.reload_tag_rules();
+    }
+
     pub fn set_tag_on(&mut self, document_ids: &[String], tag: &Tag, on: bool) {
         match self.store.set_tag_on_documents(tag, document_ids, on) {
             Ok(()) => {
@@ -2028,10 +2179,12 @@ impl Papier {
                         .iter()
                         .map(|doc| doc.title.clone())
                         .collect::<Vec<_>>();
+                    let ids: Vec<String> = report.documents.iter().map(|d| d.id.clone()).collect();
                     self.documents.splice(0..0, report.documents);
                     if let Some(name) = names.first() {
                         self.notify(t!("New scan imported: {name}", name = name), false);
                     }
+                    self.suggest_tags(&ids, false);
                 }
                 watch_import::WatchEvent::Imported(Err(error)) => self.notify(error, true),
                 watch_import::WatchEvent::Failed(path, error) => self.notify(
@@ -2207,6 +2360,7 @@ impl Papier {
                     self.words_pending.remove(&page);
                     self.page_words.insert(page, Arc::new(words));
                 }
+                Event::TagSuggestions { results, manual } => self.tag_suggestions_ready(results, manual),
                 Event::UpdateFinished(result) => {
                     self.update_installing = false;
                     match result {
@@ -2262,6 +2416,7 @@ impl Papier {
                             self.documents.splice(0..0, docs);
                             self.add_new_to_active_collection(&ids);
                             self.tags = self.store.all_tags().unwrap_or_default();
+                            let suggest_ids = ids.clone();
                             self.notify(
                                 {
                                     let mut message = if failed > 0 {
@@ -2281,6 +2436,8 @@ impl Papier {
                                 },
                                 false,
                             );
+                            // Après le message d'import : celui des règles reste visible.
+                            self.suggest_tags(&suggest_ids, false);
                         }
                         Err(e) => self.notify(e, true),
                     }
@@ -2308,7 +2465,8 @@ impl Papier {
                                     t!("{done} text(s) recognized, {failed} OCR to redo.", done = done, failed = failed)
                                 ),
                                 failed > 0,
-                            )
+                            );
+                            self.suggest_tags(&[document], false);
                         }
                         Err(e) => self.notify(e, true),
                     }
@@ -2322,9 +2480,10 @@ impl Papier {
                             self.last_scanned_doc = Some(doc.id.clone());
                             let id = doc.id.clone();
                             self.documents.insert(0, doc);
-                            self.add_new_to_active_collection(&[id]);
+                            self.add_new_to_active_collection(&[id.clone()]);
                             self.scan_modal = false;
                             self.notify(t!("Document scanned and added to your documents."), false);
+                            self.suggest_tags(&[id], false);
                             if std::env::args().any(|arg| arg == "--scan-test") {
                                 std::process::exit(0);
                             }
@@ -2356,12 +2515,13 @@ impl Papier {
                                 Ok(()) => {
                                     println!("SCAN_RÉUSSI : {} page(s) ajoutée(s)", count);
                                     self.selected = Some(document.clone());
-                                    self.last_scanned_doc = Some(document);
+                                    self.last_scanned_doc = Some(document.clone());
                                     self.scan_modal = false;
                                     self.notify(
                                         t!("{count} scanned page(s) added to the document.", count = count),
                                         false,
                                     );
+                                    self.suggest_tags(std::slice::from_ref(&document), false);
                                 }
                                 Err(e) => {
                                     self.scanner_error = Some(e.clone());
@@ -2430,6 +2590,9 @@ impl Papier {
                         },
                         failure.is_some(),
                     );
+                    if success > 0 {
+                        self.suggest_tags(&[document], false);
+                    }
                 }
                 Event::OcrOneDone {
                     document,

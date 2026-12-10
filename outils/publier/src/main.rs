@@ -859,7 +859,7 @@ impl App {
         let (tx, rx) = channel();
         self.rx = Some(rx);
         self.state = State::Running { step: 0, started: Instant::now() };
-        let label = self.label.trim().to_string();
+        let label = self.label.split_whitespace().collect::<Vec<_>>().join(" ");
         let systems = self.systems;
         let ctx = ctx.clone();
         std::thread::spawn(move || publish(root, version, label, systems, tx, ctx));
@@ -968,8 +968,11 @@ impl eframe::App for App {
                 ui.label("Libellé");
                 ui.add_enabled(
                     !running,
-                    egui::TextEdit::singleline(&mut self.label)
+                    // Plusieurs lignes à l'écran pour un libellé long ; les retours
+                    // à la ligne tapés sont remplacés par des espaces (voir `label`).
+                    egui::TextEdit::multiline(&mut self.label)
                         .hint_text("Ce qui change dans cette version")
+                        .desired_rows(3)
                         .desired_width(f32::INFINITY),
                 );
                 ui.end_row();

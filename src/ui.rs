@@ -601,6 +601,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
         });
     modals(app, ctx);
     more_menu(app, ctx);
+    tag_rules_window(app, ctx);
     ocr_reread_window(app, ctx);
     tesseract_ready_window(app, ctx);
     if !focus {
@@ -983,7 +984,7 @@ fn clear_search_button(ui: &mut egui::Ui, field: Rect) -> egui::Response {
     }
     let color = if response.hovered() { colors::text() } else { colors::muted() };
     let d = 3.5;
-    let stroke = Stroke::new(1.5, color);
+    let stroke = Stroke::new(1.5_f32, color);
     painter.line_segment([center + Vec2::new(-d, -d), center + Vec2::new(d, d)], stroke);
     painter.line_segment([center + Vec2::new(-d, d), center + Vec2::new(d, -d)], stroke);
     response
@@ -1938,6 +1939,13 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
     if outline(ui, t!("Manage tags")).clicked() {
         app.tag_management = true;
     }
+    space(ui, 8.0);
+    if outline(ui, t!("Tagging rules"))
+        .on_hover_text(t!("Tags suggested from the text of new documents"))
+        .clicked()
+    {
+        app.rules_window = true;
+    }
         });
 }
 
@@ -2088,6 +2096,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             ui.ctx().data_mut(|d| d.insert_temp(right_id, width));
         });
     });
+    tag_suggestions_band(app, ui, &doc);
     space(ui, 10.0);
     }
     if doc.pages.is_empty() {
@@ -3854,6 +3863,16 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
             app.more_menu = false;
         }
         space(ui, 8.0);
+        if outline(ui, t!("Suggest tags"))
+            .on_hover_text(t!("From your tagging rules and the similar documents already tagged"))
+            .clicked()
+        {
+            if let Some(id) = app.selected.clone() {
+                app.suggest_tags(&[id], true);
+            }
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
         if outline(ui, t!("Re-read the whole document")).on_hover_text(t!("Keep the new OCR text only if it is more complete")).clicked() {
             app.start_ocr_reread(crate::RereadScope::Selected);
             app.more_menu = false;
@@ -4520,12 +4539,6 @@ fn update_banner(app: &mut Papier, ctx: &egui::Context) {
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 label(ui, t!("Papier {version} is available.", version = found.version), 13.0, colors::text());
-                if let Some(notes) = &found.notes {
-                    let first = notes.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
-                    if !first.is_empty() {
-                        muted(ui, first.trim_start_matches(['#', '-', '*', ' ']).to_string());
-                    }
-                }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if app.update_installing {
                         muted(ui, t!("Downloading and checking…"));
@@ -4543,6 +4556,15 @@ fn update_banner(app: &mut Papier, ctx: &egui::Context) {
                     }
                 });
             });
+            // Ce qui change : sous la ligne des boutons, sur plusieurs lignes
+            // si le texte est long (il débordait de la fenêtre).
+            if let Some(notes) = &found.notes {
+                let first = notes.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+                let first = first.trim_start_matches(['#', '-', '*', ' ']);
+                if !first.is_empty() {
+                    ui.add(egui::Label::new(egui::RichText::new(first).size(12.0).color(colors::muted())).wrap());
+                }
+            }
         });
     match action {
         Some("installer") => app.install_update(),
@@ -5014,6 +5036,237 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
     }
     space(ui, 14.0);
     muted(ui, t!("Deleting a tag deletes no document. Giving a tag the name of another one merges them."));
+    space(ui, 10.0);
+    if subtle(ui, t!("Tagging rules…")).clicked() {
+        app.rules_window = true;
+    }
+}
+
+/// Étiquette proposée : gélule cliquable « + nom ».
+fn suggestion_pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
+    let (background, foreground) = tag_colors(color);
+    let font = FontId::proportional(12.0);
+    let galley = ui.painter().layout_no_wrap(format!("+ {text}"), font, foreground);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x + 20.0, 25.0), Sense::click());
+    let hovered = response.hovered();
+    ui.painter().rect(
+        rect,
+        rect.height() / 2.0,
+        if hovered { tint(color, 0.32) } else { background },
+        Stroke::new(if hovered { 1.5_f32 } else { 1.0_f32 }, tint(color, 0.55)),
+        StrokeKind::Inside,
+    );
+    let position = egui::Pos2::new(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(position, galley, foreground);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Bandeau sous l'en-tête : étiquettes proposées pour ce document, à
+/// ajouter d'un clic (rien n'est ajouté sans ce clic).
+fn tag_suggestions_band(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
+    let Some(list) = app.tag_suggestions.get(&doc.id) else { return };
+    // Étiquettes ajoutées entre-temps à la main : plus rien à proposer.
+    let list: Vec<papier::suggest::Suggestion> = list
+        .iter()
+        .filter(|s| !doc.tags.iter().any(|t| t.id == s.tag.id) && app.tags.iter().any(|t| t.id == s.tag.id))
+        .cloned()
+        .collect();
+    if list.is_empty() {
+        return;
+    }
+    let mut accept: Option<Option<String>> = None;
+    let mut dismiss = false;
+    space(ui, 6.0);
+    Frame::new()
+        .fill(colors::primary_pale())
+        .corner_radius(9.0)
+        .inner_margin(Margin::symmetric(10, 5))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                label(ui, t!("Suggested tags:"), 12.0, colors::muted());
+                for suggestion in &list {
+                    let reason = match &suggestion.reason {
+                        papier::suggest::Reason::Rule(rule) => t!("Your rule: “{rule}”", rule = rule),
+                        papier::suggest::Reason::Similar(count) => {
+                            t!("Carried by {count} similar document(s)", count = count)
+                        }
+                    };
+                    if suggestion_pill(ui, &suggestion.tag.name, tag_color(&suggestion.tag))
+                        .on_hover_text(format!("{reason}\n{}", t!("Click to add this tag.")))
+                        .clicked()
+                    {
+                        accept = Some(Some(suggestion.tag.id.clone()));
+                    }
+                }
+                if list.len() > 1 && subtle(ui, t!("Add all")).clicked() {
+                    accept = Some(None);
+                }
+                if subtle(ui, t!("Ignore")).on_hover_text(t!("Hide these suggestions")).clicked() {
+                    dismiss = true;
+                }
+                if subtle(ui, t!("Rules…")).on_hover_text(t!("Tags suggested from the text of new documents")).clicked() {
+                    app.rules_window = true;
+                }
+            });
+        });
+    if let Some(tag) = accept {
+        app.accept_suggestion(&doc.id, tag.as_deref());
+    } else if dismiss {
+        app.tag_suggestions.remove(&doc.id);
+    }
+}
+
+/// Liste déroulante des étiquettes (pour les règles).
+fn tag_combo(ui: &mut egui::Ui, id: &str, tags: &[crate::model::Tag], selected: &mut Option<String>) {
+    let current = selected
+        .as_ref()
+        .and_then(|id| tags.iter().find(|t| &t.id == id))
+        .map(|t| t.name.clone())
+        .unwrap_or_else(|| t!("Choose a tag").to_string());
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(current)
+        .width(ui.available_width().min(260.0))
+        .show_ui(ui, |ui| {
+            for tag in tags {
+                ui.selectable_value(selected, Some(tag.id.clone()), &tag.name);
+            }
+        });
+}
+
+/// Fenêtre « Règles d'étiquetage » : si le texte d'un nouveau document
+/// correspond, l'étiquette est proposée (ou ajoutée sans demander).
+fn tag_rules_window(app: &mut Papier, ctx: &egui::Context) {
+    if !app.rules_window {
+        return;
+    }
+    let mut open = true;
+    dialog(ctx, t!("Tagging rules"), &mut open, |ui| {
+        muted(ui, t!("When the text of a new document matches a rule, its tag is suggested above the document. Write it like a search: several words = all of them, OR = either, \"quotes\" = exact phrase, -word = without this word. Accents and capitals are ignored."));
+        space(ui, 14.0);
+        label(ui, t!("NEW RULE"), 10.0, colors::muted());
+        space(ui, 8.0);
+        if app.tags.is_empty() {
+            muted(ui, t!("Create a tag first."));
+            space(ui, 6.0);
+            if outline(ui, t!("Manage tags")).clicked() {
+                app.tag_management = true;
+            }
+        } else {
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut app.rule_draft)
+                    .hint_text(t!("If the text contains… (e.g. EDF OR Engie)"))
+                    .desired_width(f32::INFINITY),
+            );
+            space(ui, 8.0);
+            let tags = app.tags.clone();
+            ui.horizontal(|ui| {
+                label(ui, t!("→ tag"), 13.0, colors::text());
+                tag_combo(ui, "regle-nouvelle", &tags, &mut app.rule_draft_tag);
+            });
+            space(ui, 10.0);
+            let ready = !app.rule_draft.trim().is_empty() && app.rule_draft_tag.is_some();
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (primary(ui, t!("Create the rule"), ready).clicked() || enter) && ready {
+                if let Some(tag) = app.rule_draft_tag.clone() {
+                    let rule = papier::suggest::Rule::new(&app.rule_draft, &tag);
+                    if app.save_tag_rule(&rule) {
+                        app.rule_draft.clear();
+                    }
+                }
+            }
+        }
+        space(ui, 18.0);
+        line(ui);
+        space(ui, 14.0);
+        label(ui, t!("YOUR RULES"), 10.0, colors::muted());
+        space(ui, 6.0);
+        if app.tag_rules.is_empty() {
+            muted(ui, t!("No rule yet."));
+        }
+        let tags = app.tags.clone();
+        for rule in app.tag_rules.clone() {
+            space(ui, 6.0);
+            let editing = app.rule_edit.as_ref().is_some_and(|r| r.id == rule.id);
+            if editing {
+                let Some(edit) = app.rule_edit.as_mut() else { continue };
+                ui.add(egui::TextEdit::singleline(&mut edit.pattern).desired_width(f32::INFINITY));
+                space(ui, 6.0);
+                let mut tag = Some(edit.tag_id.clone());
+                ui.horizontal(|ui| {
+                    label(ui, t!("→ tag"), 13.0, colors::text());
+                    tag_combo(ui, "regle-modifiee", &tags, &mut tag);
+                });
+                if let Some(tag) = tag {
+                    edit.tag_id = tag;
+                }
+                space(ui, 8.0);
+                let mut save = false;
+                let mut cancel = false;
+                ui.horizontal(|ui| {
+                    save = primary(ui, t!("Save"), true).clicked();
+                    cancel = outline(ui, t!("Cancel")).clicked();
+                });
+                if save {
+                    if let Some(edit) = app.rule_edit.clone() {
+                        if app.save_tag_rule(&edit) {
+                            app.rule_edit = None;
+                        }
+                    }
+                } else if cancel {
+                    app.rule_edit = None;
+                }
+            } else {
+                let tag = tags.iter().find(|t| t.id == rule.tag_id);
+                ui.horizontal_wrapped(|ui| {
+                    label(ui, &format!("“{}”", truncate(&rule.pattern, 40)), 13.0, colors::text());
+                    label(ui, "→", 13.0, colors::muted());
+                    if let Some(tag) = tag {
+                        pill(ui, &tag.name, tag_color(tag), true);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    let mut automatic = rule.automatic;
+                    if ui
+                        .checkbox(&mut automatic, egui::RichText::new(t!("Add without asking")).size(12.0))
+                        .on_hover_text(t!("The tag is added as soon as the document is imported, without a click."))
+                        .changed()
+                    {
+                        let mut changed = rule.clone();
+                        changed.automatic = automatic;
+                        app.save_tag_rule(&changed);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        if subtle(ui, t!("Delete")).clicked() {
+                            app.delete_tag_rule(&rule.id);
+                            app.rule_edit = None;
+                        }
+                        if subtle(ui, t!("Edit")).clicked() {
+                            app.rule_edit = Some(rule.clone());
+                        }
+                    });
+                });
+            }
+            space(ui, 6.0);
+            line(ui);
+        }
+        space(ui, 14.0);
+        let mut similar = app.suggest_similar;
+        if ui
+            .checkbox(&mut similar, egui::RichText::new(t!("Also suggest the tags of similar documents already tagged")).size(13.0))
+            .on_hover_text(t!("Compares the words of the new document with those of your tagged documents, on this computer only."))
+            .changed()
+        {
+            app.suggest_similar = similar;
+            app.save_suggestion_preference();
+        }
+        space(ui, 10.0);
+        muted(ui, t!("Suggestions appear after an import, a scan or a text recognition, and with Actions › Suggest tags. Nothing is added without your click, except by rules set to “Add without asking”."));
+    });
+    if !open {
+        app.rules_window = false;
+        app.rule_edit = None;
+    }
 }
 
 /// Confirmation « étiquette → collection », avec ce qui va se passer.

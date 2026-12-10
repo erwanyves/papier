@@ -50,7 +50,11 @@ impl Store {
                 PRIMARY KEY(collection_id, document_id),
                 FOREIGN KEY(collection_id) REFERENCES collections(id) ON DELETE CASCADE,
                 FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE);
-            CREATE INDEX IF NOT EXISTS collection_documents_document ON collection_documents(document_id);",
+            CREATE INDEX IF NOT EXISTS collection_documents_document ON collection_documents(document_id);
+            CREATE TABLE IF NOT EXISTS tag_rules(
+                id TEXT PRIMARY KEY, pattern TEXT NOT NULL, tag_id TEXT NOT NULL,
+                automatic INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY(tag_id) REFERENCES tags(id) ON DELETE CASCADE);",
         )?;
         if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='auto_title'", [], |row| row.get::<_, usize>(0))? == 0 {
             conn.execute("ALTER TABLE documents ADD COLUMN auto_title TEXT NOT NULL DEFAULT ''", [])?;
@@ -299,6 +303,8 @@ impl Store {
                     "INSERT OR IGNORE INTO document_tags(document_id,tag_id) SELECT document_id,?1 FROM document_tags WHERE tag_id=?2",
                     params![target, id],
                 )?;
+                // Les règles suivent l'étiquette fusionnée.
+                self.conn.execute("UPDATE tag_rules SET tag_id=?1 WHERE tag_id=?2", params![target, id])?;
                 self.conn.execute("DELETE FROM tags WHERE id=?", [id])?;
                 Ok(target)
             }
@@ -315,6 +321,7 @@ impl Store {
     /// Supprime une étiquette ; ses documents sont conservés.
     pub fn delete_tag(&self, id: &str) -> Result<()> {
         self.conn.execute("DELETE FROM document_tags WHERE tag_id=?", [id])?;
+        self.conn.execute("DELETE FROM tag_rules WHERE tag_id=?", [id])?;
         self.conn.execute("DELETE FROM tags WHERE id=?", [id])?;
         Ok(())
     }
@@ -585,6 +592,48 @@ impl Store {
     // -----------------------------------------------------------------------
     // Collections
     // -----------------------------------------------------------------------
+
+    /// Règles d'étiquetage, dans l'ordre où elles ont été créées.
+    pub fn tag_rules(&self) -> Result<Vec<crate::suggest::Rule>> {
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT id,pattern,tag_id,automatic FROM tag_rules ORDER BY position, rowid")?;
+        let rules = statement
+            .query_map([], |row| {
+                Ok(crate::suggest::Rule {
+                    id: row.get(0)?,
+                    pattern: row.get(1)?,
+                    tag_id: row.get(2)?,
+                    automatic: row.get::<_, i64>(3)? != 0,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rules)
+    }
+
+    /// Crée ou met à jour une règle (même identifiant).
+    pub fn save_tag_rule(&self, rule: &crate::suggest::Rule) -> Result<()> {
+        if rule.pattern.trim().is_empty() {
+            anyhow::bail!(crate::t!("The rule text is empty."));
+        }
+        let updated = self.conn.execute(
+            "UPDATE tag_rules SET pattern=?2, tag_id=?3, automatic=?4 WHERE id=?1",
+            params![rule.id, rule.pattern.trim(), rule.tag_id, rule.automatic as i64],
+        )?;
+        if updated == 0 {
+            self.conn.execute(
+                "INSERT INTO tag_rules(id,pattern,tag_id,automatic,position)
+                 VALUES(?1,?2,?3,?4,(SELECT COALESCE(MAX(position),0)+1 FROM tag_rules))",
+                params![rule.id, rule.pattern.trim(), rule.tag_id, rule.automatic as i64],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn delete_tag_rule(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM tag_rules WHERE id=?", [id])?;
+        Ok(())
+    }
 
     pub fn all_collections(&self) -> Result<Vec<Collection>> {
         let mut statement = self
@@ -968,6 +1017,33 @@ mod tests {
 
     use super::*;
     use crate::model::matches_search;
+
+    #[test]
+    fn les_regles_suivent_leur_etiquette() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path().to_path_buf()).unwrap();
+        let energie = store.create_tag("Énergie", "112233").unwrap();
+        let edf = store.create_tag("EDF", "112233").unwrap();
+        let mut rule = crate::suggest::Rule::new(" edf ", &edf.id);
+        store.save_tag_rule(&rule).unwrap();
+        rule.automatic = true;
+        store.save_tag_rule(&rule).unwrap();
+        store.save_tag_rule(&crate::suggest::Rule::new("engie", &energie.id)).unwrap();
+        assert!(store.save_tag_rule(&crate::suggest::Rule::new("  ", &energie.id)).is_err());
+        let rules = store.tag_rules().unwrap();
+        assert_eq!(rules.len(), 2);
+        assert_eq!((rules[0].pattern.as_str(), rules[0].automatic), ("edf", true));
+        // Fusion : la règle passe à l'étiquette gardée ; suppression : la règle part.
+        store.update_tag(&edf.id, "Énergie", "112233").unwrap();
+        assert!(store.tag_rules().unwrap().iter().all(|r| r.tag_id == energie.id));
+        store.delete_tag(&energie.id).unwrap();
+        assert!(store.tag_rules().unwrap().is_empty());
+        let other = store.create_tag("Autre", "112233").unwrap();
+        let rule = crate::suggest::Rule::new("x", &other.id);
+        store.save_tag_rule(&rule).unwrap();
+        store.delete_tag_rule(&rule.id).unwrap();
+        assert!(store.tag_rules().unwrap().is_empty());
+    }
 
     #[test]
     fn a_deleted_page_stays_deleted_after_reopening() {

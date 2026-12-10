@@ -1,8 +1,10 @@
 //! Date d'un document trouvée dans son texte (OCR), et périodes de recherche.
 //!
-//! La date proposée est la première date plausible du texte, dans l'ordre de
-//! lecture : en général la date d'émission, en haut du document. Une date
-//! postérieure à l'import (échéance, fin de garantie…) est écartée. Sans date
+//! La date proposée est la plus récente des dates du texte qui ne dépassent
+//! pas l'import : les plus anciennes sont en général des dates de naissance,
+//! de début de contrat ou de courriers cités. Une date postérieure à l'import
+//! (échéance, fin de garantie…) est écartée, comme une date annoncée par
+//! « né le ». Sans date
 //! complète, un mois écrit en toutes lettres (« relevé de mars 2024 ») donne
 //! le premier jour de ce mois.
 use chrono::{Datelike, NaiveDate};
@@ -161,21 +163,39 @@ fn date_at(t: &[Token], i: usize) -> Option<(NaiveDate, bool, usize)> {
     None
 }
 
+/// Mots qui annoncent une date de naissance (texte sans accents) : ces dates
+/// ne sont jamais celle du document.
+const BIRTH_WORDS: [&str; 14] = [
+    "ne", "nee", "naissance", "born", "birth", "dob", "geboren", "geburtsdatum", "geb",
+    "nacimiento", "nacido", "nacida", "nascita", "nato",
+];
+
+fn after_birth_word(t: &[Token], i: usize) -> bool {
+    t[i.saturating_sub(4)..i]
+        .iter()
+        .any(|token| matches!(token, Token::Word(w) if BIRTH_WORDS.contains(&w.as_str()) || w == "nata"))
+}
+
 /// Date du document proposée d'après son texte. `not_after` : date d'import
 /// (une date plus tardive est une échéance, pas la date du document).
+///
+/// Parmi les dates du texte, la plus récente qui ne dépasse pas l'import :
+/// les autres sont en général des dates de naissance, de début de contrat ou
+/// de courriers cités. Les dates de naissance annoncées (« né le ») sont écartées.
 pub fn detect<'a>(texts: impl IntoIterator<Item = &'a str>, not_after: NaiveDate) -> Option<NaiveDate> {
-    let mut month_only = None;
+    let mut best: Option<NaiveDate> = None;
+    let mut month_only: Option<NaiveDate> = None;
     for text in texts {
         let normalized = crate::query::normalize(text);
         let t = tokens(&normalized);
         let mut i = 0;
         while i < t.len() {
             if let Some((date, full, used)) = date_at(&t, i) {
-                if date.year() >= 1900 && date <= not_after {
-                    if full {
-                        return Some(date);
+                if date.year() >= 1900 && date <= not_after && !after_birth_word(&t, i) {
+                    let slot = if full { &mut best } else { &mut month_only };
+                    if slot.is_none_or(|current| date > current) {
+                        *slot = Some(date);
                     }
-                    month_only.get_or_insert(date);
                 }
                 i += used;
             } else {
@@ -183,7 +203,7 @@ pub fn detect<'a>(texts: impl IntoIterator<Item = &'a str>, not_after: NaiveDate
             }
         }
     }
-    month_only
+    best.or(month_only)
 }
 
 /// Période d'une recherche `date:…` : `2024`, `2024-03`, `2023..2024`,
@@ -290,6 +310,9 @@ mod tests {
     fn mois_seul_et_cas_a_ecarter() {
         assert_eq!(found("Relevé de mars 2024"), Some(d(2024, 3, 1)));
         assert_eq!(found("Relevé de mars 2024, émis le 05/04/2024"), Some(d(2024, 4, 5)), "une date complète l'emporte");
+        assert_eq!(found("Né le 26/09/1961. Courrier du 12/03/2024"), Some(d(2024, 3, 12)));
+        assert_eq!(found("Le 15/02/2025, suite à votre courrier du 12/01/2025"), Some(d(2025, 2, 15)), "la plus récente");
+        assert_eq!(found("Date de naissance : 26/09/1961"), None);
         assert_eq!(found("Tél. 01.23.45.67.89"), None, "numéro de téléphone");
         assert_eq!(found("Échéance 15/01/2030, émise le 15/12/2025"), Some(d(2025, 12, 15)), "date future écartée");
         assert_eq!(found("Il mai pas de date ici"), None);

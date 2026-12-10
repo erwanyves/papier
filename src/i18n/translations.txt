@@ -7,6 +7,168 @@
 
 # src/ui.rs
 
+en: Add all
+fr: Tout ajouter
+de: Alle hinzufügen
+es: Añadir todas
+it: Aggiungi tutte
+
+en: Add without asking
+fr: Ajouter sans demander
+de: Ohne Nachfrage hinzufügen
+es: Añadir sin preguntar
+it: Aggiungi senza chiedere
+
+en: Also suggest the tags of similar documents already tagged
+fr: Suggérer aussi les étiquettes des documents ressemblants déjà classés
+de: Auch die Etiketten ähnlicher, bereits etikettierter Dokumente vorschlagen
+es: Sugerir también las etiquetas de documentos parecidos ya etiquetados
+it: Suggerisci anche le etichette dei documenti simili già etichettati
+
+en: Carried by {count} similar document(s)
+fr: Portée par {count} document(s) ressemblant(s)
+de: Auf {count} ähnlichen Dokument(en) vorhanden
+es: Presente en {count} documento(s) parecido(s)
+it: Presente su {count} documento/i simile/i
+
+en: Choose a tag
+fr: Choisir une étiquette
+de: Etikett wählen
+es: Elegir una etiqueta
+it: Scegli un'etichetta
+
+en: Click to add this tag.
+fr: Cliquer pour ajouter cette étiquette.
+de: Klicken, um dieses Etikett hinzuzufügen.
+es: Haga clic para añadir esta etiqueta.
+it: Clicca per aggiungere questa etichetta.
+
+en: Compares the words of the new document with those of your tagged documents, on this computer only.
+fr: Compare les mots du nouveau document à ceux de vos documents étiquetés, sur cet ordinateur uniquement.
+de: Vergleicht die Wörter des neuen Dokuments mit denen Ihrer etikettierten Dokumente, nur auf diesem Computer.
+es: Compara las palabras del nuevo documento con las de sus documentos etiquetados, solo en este ordenador.
+it: Confronta le parole del nuovo documento con quelle dei tuoi documenti etichettati, solo su questo computer.
+
+en: Create a tag first.
+fr: Créez d’abord une étiquette.
+de: Erstellen Sie zuerst ein Etikett.
+es: Cree primero una etiqueta.
+it: Crea prima un'etichetta.
+
+en: Create the rule
+fr: Créer la règle
+de: Regel erstellen
+es: Crear la regla
+it: Crea la regola
+
+en: From your tagging rules and the similar documents already tagged
+fr: D’après vos règles d’étiquetage et les documents ressemblants déjà classés
+de: Nach Ihren Etikettierregeln und ähnlichen, bereits etikettierten Dokumenten
+es: Según sus reglas de etiquetado y los documentos parecidos ya etiquetados
+it: In base alle tue regole di etichettatura e ai documenti simili già etichettati
+
+en: Hide these suggestions
+fr: Masquer ces suggestions
+de: Diese Vorschläge ausblenden
+es: Ocultar estas sugerencias
+it: Nascondi questi suggerimenti
+
+en: If the text contains… (e.g. EDF OR Engie)
+fr: Si le texte contient… (ex. : EDF OU Engie)
+de: Wenn der Text enthält… (z. B. EDF OR Engie)
+es: Si el texto contiene… (p. ej. EDF OR Engie)
+it: Se il testo contiene… (es. EDF OR Engie)
+
+en: Ignore
+fr: Ignorer
+de: Ignorieren
+es: Ignorar
+it: Ignora
+
+en: NEW RULE
+fr: NOUVELLE RÈGLE
+de: NEUE REGEL
+es: NUEVA REGLA
+it: NUOVA REGOLA
+
+en: No rule yet.
+fr: Aucune règle pour l’instant.
+de: Noch keine Regel.
+es: Todavía no hay reglas.
+it: Ancora nessuna regola.
+
+en: Rules…
+fr: Règles…
+de: Regeln…
+es: Reglas…
+it: Regole…
+
+en: Suggest tags
+fr: Suggérer des étiquettes
+de: Etiketten vorschlagen
+es: Sugerir etiquetas
+it: Suggerisci etichette
+
+en: Suggested tags:
+fr: Étiquettes suggérées :
+de: Vorgeschlagene Etiketten:
+es: Etiquetas sugeridas:
+it: Etichette suggerite:
+
+en: Suggestions appear after an import, a scan or a text recognition, and with Actions › Suggest tags. Nothing is added without your click, except by rules set to “Add without asking”.
+fr: Les suggestions apparaissent après un import, un scan ou une reconnaissance du texte, et avec Actions › Suggérer des étiquettes. Rien n’est ajouté sans votre clic, sauf par les règles réglées sur « Ajouter sans demander ».
+de: Vorschläge erscheinen nach einem Import, einem Scan oder einer Texterkennung sowie über Aktionen › Etiketten vorschlagen. Ohne Ihren Klick wird nichts hinzugefügt, außer durch Regeln mit „Ohne Nachfrage hinzufügen“.
+es: Las sugerencias aparecen tras una importación, un escaneo o un reconocimiento de texto, y con Acciones › Sugerir etiquetas. No se añade nada sin su clic, salvo con las reglas marcadas «Añadir sin preguntar».
+it: I suggerimenti compaiono dopo un'importazione, una scansione o un riconoscimento del testo, e con Azioni › Suggerisci etichette. Nulla viene aggiunto senza il tuo clic, tranne dalle regole impostate su «Aggiungi senza chiedere».
+
+en: Tagging rules
+fr: Règles d’étiquetage
+de: Etikettierregeln
+es: Reglas de etiquetado
+it: Regole di etichettatura
+
+en: Tagging rules…
+fr: Règles d’étiquetage…
+de: Etikettierregeln…
+es: Reglas de etiquetado…
+it: Regole di etichettatura…
+
+en: Tags suggested from the text of new documents
+fr: Étiquettes suggérées d’après le texte des nouveaux documents
+de: Aus dem Text neuer Dokumente vorgeschlagene Etiketten
+es: Etiquetas sugeridas a partir del texto de los nuevos documentos
+it: Etichette suggerite in base al testo dei nuovi documenti
+
+en: The tag is added as soon as the document is imported, without a click.
+fr: L’étiquette est ajoutée dès l’import du document, sans clic.
+de: Das Etikett wird beim Import des Dokuments ohne Klick hinzugefügt.
+es: La etiqueta se añade al importar el documento, sin clic.
+it: L'etichetta viene aggiunta all'importazione del documento, senza clic.
+
+en: When the text of a new document matches a rule, its tag is suggested above the document. Write it like a search: several words = all of them, OR = either, "quotes" = exact phrase, -word = without this word. Accents and capitals are ignored.
+fr: Quand le texte d’un nouveau document correspond à une règle, son étiquette est suggérée au-dessus du document. Écrivez-la comme une recherche : plusieurs mots = tous, OU = l’un ou l’autre, "guillemets" = expression exacte, -mot = sans ce mot. Accents et majuscules sont ignorés.
+de: Wenn der Text eines neuen Dokuments einer Regel entspricht, wird ihr Etikett über dem Dokument vorgeschlagen. Schreiben Sie sie wie eine Suche: mehrere Wörter = alle, OR = eines davon, "Anführungszeichen" = genauer Ausdruck, -Wort = ohne dieses Wort. Akzente und Großbuchstaben werden ignoriert.
+es: Cuando el texto de un nuevo documento coincide con una regla, su etiqueta se sugiere encima del documento. Escríbala como una búsqueda: varias palabras = todas, OR = una u otra, "comillas" = expresión exacta, -palabra = sin esta palabra. Se ignoran acentos y mayúsculas.
+it: Quando il testo di un nuovo documento corrisponde a una regola, la sua etichetta viene suggerita sopra il documento. Scrivila come una ricerca: più parole = tutte, OR = l'una o l'altra, "virgolette" = espressione esatta, -parola = senza questa parola. Accenti e maiuscole sono ignorati.
+
+en: YOUR RULES
+fr: VOS RÈGLES
+de: IHRE REGELN
+es: SUS REGLAS
+it: LE TUE REGOLE
+
+en: Your rule: “{rule}”
+fr: Votre règle : « {rule} »
+de: Ihre Regel: „{rule}“
+es: Su regla: «{rule}»
+it: La tua regola: «{rule}»
+
+en: → tag
+fr: → étiquette
+de: → Etikett
+es: → etiqueta
+it: → etichetta
+
 en: Convert into a tag…
 fr: Transformer en étiquette…
 de: In ein Etikett umwandeln…
@@ -2705,6 +2867,30 @@ it: Unisci
 
 # src/main.rs
 
+en: No tag to suggest for this document.
+fr: Aucune étiquette à suggérer pour ce document.
+de: Kein Etikett für dieses Dokument vorzuschlagen.
+es: No hay ninguna etiqueta que sugerir para este documento.
+it: Nessuna etichetta da suggerire per questo documento.
+
+en: Rule not deleted: {error}
+fr: Règle non supprimée : {error}
+de: Regel nicht gelöscht: {error}
+es: Regla no eliminada: {error}
+it: Regola non eliminata: {error}
+
+en: Rule not saved: {error}
+fr: Règle non enregistrée : {error}
+de: Regel nicht gespeichert: {error}
+es: Regla no guardada: {error}
+it: Regola non salvata: {error}
+
+en: Tag(s) added by your rules: {names}
+fr: Étiquette(s) ajoutée(s) par vos règles : {names}
+de: Von Ihren Regeln hinzugefügte Etiketten: {names}
+es: Etiqueta(s) añadida(s) por sus reglas: {names}
+it: Etichetta/e aggiunta/e dalle tue regole: {names}
+
 en: Tag “{name}” converted into the collection “{collection}” ({count} document(s) added).
 fr: Étiquette « {name} » transformée en collection « {collection} » ({count} document(s) ajouté(s)).
 de: Etikett „{name}“ in die Sammlung „{collection}“ umgewandelt ({count} Dokument(e) hinzugefügt).
@@ -3722,6 +3908,12 @@ es: {folder} contiene la referencia de otra base de Papier. Elija otra carpeta.
 it: {folder} contiene il riferimento di un altro archivio Papier. Scegli un'altra cartella.
 
 # src/store.rs
+
+en: The rule text is empty.
+fr: Le texte de la règle est vide.
+de: Der Text der Regel ist leer.
+es: El texto de la regla está vacío.
+it: Il testo della regola è vuoto.
 
 en: This tag no longer exists.
 fr: Cette étiquette n’existe plus.

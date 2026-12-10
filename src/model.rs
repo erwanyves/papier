@@ -65,7 +65,7 @@ pub struct Page {
     pub height: u32,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tag {
     pub id: String,
     pub name: String,
@@ -243,6 +243,13 @@ pub struct AppSettings {
     /// absente = thème du bureau.
     #[serde(default)]
     pub appearance: Option<String>,
+    /// Proposer aussi les étiquettes des documents ressemblants (en plus des règles).
+    #[serde(default = "default_suggest_similar")]
+    pub suggest_similar: bool,
+}
+
+fn default_suggest_similar() -> bool {
+    true
 }
 
 pub fn default_scan_folder() -> PathBuf {
@@ -287,6 +294,7 @@ impl AppSettings {
                         tesseract_skipped_version: None,
                         language: None,
                         appearance: None,
+                        suggest_similar: true,
                     })
                 })
             })
@@ -306,6 +314,7 @@ impl AppSettings {
                 tesseract_skipped_version: None,
                 language: None,
                 appearance: None,
+                suggest_similar: true,
             });
         settings.data_dir = root.to_path_buf();
         settings

@@ -18,6 +18,7 @@ pub mod scanner;
 #[path = "scanner_other.rs"]
 pub mod scanner;
 pub mod storage;
+pub mod suggest;
 pub mod store;
 pub mod thumbs;
 pub mod update;
