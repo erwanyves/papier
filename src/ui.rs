@@ -967,6 +967,27 @@ fn reference_color(status: &crate::reference::Status) -> Color32 {
     }
 }
 
+/// Petite croix au bout du champ de recherche, qui le vide d'un clic.
+/// Dessinée par-dessus le champ (créée après lui, elle reçoit le clic en priorité).
+fn clear_search_button(ui: &mut egui::Ui, field: Rect) -> egui::Response {
+    let center = egui::pos2(field.right() - 15.0, field.center().y);
+    let rect = Rect::from_center_size(center, Vec2::splat(20.0));
+    let response = ui
+        .interact(rect, ui.id().with("clear_search"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(t!("Clear the search"));
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.circle_filled(center, 9.0, colors::border());
+    }
+    let color = if response.hovered() { colors::text() } else { colors::muted() };
+    let d = 3.5;
+    let stroke = Stroke::new(1.5, color);
+    painter.line_segment([center + Vec2::new(-d, -d), center + Vec2::new(d, d)], stroke);
+    painter.line_segment([center + Vec2::new(-d, d), center + Vec2::new(d, -d)], stroke);
+    response
+}
+
 fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         if primary(ui, t!("+  New document"), true).clicked() {
@@ -992,7 +1013,8 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     let search = egui::TextEdit::singleline(&mut app.search)
         .hint_text(t!("Search for a document…"))
         .desired_width(f32::INFINITY)
-        .margin(Vec2::new(11.0, 7.0));
+        // Marge droite plus large : place pour la croix qui vide la recherche.
+        .margin(Margin { left: 11, right: 30, top: 7, bottom: 7 });
     let response = ui.add(search);
     if app.search_focus {
         response.request_focus();
@@ -1000,6 +1022,11 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     }
     if response.changed() {
         app.page_index = 0;
+    }
+    if !app.search.is_empty() && clear_search_button(ui, response.rect).clicked() {
+        app.search.clear();
+        app.page_index = 0;
+        response.request_focus();
     }
     // `search_focus` est une demande ponctuelle (raccourci clavier) : la recopier
     // à chaque image faisait reprendre le clavier par la recherche, même quand on
