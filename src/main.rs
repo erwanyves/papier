@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{i18n, model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{dates, i18n, model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -146,6 +146,10 @@ pub struct Papier {
     pub tag_filter: Option<String>,
     /// Formulaire « Recherche avancée ».
     pub advanced: AdvancedSearch,
+    /// Champ « Date » sous la recherche : « du » et « au » (`2023`, `03/2024`,
+    /// `12/03/24`…), date du document. Vides : toutes les dates.
+    pub date_from: String,
+    pub date_to: String,
     pub side_tab: SideTab,
     pub sidebar_open: bool,
     pub more_menu: bool,
@@ -163,6 +167,12 @@ pub struct Papier {
     pub tag_management: bool,
     /// Collection active : liste et recherche limitées à ses documents.
     pub collection_filter: Option<String>,
+    /// Résultat du filtre de la liste, recalculé seulement quand il le faut.
+    pub filter_cache: papier::query::FilterCache,
+    /// Fenêtre « Date du document » : document, année, mois, jour.
+    pub date_editor: Option<(String, i32, u32, u32)>,
+    /// Recherche et filtres déjà pris en compte pour le document affiché.
+    pub filter_seen: (String, Option<String>, Option<String>),
     /// Document dont on choisit les collections (clic droit ou fiche).
     pub collection_target: Option<String>,
     pub collection_management: bool,
@@ -321,6 +331,16 @@ pub struct Papier {
 }
 
 impl Papier {
+    /// Recherche appliquée à la liste : la barre de recherche, plus la période
+    /// du champ « Date » (ignorée tant qu'elle est illisible).
+    pub fn full_search(&self) -> String {
+        match papier::query::period_text(&self.date_from, &self.date_to) {
+            Some(period) if self.search.trim().is_empty() => period,
+            Some(period) => format!("({}) {period}", self.search),
+            None => self.search.clone(),
+        }
+    }
+
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         screenshot: Option<PathBuf>,
@@ -443,6 +463,8 @@ impl Papier {
             search_focus: false,
             tag_filter: None,
             advanced: AdvancedSearch::default(),
+            date_from: String::new(),
+            date_to: String::new(),
             side_tab: SideTab::Documents,
             sidebar_open: true,
             more_menu: false,
@@ -457,6 +479,9 @@ impl Papier {
             tag_delete: None,
             tag_management: false,
             collection_filter: None,
+            filter_cache: Default::default(),
+            date_editor: None,
+            filter_seen: Default::default(),
             collection_target: None,
             collection_management: false,
             collection_draft: String::new(),

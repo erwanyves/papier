@@ -18,6 +18,40 @@ pub struct Document {
     /// Collections dont le document fait partie (indépendantes des étiquettes).
     #[serde(default)]
     pub collections: Vec<Collection>,
+    /// Date du document : lue dans le texte, sauf si elle a été choisie à la main.
+    #[serde(default)]
+    pub date_choice: DateChoice,
+}
+
+/// Date d'un document (celle du papier, pas celle de l'import).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DateChoice {
+    /// Proposée d'après le texte reconnu (voir `dates::detect`).
+    #[default]
+    Auto,
+    /// Choisie à la main.
+    Set(chrono::NaiveDate),
+    /// Le document n'a pas de date (choix de l'utilisateur).
+    Without,
+}
+
+impl DateChoice {
+    /// Valeur de la colonne `documents.document_date` : '' (automatique),
+    /// 'none' (sans date) ou 'AAAA-MM-JJ'.
+    pub fn to_column(self) -> String {
+        match self {
+            DateChoice::Auto => String::new(),
+            DateChoice::Without => "none".into(),
+            DateChoice::Set(date) => date.format("%Y-%m-%d").to_string(),
+        }
+    }
+
+    pub fn from_column(value: &str) -> Self {
+        match value {
+            "none" => DateChoice::Without,
+            _ => chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").map(DateChoice::Set).unwrap_or_default(),
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -59,7 +93,26 @@ impl Document {
             tags: Vec::new(),
             source_pdf: None,
             collections: Vec::new(),
+            date_choice: DateChoice::Auto,
         }
+    }
+
+    /// Date du document : choisie à la main, ou trouvée dans le texte.
+    pub fn document_date(&self) -> Option<chrono::NaiveDate> {
+        match self.date_choice {
+            DateChoice::Set(date) => Some(date),
+            DateChoice::Without => None,
+            DateChoice::Auto => crate::dates::detect(
+                self.pages.iter().map(|p| p.ocr.as_str()),
+                self.created_at.with_timezone(&Local).date_naive(),
+            ),
+        }
+    }
+
+    /// Date retenue pour les recherches par période : celle du document,
+    /// à défaut celle de l'import.
+    pub fn reference_date(&self) -> chrono::NaiveDate {
+        self.document_date().unwrap_or_else(|| self.created_at.with_timezone(&Local).date_naive())
     }
 
     pub fn ocr_text(&self) -> String {

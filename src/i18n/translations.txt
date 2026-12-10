@@ -283,6 +283,150 @@ de: Auf diesem Gerät gespeichert
 es: Guardado en este dispositivo
 it: Salvato su questo dispositivo
 
+en: Click to change the document date.
+fr: Cliquer pour modifier la date du document.
+de: Klicken, um das Dokumentdatum zu ändern.
+es: Haga clic para cambiar la fecha del documento.
+it: Fai clic per modificare la data del documento.
+
+en: DOCUMENT DATE
+fr: DATE DU DOCUMENT
+de: DOKUMENTDATUM
+es: FECHA DEL DOCUMENTO
+it: DATA DEL DOCUMENTO
+
+en: Day
+fr: Jour
+de: Tag
+es: Día
+it: Giorno
+
+en: Month
+fr: Mois
+de: Monat
+es: Mes
+it: Mese
+
+en: Year
+fr: Année
+de: Jahr
+es: Año
+it: Anno
+
+en: Document date
+fr: Date du document
+de: Dokumentdatum
+es: Fecha del documento
+it: Data del documento
+
+en: Document date, chosen by hand. Imported on {date}.
+fr: Date du document, choisie à la main. Importé le {date}.
+de: Dokumentdatum, von Hand gewählt. Importiert am {date}.
+es: Fecha del documento, elegida a mano. Importado el {date}.
+it: Data del documento, scelta a mano. Importato il {date}.
+
+en: Document date, found in the text. Imported on {date}.
+fr: Date du document, trouvée dans le texte. Importé le {date}.
+de: Dokumentdatum, im Text gefunden. Importiert am {date}.
+es: Fecha del documento, encontrada en el texto. Importado el {date}.
+it: Data del documento, trovata nel testo. Importato il {date}.
+
+en: Found in the text: {date}
+fr: Trouvée dans le texte : {date}
+de: Im Text gefunden: {date}
+es: Encontrada en el texto: {date}
+it: Trovata nel testo: {date}
+
+en: Import date: no date found in the text.
+fr: Date d'import : aucune date trouvée dans le texte.
+de: Importdatum: kein Datum im Text gefunden.
+es: Fecha de importación: no se encontró ninguna fecha en el texto.
+it: Data di importazione: nessuna data trovata nel testo.
+
+en: Imported on {date}
+fr: Importé le {date}
+de: Importiert am {date}
+es: Importado el {date}
+it: Importato il {date}
+
+en: No date found in the text.
+fr: Aucune date trouvée dans le texte.
+de: Kein Datum im Text gefunden.
+es: No se encontró ninguna fecha en el texto.
+it: Nessuna data trovata nel testo.
+
+en: No date
+fr: Sans date
+de: Ohne Datum
+es: Sin fecha
+it: Senza data
+
+en: Save the date
+fr: Enregistrer la date
+de: Datum speichern
+es: Guardar la fecha
+it: Salva la data
+
+en: The date written on the document (invoice, letter, certificate…). It is used by the period search.
+fr: La date écrite sur le document (facture, courrier, attestation…). Elle sert à la recherche par période.
+de: Das auf dem Dokument stehende Datum (Rechnung, Brief, Bescheinigung…). Es wird für die Suche nach Zeitraum verwendet.
+es: La fecha escrita en el documento (factura, carta, certificado…). Se usa en la búsqueda por periodo.
+it: La data scritta sul documento (fattura, lettera, certificato…). Serve per la ricerca per periodo.
+
+en: The import date is used instead.
+fr: La date d'import est alors utilisée.
+de: Stattdessen wird das Importdatum verwendet.
+es: Se usa entonces la fecha de importación.
+it: Viene usata invece la data di importazione.
+
+en: This day does not exist in this month.
+fr: Ce jour n'existe pas dans ce mois.
+de: Diesen Tag gibt es in diesem Monat nicht.
+es: Este día no existe en este mes.
+it: Questo giorno non esiste in questo mese.
+
+en: Use the date from the text
+fr: Reprendre la date du texte
+de: Datum aus dem Text verwenden
+es: Usar la fecha del texto
+it: Usa la data del testo
+
+en: Write dd/mm/yy, mm/yy or yy.
+fr: Indiquez jj/mm/aa, mm/aa ou aa.
+de: Geben Sie TT/MM/JJ, MM/JJ oder JJ ein.
+es: Indique dd/mm/aa, mm/aa o aa.
+it: Indica gg/mm/aa, mm/aa o aa.
+
+en: from 01/23
+fr: du 01/23
+de: von 01/23
+es: desde 01/23
+it: dal 01/23
+
+en: to 06/24
+fr: au 06/24
+de: bis 06/24
+es: hasta 06/24
+it: al 06/24
+
+en: Date
+fr: Date
+de: Datum
+es: Fecha
+it: Data
+
+en: All dates
+fr: Toutes les dates
+de: Alle Daten
+es: Todas las fechas
+it: Tutte le date
+
+en: Document date, from … to …: 15/03/24, 03/24 or 24 (a 4-digit year works too). With only the first box, that period alone; with only the second, everything until then.
+fr: Date du document, du … au … : 15/03/24, 03/24 ou 24 (l'année sur 4 chiffres marche aussi). Avec la première case seule : cette période-là ; avec la seconde seule : tout jusqu'à cette date.
+de: Dokumentdatum, von … bis …: 15/03/24, 03/24 oder 24 (vierstellige Jahreszahl geht auch). Nur das erste Feld: genau dieser Zeitraum; nur das zweite: alles bis dahin.
+es: Fecha del documento, desde … hasta …: 15/03/24, 03/24 o 24 (también vale el año con 4 cifras). Solo la primera casilla: ese periodo; solo la segunda: todo hasta esa fecha.
+it: Data del documento, dal … al …: 15/03/24, 03/24 o 24 (va bene anche l'anno a 4 cifre). Solo la prima casella: quel periodo; solo la seconda: tutto fino a quella data.
+
 # src/model.rs
 
 en: January
@@ -2343,11 +2487,11 @@ de: Leeren
 es: Borrar
 it: Cancella
 
-en: In the bar: words = AND · OR · "phrase" · #tag · @collection · -exclude · ( )
-fr: Dans la barre : mots = ET · OU · "expression" · #étiquette · @collection · -exclure · ( )
-de: In der Leiste: Wörter = UND · OR · "Ausdruck" · #Etikett · @Sammlung · -ausschließen · ( )
-es: En la barra: palabras = Y · OR · "expresión" · #etiqueta · @colección · -excluir · ( )
-it: Nella barra: parole = E · OR · "espressione" · #etichetta · @raccolta · -escludi · ( )
+en: In the bar: words = AND · OR · "phrase" · #tag · @collection · -exclude · date:2024 · ( )
+fr: Dans la barre : mots = ET · OU · "expression" · #étiquette · @collection · -exclure · date:2024 · ( )
+de: In der Leiste: Wörter = UND · OR · "Ausdruck" · #Etikett · @Sammlung · -ausschließen · datum:2024 · ( )
+es: En la barra: palabras = Y · OR · "expresión" · #etiqueta · @colección · -excluir · fecha:2024 · ( )
+it: Nella barra: parole = E · OR · "espressione" · #etichetta · @raccolta · -escludi · data:2024 · ( )
 
 en: Create the tag
 fr: Créer l’étiquette

@@ -9,12 +9,26 @@
 //! - `#justin3d (contrat OU emploi)` : parenthèses pour grouper ;
 //! - `@maison` ou `@"Mes impôts"` : collection (comme les étiquettes).
 use crate::model::{Collection, Document, Tag};
+use chrono::NaiveDate;
+use std::cell::OnceCell;
+
+/// Préfixes d'une période dans la barre de recherche (`date:2024`), dans les
+/// langues de Papier.
+const PERIOD_PREFIXES: [&str; 4] = ["date:", "datum:", "fecha:", "data:"];
+
+fn period_token(word: &str) -> Option<(NaiveDate, NaiveDate)> {
+    let lower = word.to_lowercase();
+    let rest = PERIOD_PREFIXES.iter().find_map(|p| lower.strip_prefix(p))?;
+    crate::dates::parse_period(rest)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Text(String),
     Tag(String),
     Collection(String),
+    /// `date:2024`, `date:2023..2024-06` : date du document dans la période (bornes incluses).
+    Period(NaiveDate, NaiveDate),
     Not(Box<Node>),
     And(Vec<Node>),
     Or(Vec<Node>),
@@ -25,6 +39,7 @@ enum Token {
     Text(String),
     Tag(String),
     Collection(String),
+    Period(NaiveDate, NaiveDate),
     Not,
     Or,
     And,
@@ -32,15 +47,50 @@ enum Token {
     Close,
 }
 
-/// Minuscules, apostrophes typographiques unifiées, espaces regroupés.
+/// Lettre sans son accent (« é » → « e », « œ » → « oe », « ß » → « ss »),
+/// pour les langues de Papier. Attend une lettre déjà en minuscule.
+fn push_folded(out: &mut String, c: char) {
+    let plain = match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' => "a",
+        'æ' => "ae",
+        'ç' | 'ć' | 'č' => "c",
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => "e",
+        'ì' | 'í' | 'î' | 'ï' | 'ī' => "i",
+        'ñ' | 'ń' | 'ň' => "n",
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' => "o",
+        'œ' => "oe",
+        'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' => "u",
+        'ý' | 'ÿ' => "y",
+        'ß' => "ss",
+        'š' | 'ś' => "s",
+        'ž' | 'ź' | 'ż' => "z",
+        _ => {
+            out.push(c);
+            return;
+        }
+    };
+    out.push_str(plain);
+}
+
+/// Texte sans accents (déjà en minuscules).
+fn fold(lower: &str) -> String {
+    let mut out = String::with_capacity(lower.len());
+    for c in lower.chars() {
+        push_folded(&mut out, c);
+    }
+    out
+}
+
+/// Minuscules, accents ignorés (l'OCR les perd souvent, et on ne les tape pas
+/// toujours), apostrophes typographiques unifiées, espaces regroupés.
 pub fn normalize(text: &str) -> String {
-    let lower = text.to_lowercase().replace(['’', '‘', '`'], "'");
+    let lower = fold(&text.to_lowercase()).replace(['’', '‘', '`'], "'");
     lower.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Nom d'étiquette comparable : minuscules, sans espaces ni ponctuation.
+/// Nom d'étiquette comparable : minuscules, sans accents, espaces ni ponctuation.
 pub fn tag_key(name: &str) -> String {
-    name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
+    fold(&name.to_lowercase()).chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
 fn is_quote(c: char) -> bool {
@@ -103,6 +153,23 @@ fn tokens(input: &str) -> Vec<Token> {
             }
         } else {
             let word = read_word(&mut i);
+            if let Some((from, to)) = period_token(&word) {
+                out.push(Token::Period(from, to));
+                continue;
+            }
+            // « date: 2024 » (espace après les deux-points) : même sens que « date:2024 ».
+            if PERIOD_PREFIXES.contains(&word.to_lowercase().as_str()) {
+                let mut j = i;
+                while j < chars.len() && chars[j].is_whitespace() {
+                    j += 1;
+                }
+                let next = read_word(&mut j);
+                if let Some((from, to)) = crate::dates::parse_period(&next) {
+                    out.push(Token::Period(from, to));
+                    i = j;
+                    continue;
+                }
+            }
             match word.to_uppercase().as_str() {
                 "OU" | "OR" => out.push(Token::Or),
                 "ET" | "AND" => out.push(Token::And),
@@ -179,6 +246,10 @@ impl Parser {
                 self.pos += 1;
                 Some(Node::Collection(name))
             }
+            Token::Period(from, to) => {
+                self.pos += 1;
+                Some(Node::Period(from, to))
+            }
             Token::Close | Token::Or | Token::And => {
                 self.pos += 1;
                 None
@@ -234,14 +305,20 @@ fn collection_matches(collections: &[Collection], name: &str) -> bool {
 }
 
 impl Node {
-    fn eval(&self, text: &str, doc: &Document) -> bool {
+    /// `date` : date de référence du document, calculée seulement si la
+    /// recherche contient une période.
+    fn eval(&self, text: &str, doc: &Document, date: &OnceCell<NaiveDate>) -> bool {
         match self {
             Node::Text(word) => text.contains(&normalize(word)),
             Node::Tag(name) => tag_matches(&doc.tags, name),
             Node::Collection(name) => collection_matches(&doc.collections, name),
-            Node::Not(inner) => !inner.eval(text, doc),
-            Node::And(parts) => parts.iter().all(|p| p.eval(text, doc)),
-            Node::Or(parts) => parts.iter().any(|p| p.eval(text, doc)),
+            Node::Period(from, to) => {
+                let date = *date.get_or_init(|| doc.reference_date());
+                *from <= date && date <= *to
+            }
+            Node::Not(inner) => !inner.eval(text, doc, date),
+            Node::And(parts) => parts.iter().all(|p| p.eval(text, doc, date)),
+            Node::Or(parts) => parts.iter().any(|p| p.eval(text, doc, date)),
         }
     }
 
@@ -249,7 +326,7 @@ impl Node {
         match self {
             Node::Text(text) => out.extend(normalize(text).split(' ').filter(|w| !w.is_empty()).map(str::to_string)),
             Node::And(parts) | Node::Or(parts) => parts.iter().for_each(|p| p.positive_terms(out)),
-            Node::Tag(_) | Node::Collection(_) | Node::Not(_) => {}
+            Node::Tag(_) | Node::Collection(_) | Node::Period(..) | Node::Not(_) => {}
         }
     }
 }
@@ -259,13 +336,31 @@ impl Query {
         self.root.is_none()
     }
 
+    /// La recherche contient une période (`date:…`).
+    pub fn has_period(&self) -> bool {
+        fn walk(node: &Node) -> bool {
+            match node {
+                Node::Period(..) => true,
+                Node::Not(inner) => walk(inner),
+                Node::And(parts) | Node::Or(parts) => parts.iter().any(walk),
+                _ => false,
+            }
+        }
+        self.root.as_ref().is_some_and(walk)
+    }
+
     pub fn matches(&self, doc: &Document) -> bool {
         self.matches_text(doc, &document_text(doc))
     }
 
     /// Comme `matches`, avec le texte déjà préparé par `document_text`.
     pub fn matches_text(&self, doc: &Document, text: &str) -> bool {
-        self.root.as_ref().is_none_or(|node| node.eval(text, doc))
+        self.matches_prepared(doc, text, &OnceCell::new())
+    }
+
+    /// Comme `matches_text`, avec la date de référence gardée en cache.
+    fn matches_prepared(&self, doc: &Document, text: &str, date: &OnceCell<NaiveDate>) -> bool {
+        self.root.as_ref().is_none_or(|node| node.eval(text, doc, date))
     }
 
     /// Mots à encadrer sur les pages : mots et expressions cherchés, sans les
@@ -318,6 +413,21 @@ fn group(items: Vec<String>, all: bool) -> Option<String> {
     }
 }
 
+/// Période du champ « Date » (« du 2023 au 2024-06 ») écrite comme dans la barre.
+/// « Du » seul : cette période-là ; « Au » seul : jusqu'à cette date ;
+/// `None` si les deux champs sont vides ou la période illisible.
+pub fn period_text(from: &str, to: &str) -> Option<String> {
+    let (from, to) = (from.trim(), to.trim());
+    let text = match (from.is_empty(), to.is_empty()) {
+        (true, true) => return None,
+        // « Du » seul : cette période-là (2023 → toute l'année 2023).
+        (false, true) => from.to_string(),
+        _ if from == to => from.to_string(),
+        _ => format!("{from}..{to}"),
+    };
+    crate::dates::parse_period(&text).map(|_| format!("date:{}", text.replace(' ', "")))
+}
+
 /// Recherche composée par le formulaire « Recherche avancée ».
 pub fn compose(tags: &[String], all_tags: bool, words: &str, all_words: bool, excluded: &str) -> String {
     let mut parts = Vec::new();
@@ -325,6 +435,116 @@ pub fn compose(tags: &[String], all_tags: bool, words: &str, all_words: bool, ex
     parts.extend(group(split_terms(words), all_words));
     parts.extend(split_terms(excluded).into_iter().map(|t| format!("-{t}")));
     parts.join(" ")
+}
+
+/// Filtre de la liste des documents, gardé d'une image à l'autre.
+///
+/// L'interface est redessinée à chaque mouvement de souris : sans cache, il
+/// faudrait à chaque fois relire la recherche et reconstruire le texte de tous
+/// les documents (avec tout l'OCR). Ici, le texte de chaque document n'est
+/// recalculé que si le document change, et le résultat seulement si la
+/// recherche, les filtres ou un document changent.
+///
+/// Plusieurs résultats sont gardés à la fois (liste, compteurs des étiquettes
+/// et des collections), avec un seul exemplaire du texte des documents.
+#[derive(Default)]
+pub struct FilterCache {
+    texts: std::collections::HashMap<String, (u64, String, OnceCell<NaiveDate>)>,
+    /// Derniers résultats demandés : (clé, positions), le plus récent en dernier.
+    results: Vec<(u64, Vec<usize>)>,
+}
+
+/// Nombre de résultats différents gardés par `FilterCache`.
+const KEPT_RESULTS: usize = 4;
+
+/// Empreinte de ce que la recherche lit dans un document. Pour l'OCR, la
+/// longueur et l'adresse du texte suffisent (pas de lecture du texte entier).
+fn signature(doc: &Document) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    doc.id.hash(&mut h);
+    doc.title.hash(&mut h);
+    doc.date_choice.hash(&mut h);
+    doc.created_at.hash(&mut h);
+    for tag in &doc.tags {
+        tag.id.hash(&mut h);
+        tag.name.hash(&mut h);
+    }
+    for collection in &doc.collections {
+        collection.id.hash(&mut h);
+        collection.name.hash(&mut h);
+    }
+    for page in &doc.pages {
+        page.id.hash(&mut h);
+        page.ocr.len().hash(&mut h);
+        (page.ocr.as_ptr() as usize).hash(&mut h);
+    }
+    h.finish()
+}
+
+impl FilterCache {
+    /// Date de référence d'un document (`Document::reference_date`), gardée
+    /// en cache avec son texte.
+    pub fn reference_date(&self, doc: &Document) -> NaiveDate {
+        match self.texts.get(&doc.id) {
+            Some((sig, _, date)) if *sig == signature(doc) => *date.get_or_init(|| doc.reference_date()),
+            _ => doc.reference_date(),
+        }
+    }
+
+    /// Positions dans `docs` des documents retenus, dans l'ordre de `docs`.
+    pub fn filter(
+        &mut self,
+        docs: &[Document],
+        search: &str,
+        tag: Option<&str>,
+        collection: Option<&str>,
+    ) -> &[usize] {
+        use std::hash::{Hash, Hasher};
+        let signatures: Vec<u64> = docs.iter().map(signature).collect();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        search.hash(&mut h);
+        tag.hash(&mut h);
+        collection.hash(&mut h);
+        signatures.hash(&mut h);
+        let key = h.finish();
+        if let Some(found) = self.results.iter().position(|(k, _)| *k == key) {
+            let entry = self.results.remove(found);
+            self.results.push(entry);
+            return &self.results.last().expect("résultat").1;
+        }
+        let query = parse(search);
+        let mut result = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for (i, (doc, &sig)) in docs.iter().zip(&signatures).enumerate() {
+            seen.insert(doc.id.as_str());
+            let keep = tag.is_none_or(|id| doc.tags.iter().any(|t| t.id == id))
+                && collection.is_none_or(|id| doc.collections.iter().any(|c| c.id == id))
+                && (query.is_empty() || {
+                    let entry = self.texts.entry(doc.id.clone()).or_insert((!sig, String::new(), OnceCell::new()));
+                    if entry.0 != sig {
+                        *entry = (sig, document_text(doc), OnceCell::new());
+                    }
+                    query.matches_prepared(doc, &entry.1, &entry.2)
+                });
+            if keep {
+                result.push(i);
+            }
+        }
+        self.texts.retain(|id, _| seen.contains(id.as_str()));
+        // Recherche par période : du document le plus récent au plus ancien,
+        // d'après la date du document (celle que l'on filtre et qu'affiche la carte).
+        if query.has_period() {
+            let mut dated: Vec<(NaiveDate, usize)> = result.iter().map(|&i| (self.reference_date(&docs[i]), i)).collect();
+            dated.sort_by(|a, b| b.0.cmp(&a.0));
+            result = dated.into_iter().map(|(_, i)| i).collect();
+        }
+        if self.results.len() >= KEPT_RESULTS {
+            self.results.remove(0);
+        }
+        self.results.push((key, result));
+        &self.results.last().expect("résultat").1
+    }
 }
 
 #[cfg(test)]
@@ -417,5 +637,81 @@ mod tests {
         assert!(!parse("jean@exemple.fr").matches(&d));
         assert_eq!(collection_token("Mes impôts"), "@\"Mes impôts\"");
         assert_eq!(collection_token("maison"), "@maison");
+    }
+
+    #[test]
+    fn le_cache_du_filtre_suit_les_changements() {
+        let mut docs = vec![doc("facture eau", &["maison"]), doc("contrat emploi", &[])];
+        let mut cache = FilterCache::default();
+        assert_eq!(cache.filter(&docs, "facture", None, None), &[0]);
+        assert_eq!(cache.filter(&docs, "facture", None, None), &[0], "même résultat sans recalcul");
+        assert_eq!(cache.filter(&docs, "", Some("maison"), None), &[0]);
+        assert_eq!(cache.filter(&docs, "", None, None), &[0, 1]);
+        // Texte relu par l'OCR : le cache doit le voir.
+        docs[1].pages[0].ocr = "facture électricité".into();
+        assert_eq!(cache.filter(&docs, "facture", None, None), &[0, 1]);
+        // Titre modifié.
+        docs[0].title = "Relevé".into();
+        assert_eq!(cache.filter(&docs, "relevé", None, None), &[0]);
+        // Document supprimé.
+        docs.remove(0);
+        assert_eq!(cache.filter(&docs, "facture", None, None), &[0]);
+    }
+
+    #[test]
+    fn les_accents_sont_ignores() {
+        let d = doc("Facture d'électricité — Müller & Søn, cœur", &["Impôts"]);
+        for search in ["electricite", "électricité", "ELECTRICITÉ", "muller", "coeur", "#impots", "#Impôts"] {
+            assert!(parse(search).matches(&d), "{search}");
+        }
+        assert!(!parse("-electricite").matches(&d));
+        assert_eq!(parse("Électricité").highlight_terms(), vec!["electricite".to_string()]);
+    }
+
+    #[test]
+    fn periodes_de_recherche() {
+        use chrono::TimeZone;
+        let mut d = doc("Facture du 12/03/2024", &[]);
+        d.created_at = chrono::Utc.with_ymd_and_hms(2026, 1, 5, 10, 0, 0).unwrap();
+        assert!(parse("date:2024").matches(&d));
+        assert!(parse("date:2024-03").matches(&d));
+        assert!(parse("facture date:2023..2024").matches(&d));
+        assert!(!parse("date:2025").matches(&d));
+        assert!(parse("-date:2025").matches(&d));
+        assert!(parse("Datum:..2024").matches(&d), "préfixe allemand, majuscule");
+        // Date choisie à la main, puis document sans date : date d'import.
+        d.date_choice = crate::model::DateChoice::Set(chrono::NaiveDate::from_ymd_opt(2020, 6, 1).unwrap());
+        assert!(parse("date:2020").matches(&d));
+        d.date_choice = crate::model::DateChoice::Without;
+        assert!(parse("date:2026-01").matches(&d));
+        // Formulaire.
+        assert_eq!(period_text("2023", "2024-06").as_deref(), Some("date:2023..2024-06"));
+        assert_eq!(period_text("2024", "2024").as_deref(), Some("date:2024"));
+        assert_eq!(period_text("", "2020").as_deref(), Some("date:..2020"));
+        assert_eq!(period_text("", ""), None);
+        assert_eq!(period_text("bientôt", ""), None);
+        assert_eq!(period_text("2024", "").as_deref(), Some("date:2024"), "« du » seul = toute l'année");
+        // « date: 2024 » avec une espace, et formats jour/mois/année.
+        assert!(parse("date: 2026").matches(&d));
+        assert!(!parse("date: 2025").matches(&d));
+        assert!(parse("date:2023-2026").matches(&d));
+        assert_eq!(period_text("01/01/2023", "31/12/2023").as_deref(), Some("date:01/01/2023..31/12/2023"));
+        assert!(parse("date:x").has_period() == false && parse("a OU -date:2024").has_period());
+    }
+
+    #[test]
+    fn period_search_sorts_by_document_date() {
+        use chrono::TimeZone;
+        let mut docs = Vec::new();
+        for (id, text) in [("a", "Facture du 05/01/2023"), ("b", "Lettre du 20/06/2024"), ("c", "Relevé du 01/02/2024")] {
+            let mut d = doc(text, &[]);
+            d.id = id.into();
+            d.created_at = chrono::Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
+            docs.push(d);
+        }
+        let mut cache = FilterCache::default();
+        assert_eq!(cache.filter(&docs, "date:23..24", None, None), &[1, 2, 0]);
+        assert_eq!(cache.filter(&docs, "date: 2024", None, None), &[1, 2]);
+        assert_eq!(cache.filter(&docs, "du", None, None), &[0, 1, 2], "sans période : ordre d'import");
     }
 }

@@ -1,7 +1,8 @@
 use crate::model::{
     long_date, month_key, month_title, Document, ScanSource, SideTab, Work, PALETTE,
 };
-use crate::{pages, t, AdvancedSearch, Papier};
+use crate::{model, pages, t, AdvancedSearch, Papier};
+use chrono::Datelike;
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Margin, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
@@ -1031,6 +1032,8 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     // `search_focus` est une demande ponctuelle (raccourci clavier) : la recopier
     // à chaque image faisait reprendre le clavier par la recherche, même quand on
     // tapait dans une fenêtre (nom d'étiquette, titre…).
+    space(ui, 6.0);
+    date_filter(app, ui, "sidebar");
     space(ui, 2.0);
     advanced_search(app, ui);
     // Le bouton « Scanner » de l'en-tête du document suffit quand un document
@@ -1115,21 +1118,49 @@ fn sidebar_footer_height(available_height: f32) -> f32 {
 }
 
 fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
-    let tag_filter = app.tag_filter.clone();
-    let collection_filter = app.collection_filter.clone();
-    let query = crate::query::parse(&app.search);
-    let filtered = app
-        .documents
+    // Positions dans `app.documents` (voir `FilterCache` : pas de recalcul ni
+    // de copie des documents à chaque image).
+    let search = app.full_search();
+    let filtered: Vec<usize> = app
+        .filter_cache
+        .filter(&app.documents, &search, app.tag_filter.as_deref(), app.collection_filter.as_deref())
+        .to_vec();
+    // Mois de chaque document de la liste : mois d'import, ou mois de la date
+    // du document quand on cherche par période (la liste est alors triée par
+    // cette date, voir `FilterCache::filter`).
+    let by_document_date = crate::query::parse(&search).has_period();
+    let months: Vec<String> = filtered
         .iter()
-        .filter(|doc| {
-            tag_filter.as_ref().is_none_or(|id| doc.tags.iter().any(|t| &t.id == id))
-                && collection_filter
-                    .as_ref()
-                    .is_none_or(|id| doc.collections.iter().any(|c| &c.id == id))
-                && (query.is_empty() || query.matches(doc))
+        .map(|&i| {
+            let doc = &app.documents[i];
+            if by_document_date {
+                let date = app.filter_cache.reference_date(doc);
+                format!("{} {:02}", date.year(), date.month())
+            } else {
+                month_key(doc.created_at)
+            }
         })
-        .cloned()
-        .collect::<Vec<_>>();
+        .collect();
+    // Recherche, étiquette ou collection changée : si le document affiché ne
+    // fait plus partie des résultats, on affiche le premier trouvé (ou rien).
+    // Un document modifié ou importé ne déclenche rien : il reste affiché.
+    let criteria = (search.clone(), app.tag_filter.clone(), app.collection_filter.clone());
+    if criteria != app.filter_seen {
+        app.filter_seen = criteria;
+        let shown = app
+            .selected
+            .as_ref()
+            .is_some_and(|id| filtered.iter().any(|&i| &app.documents[i].id == id));
+        if !shown {
+            app.selected = filtered.first().map(|&i| app.documents[i].id.clone());
+            app.multi.clear();
+            app.page_index = 0;
+            app.editor = false;
+            app.ocr_view = false;
+            app.editing_title = false;
+            app.scroll_to_selected_doc = true;
+        }
+    }
     // Flèches haut/bas : document précédent / suivant, quand le dernier clic
     // a eu lieu dans cette colonne (sauf pendant une saisie de texte).
     // Un document d'une seule page n'a rien à parcourir côté pages : le clavier
@@ -1151,16 +1182,17 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
             input.key_pressed(egui::Key::ArrowDown),
         ));
         if up != down {
-            let visible: Vec<&String> = filtered
+            let visible: Vec<String> = filtered
                 .iter()
-                .filter(|doc| !app.collapsed.contains(&month_key(doc.created_at)))
-                .map(|doc| &doc.id)
+                .zip(&months)
+                .filter(|(_, month)| !app.collapsed.contains(*month))
+                .map(|(&i, _)| app.documents[i].id.clone())
                 .collect();
             if !visible.is_empty() {
                 let position = app
                     .selected
                     .as_ref()
-                    .and_then(|id| visible.iter().position(|v| *v == id));
+                    .and_then(|id| visible.iter().position(|v| v == id));
                 let target = match position {
                     Some(p) if up => p.saturating_sub(1),
                     Some(p) => (p + 1).min(visible.len() - 1),
@@ -1235,14 +1267,25 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
                 return;
             }
             // Ordre affiché (mois repliés exclus) : sert aux plages Maj+clic.
+            let ids: Vec<String> = filtered.iter().map(|&i| app.documents[i].id.clone()).collect();
             let order: Vec<String> = filtered
                 .iter()
-                .filter(|doc| !app.collapsed.contains(&month_key(doc.created_at)))
-                .map(|doc| doc.id.clone())
+                .zip(&months)
+                .filter(|(_, month)| !app.collapsed.contains(*month))
+                .map(|(&i, _)| app.documents[i].id.clone())
                 .collect();
             let mut current = String::new();
-            for doc in filtered {
-                let key = month_key(doc.created_at);
+            for ((&i, id), month) in filtered.iter().zip(&ids).zip(&months) {
+                // Une action sur une carte (suppression…) peut changer la liste
+                // pendant ce tour : on retrouve le document par son identifiant.
+                let index = match app.documents.get(i) {
+                    Some(doc) if &doc.id == id => i,
+                    _ => match app.documents.iter().position(|doc| &doc.id == id) {
+                        Some(found) => found,
+                        None => continue,
+                    },
+                };
+                let key = month.clone();
                 if key != current {
                     current = key.clone();
                     space(ui, 9.0);
@@ -1261,16 +1304,43 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
                 if app.collapsed.contains(&key) {
                     continue;
                 }
+                // Carte hors de la zone visible : on réserve sa place sans la
+                // dessiner (ni copier le document, ni charger sa vignette).
+                let size = Vec2::new(ui.available_width(), DOCUMENT_CARD_HEIGHT);
+                let must_scroll = app.scroll_to_selected_doc && app.selected.as_ref() == Some(id);
+                if !must_scroll && !ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, size)) {
+                    ui.allocate_space(size);
+                    space(ui, 5.0);
+                    continue;
+                }
+                let doc = app.documents[index].clone();
                 document_card(app, ui, &doc, &order);
                 space(ui, 5.0);
             }
         });
 }
 
+/// Date affichée sur une carte : celle du document quand elle est connue
+/// (lue dans le texte ou choisie), sinon celle de l'import.
+fn card_date(doc: &Document) -> String {
+    match doc.document_date() {
+        Some(date) => naive_long_date(date),
+        None => long_date(doc.created_at),
+    }
+}
+
+/// `long_date` pour une date sans heure.
+fn naive_long_date(date: chrono::NaiveDate) -> String {
+    long_date(date.and_hms_opt(12, 0, 0).unwrap_or_default().and_utc())
+}
+
+/// Hauteur fixe d'une carte de la liste des documents.
+const DOCUMENT_CARD_HEIGHT: f32 = 95.0;
+
 fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[String]) {
     let selected = app.selected.as_ref() == Some(&doc.id) || app.multi.contains(&doc.id);
     let width = ui.available_width();
-    let height = 95.0;
+    let height = DOCUMENT_CARD_HEIGHT;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1353,7 +1423,7 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
     ui.painter().text(
         egui::pos2(x, top + 24.0),
         Align2::LEFT_TOP,
-        long_date(doc.created_at),
+        card_date(doc),
         FontId::proportional(10.5),
         colors::muted(),
     );
@@ -1671,17 +1741,29 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
         app.collection_filter = None;
     }
     let collections = app.collections.clone();
+    // Compteurs : documents de la recherche et de l'étiquette choisie (la
+    // collection choisie n'en limite pas le nombre, pour comparer les collections).
+    let search = app.full_search();
+    let in_scope = app
+        .filter_cache
+        .filter(&app.documents, &search, app.tag_filter.as_deref(), None)
+        .to_vec();
+    let narrowed = !search.trim().is_empty() || app.tag_filter.is_some();
     egui::ScrollArea::vertical()
         .id_salt("collections")
         .auto_shrink([false, false])
         .show(ui, |ui| {
             for collection in collections {
-                let count = app
-                    .documents
+                let count = in_scope
                     .iter()
-                    .filter(|d| d.collections.iter().any(|c| c.id == collection.id))
+                    .filter(|&&i| app.documents[i].collections.iter().any(|c| c.id == collection.id))
                     .count();
                 let selected = app.collection_filter.as_ref() == Some(&collection.id);
+                // Recherche ou étiquette active : seules les collections qui ont des
+                // documents dans ce filtre sont proposées (la collection choisie reste).
+                if narrowed && count == 0 && !selected {
+                    continue;
+                }
                 let width = ui.available_width();
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::click());
                 if response.hovered() || selected {
@@ -1777,17 +1859,29 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
         app.tag_filter = None;
     }
     let tags = app.tags.clone();
+    // Compteurs : documents de la recherche et de la collection choisie (l'étiquette
+    // choisie n'en limite pas le nombre, pour comparer les étiquettes).
+    let search = app.full_search();
+    let in_scope = app
+        .filter_cache
+        .filter(&app.documents, &search, None, app.collection_filter.as_deref())
+        .to_vec();
+    let narrowed = !search.trim().is_empty() || app.collection_filter.is_some();
     egui::ScrollArea::vertical()
         .id_salt("etiquettes")
         .auto_shrink([false, false])
         .show(ui, |ui| {
     for tag in tags {
-        let count = app
-            .documents
+        let count = in_scope
             .iter()
-            .filter(|d| d.tags.iter().any(|t| t.id == tag.id))
+            .filter(|&&i| app.documents[i].tags.iter().any(|t| t.id == tag.id))
             .count();
         let selected = app.tag_filter.as_ref() == Some(&tag.id);
+        // Recherche ou collection active : seules les étiquettes qui ont des
+        // documents dans ce filtre sont proposées (l'étiquette choisie reste).
+        if narrowed && count == 0 && !selected {
+            continue;
+        }
         let width = ui.available_width();
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::click());
         if response.hovered() {
@@ -1918,10 +2012,26 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.spacing_mut().button_padding.x = 3.0;
-                muted(
-                    ui,
-                    format!("{}  ·  {}", long_date(doc.created_at), page_count(doc.pages.len())),
-                );
+                // Date du document : cliquer pour la corriger.
+                let (date_text, date_hover) = match (doc.date_choice, doc.document_date()) {
+                    (model::DateChoice::Auto, Some(date)) => (
+                        naive_long_date(date),
+                        t!("Document date, found in the text. Imported on {date}.", date = long_date(doc.created_at)),
+                    ),
+                    (_, Some(date)) => (
+                        naive_long_date(date),
+                        t!("Document date, chosen by hand. Imported on {date}.", date = long_date(doc.created_at)),
+                    ),
+                    (_, None) => (
+                        long_date(doc.created_at),
+                        t!("Import date: no date found in the text.").to_string(),
+                    ),
+                };
+                if subtle(ui, &date_text).on_hover_text(format!("{date_hover}\n{}", t!("Click to change the document date."))).clicked() {
+                    let date = doc.reference_date();
+                    app.date_editor = Some((doc.id.clone(), date.year(), date.month(), date.day()));
+                }
+                muted(ui, format!("·  {}", page_count(doc.pages.len())));
                 for tag in doc.tags.iter().take(4) {
                     pill(ui, &tag.name, tag_color(tag), true);
                 }
@@ -2823,6 +2933,7 @@ fn ocr_view(app: &mut Papier, ui: &mut egui::Ui) {
 }
 
 fn modals(app: &mut Papier, ctx: &egui::Context) {
+    date_editor_window(app, ctx);
     if app.new_document_modal {
         let mut open = true;
         dialog(ctx, t!("New document"), &mut open, |ui| {
@@ -4493,10 +4604,138 @@ fn search_boxes(app: &mut Papier, page: &crate::model::Page, terms: &[String], u
 /// Lien du panneau de gauche qui ouvre ou ferme la fenêtre de recherche avancée.
 /// Le formulaire n'est plus déplié dans le panneau : la liste des documents
 /// garde toute sa hauteur.
+/// Champ « Date » : deux bornes, du … au …, sur la date du document.
+/// Chaque borne accepte jj/mm/aa, mm/aa, aa (ou l'année sur quatre chiffres,
+/// et 2024-03-12). « Du » seul : cette période-là ; « Au » seul : jusqu'à.
+/// Partagé par le panneau de gauche et la recherche avancée (`place`).
+/// Rend vrai si Entrée a été pressée dans un des deux champs.
+fn date_filter(app: &mut Papier, ui: &mut egui::Ui, place: &str) -> bool {
+    let empty = app.date_from.trim().is_empty() && app.date_to.trim().is_empty();
+    let valid = empty || crate::query::period_text(&app.date_from, &app.date_to).is_some();
+    let mut enter = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        label(ui, t!("Date"), 12.0, if empty { colors::muted() } else { colors::primary() })
+            .on_hover_text(t!("Document date, from … to …: 15/03/24, 03/24 or 24 (a 4-digit year works too). With only the first box, that period alone; with only the second, everything until then."));
+        let clear = if empty { 0.0 } else { 24.0 };
+        let half = ((ui.available_width() - clear - 4.0) / 2.0).floor();
+        let field = |ui: &mut egui::Ui, value: &mut String, hint: &str, salt: &str| {
+            let blank = value.trim().is_empty();
+            let mut edit = egui::TextEdit::singleline(value)
+                .id_salt((place, salt))
+                .hint_text(hint)
+                .desired_width(half - 16.0)
+                .margin(Vec2::new(8.0, 6.0));
+            if !valid {
+                edit = edit.text_color(colors::error());
+            }
+            // Case vide nettement grisée : on voit tout de suite ce qui est rempli.
+            if blank {
+                edit = edit.background_color(colors::border());
+            }
+            ui.add(edit)
+        };
+        let from = field(ui, &mut app.date_from, t!("from 01/23"), "du");
+        let to = field(ui, &mut app.date_to, t!("to 06/24"), "au");
+        for response in [&from, &to] {
+            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                enter = true;
+            }
+        }
+        if from.changed() || to.changed() {
+            app.page_index = 0;
+        }
+        if !empty && subtle(ui, "×").on_hover_text(t!("All dates")).clicked() {
+            app.date_from.clear();
+            app.date_to.clear();
+        }
+    });
+    if !valid {
+        label(ui, t!("Write dd/mm/yy, mm/yy or yy."), 11.0, colors::error());
+    }
+    enter
+}
+
 fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
     let text = if app.advanced.open { t!("Close the advanced search") } else { t!("Advanced search…") };
     if subtle(ui, text).clicked() {
         app.advanced.open = !app.advanced.open;
+    }
+}
+
+/// Fenêtre « Date du document » : choisir la date à la main, revenir à la
+/// date lue dans le texte, ou indiquer que le document n'a pas de date.
+fn date_editor_window(app: &mut Papier, ctx: &egui::Context) {
+    let Some((id, mut year, mut month, mut day)) = app.date_editor.clone() else {
+        return;
+    };
+    let Some(doc) = app.documents.iter().find(|d| d.id == id).cloned() else {
+        app.date_editor = None;
+        return;
+    };
+    let mut open = true;
+    let mut choice: Option<model::DateChoice> = None;
+    dialog(ctx, t!("Document date"), &mut open, |ui| {
+        muted(ui, t!("The date written on the document (invoice, letter, certificate…). It is used by the period search."));
+        space(ui, 14.0);
+        let detected = crate::dates::detect(
+            doc.pages.iter().map(|p| p.ocr.as_str()),
+            doc.created_at.with_timezone(&chrono::Local).date_naive(),
+        );
+        muted(ui, match detected {
+            Some(date) => t!("Found in the text: {date}", date = naive_long_date(date)),
+            None => t!("No date found in the text.").to_string(),
+        });
+        muted(ui, t!("Imported on {date}", date = long_date(doc.created_at)));
+        space(ui, 16.0);
+        ui.horizontal(|ui| {
+            label(ui, t!("Day"), 12.0, colors::muted());
+            ui.add(egui::DragValue::new(&mut day).range(1..=31));
+            space(ui, 8.0);
+            label(ui, t!("Month"), 12.0, colors::muted());
+            egui::ComboBox::from_id_salt("date_document_mois")
+                .selected_text(model::month_name(month))
+                .show_ui(ui, |ui| {
+                    for m in 1..=12 {
+                        ui.selectable_value(&mut month, m, model::month_name(m));
+                    }
+                });
+            space(ui, 8.0);
+            label(ui, t!("Year"), 12.0, colors::muted());
+            ui.add(egui::DragValue::new(&mut year).range(1900..=2100));
+        });
+        let valid = chrono::NaiveDate::from_ymd_opt(year, month, day);
+        if valid.is_none() {
+            space(ui, 6.0);
+            label(ui, t!("This day does not exist in this month."), 11.0, colors::error());
+        }
+        space(ui, 20.0);
+        ui.horizontal(|ui| {
+            if primary(ui, t!("Save the date"), valid.is_some()).clicked() {
+                choice = valid.map(model::DateChoice::Set);
+            }
+            if outline(ui, t!("Use the date from the text")).clicked() {
+                choice = Some(model::DateChoice::Auto);
+            }
+            if outline(ui, t!("No date")).on_hover_text(t!("The import date is used instead.")).clicked() {
+                choice = Some(model::DateChoice::Without);
+            }
+        });
+    });
+    app.date_editor = Some((id.clone(), year, month, day));
+    if let Some(choice) = choice {
+        if let Some(d) = app.documents.iter_mut().find(|d| d.id == id) {
+            d.date_choice = choice;
+            d.modified_at = chrono::Utc::now();
+            let result = app.store.save_document(d).map_err(|e| e.to_string());
+            if let Err(e) = result {
+                app.notify(e, true);
+            }
+        }
+        open = false;
+    }
+    if !open {
+        app.date_editor = None;
     }
 }
 
@@ -4580,9 +4819,13 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
             label(ui, t!("EXCLUDE"), 10.0, colors::muted());
             space(ui, 4.0);
             let exclude = field(ui, &mut app.advanced.exclude, t!("draft"));
+            space(ui, 8.0);
+            label(ui, t!("DOCUMENT DATE"), 10.0, colors::muted());
+            space(ui, 4.0);
+            let date_enter = date_filter(app, ui, "advanced");
             space(ui, 10.0);
             ui.horizontal(|ui| {
-                let enter = exclude.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let enter = date_enter || (exclude.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 if primary(ui, t!("Search"), true).clicked() || enter {
                     app.search = crate::query::compose(
                         &app.advanced.tags,
@@ -4598,10 +4841,12 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 if outline(ui, t!("Clear")).clicked() {
                     app.advanced = AdvancedSearch { open: true, ..AdvancedSearch::default() };
                     app.search.clear();
+                    app.date_from.clear();
+                    app.date_to.clear();
                 }
             });
             space(ui, 8.0);
-            muted(ui, t!("In the bar: words = AND · OR · \"phrase\" · #tag · @collection · -exclude · ( )"));
+            muted(ui, t!("In the bar: words = AND · OR · \"phrase\" · #tag · @collection · -exclude · date:2024 · ( )"));
         });
     if !open {
         app.advanced.open = false;

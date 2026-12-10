@@ -58,6 +58,10 @@ impl Store {
         if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='source_pdf'", [], |row| row.get::<_, usize>(0))? == 0 {
             conn.execute("ALTER TABLE documents ADD COLUMN source_pdf TEXT NOT NULL DEFAULT ''", [])?;
         }
+        // Date du document choisie à la main ('' = lue dans le texte, 'none' = sans date).
+        if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='document_date'", [], |row| row.get::<_, usize>(0))? == 0 {
+            conn.execute("ALTER TABLE documents ADD COLUMN document_date TEXT NOT NULL DEFAULT ''", [])?;
+        }
         // Identité de la base et compteur de modifications (lieu de référence).
         crate::reference::prepare_database(&conn)?;
         // Vues de lecture pour les applications externes.
@@ -69,9 +73,12 @@ impl Store {
         self.root.join("pages").join(&page.image)
     }
 
+    /// Tous les documents, du plus récent au plus ancien, avec leurs pages,
+    /// étiquettes et collections. Quatre requêtes en tout (et non trois par
+    /// document) : le chargement reste rapide quand la base grossit.
     pub fn documents(&self) -> Result<Vec<Document>> {
-        let mut statement = self.conn.prepare(
-            "SELECT id,title,created_at,modified_at,source_pdf FROM documents ORDER BY created_at DESC",
+        let mut statement = self.conn.prepare_cached(
+            "SELECT id,title,created_at,modified_at,source_pdf,document_date FROM documents ORDER BY created_at DESC",
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
@@ -80,18 +87,19 @@ impl Store {
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
             ))
         })?;
         let mut documents = Vec::new();
         for row in rows {
-            let (id, title, created, modified, source_pdf) = row?;
+            let (id, title, created, modified, source_pdf, document_date) = row?;
             let created_at = DateTime::parse_from_rfc3339(&created)
                 .map(|d| d.with_timezone(&Utc))
                 .unwrap_or_else(|_| Utc::now());
             let modified_at = DateTime::parse_from_rfc3339(&modified)
                 .map(|d| d.with_timezone(&Utc))
                 .unwrap_or(created_at);
-            let mut doc = Document {
+            documents.push(Document {
                 id,
                 title,
                 created_at,
@@ -100,42 +108,61 @@ impl Store {
                 tags: Vec::new(),
                 source_pdf: Some(source_pdf).filter(|value| !value.is_empty()),
                 collections: Vec::new(),
-            };
-            let mut pages = self.conn.prepare("SELECT id,image,ocr,rotation,crop,width,height FROM pages WHERE document_id=? ORDER BY position")?;
-            let page_rows = pages.query_map([&doc.id], |row| {
-                let crop: String = row.get(4)?;
-                Ok(Page {
-                    id: row.get(0)?,
-                    image: row.get(1)?,
-                    ocr: row.get(2)?,
-                    rotation: row.get(3)?,
+                date_choice: crate::model::DateChoice::from_column(&document_date),
+            });
+        }
+        let index: std::collections::HashMap<String, usize> =
+            documents.iter().enumerate().map(|(i, doc)| (doc.id.clone(), i)).collect();
+
+        let mut pages = self.conn.prepare_cached(
+            "SELECT document_id,id,image,ocr,rotation,crop,width,height FROM pages ORDER BY document_id, position",
+        )?;
+        let page_rows = pages.query_map([], |row| {
+            let crop: String = row.get(5)?;
+            Ok((
+                row.get::<_, String>(0)?,
+                Page {
+                    id: row.get(1)?,
+                    image: row.get(2)?,
+                    ocr: row.get(3)?,
+                    rotation: row.get(4)?,
                     crop: serde_json::from_str(&crop).unwrap_or([0.0, 0.0, 1.0, 1.0]),
-                    width: row.get(5)?,
-                    height: row.get(6)?,
-                })
-            })?;
-            for page in page_rows {
-                doc.pages.push(page?);
+                    width: row.get(6)?,
+                    height: row.get(7)?,
+                },
+            ))
+        })?;
+        for row in page_rows {
+            let (document_id, page) = row?;
+            if let Some(&i) = index.get(&document_id) {
+                documents[i].pages.push(page);
             }
-            let mut tags = self.conn.prepare("SELECT t.id,t.name,t.color FROM tags t JOIN document_tags d ON d.tag_id=t.id WHERE d.document_id=? ORDER BY t.name COLLATE NOCASE")?;
-            let tag_rows = tags.query_map([&doc.id], |row| {
-                Ok(Tag {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    color: row.get(2)?,
-                })
-            })?;
-            for tag in tag_rows {
-                doc.tags.push(tag?);
+        }
+
+        let mut tags = self.conn.prepare_cached(
+            "SELECT d.document_id,t.id,t.name,t.color FROM tags t JOIN document_tags d ON d.tag_id=t.id ORDER BY t.name COLLATE NOCASE",
+        )?;
+        let tag_rows = tags.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, Tag { id: row.get(1)?, name: row.get(2)?, color: row.get(3)? }))
+        })?;
+        for row in tag_rows {
+            let (document_id, tag) = row?;
+            if let Some(&i) = index.get(&document_id) {
+                documents[i].tags.push(tag);
             }
-            let mut collections = self.conn.prepare_cached("SELECT c.id,c.name,c.color FROM collections c JOIN collection_documents d ON d.collection_id=c.id WHERE d.document_id=? ORDER BY c.position, c.name COLLATE NOCASE")?;
-            let collection_rows = collections.query_map([&doc.id], |row| {
-                Ok(Collection { id: row.get(0)?, name: row.get(1)?, color: row.get(2)? })
-            })?;
-            for collection in collection_rows {
-                doc.collections.push(collection?);
+        }
+
+        let mut collections = self.conn.prepare_cached(
+            "SELECT d.document_id,c.id,c.name,c.color FROM collections c JOIN collection_documents d ON d.collection_id=c.id ORDER BY c.position, c.name COLLATE NOCASE",
+        )?;
+        let collection_rows = collections.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, Collection { id: row.get(1)?, name: row.get(2)?, color: row.get(3)? }))
+        })?;
+        for row in collection_rows {
+            let (document_id, collection) = row?;
+            if let Some(&i) = index.get(&document_id) {
+                documents[i].collections.push(collection);
             }
-            documents.push(doc);
         }
         Ok(documents)
     }
@@ -168,8 +195,8 @@ impl Store {
             String::new()
         };
         self.conn.execute(
-            "INSERT INTO documents(id,title,created_at,modified_at,auto_title,source_pdf) VALUES(?1,?2,?3,?4,?5,?6)
-            ON CONFLICT(id) DO UPDATE SET title=excluded.title, modified_at=excluded.modified_at, auto_title=excluded.auto_title, source_pdf=excluded.source_pdf",
+            "INSERT INTO documents(id,title,created_at,modified_at,auto_title,source_pdf,document_date) VALUES(?1,?2,?3,?4,?5,?6,?7)
+            ON CONFLICT(id) DO UPDATE SET title=excluded.title, modified_at=excluded.modified_at, auto_title=excluded.auto_title, source_pdf=excluded.source_pdf, document_date=excluded.document_date",
             params![
                 doc.id,
                 doc.title,
@@ -177,6 +204,7 @@ impl Store {
                 doc.modified_at.to_rfc3339(),
                 auto_title,
                 doc.source_pdf.as_deref().unwrap_or(""),
+                doc.date_choice.to_column(),
             ],
         )?;
         for (i, page) in doc.pages.iter().enumerate() {
@@ -363,8 +391,8 @@ impl Store {
     pub fn save_paperwork_document(&self, doc: &Document, source: &str) -> Result<()> {
         let transaction = self.conn.unchecked_transaction()?;
         transaction.execute(
-            "INSERT INTO documents(id,title,created_at,modified_at,auto_title,source_pdf) VALUES(?1,?2,?3,?4,?5,?6)",
-            params![doc.id, doc.title, doc.created_at.to_rfc3339(), doc.modified_at.to_rfc3339(), doc.title, doc.source_pdf.as_deref().unwrap_or("")],
+            "INSERT INTO documents(id,title,created_at,modified_at,auto_title,source_pdf,document_date) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![doc.id, doc.title, doc.created_at.to_rfc3339(), doc.modified_at.to_rfc3339(), doc.title, doc.source_pdf.as_deref().unwrap_or(""), doc.date_choice.to_column()],
         )?;
         for (index, page) in doc.pages.iter().enumerate() {
             transaction.execute(
@@ -1107,5 +1135,22 @@ mod merge_tests {
         assert!(crate::pages::originals_folder(&root, &c.id).join("facture.pdf").is_file());
         assert!(!root.join("pages").join(&a.id).exists());
         assert!(!root.join("pages").join(&b.id).exists());
+    }
+
+    #[test]
+    fn la_date_choisie_est_gardee() {
+        use crate::model::DateChoice;
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path().to_path_buf()).unwrap();
+        let mut doc = store.new_document("Facture").unwrap();
+        assert_eq!(store.documents().unwrap()[0].date_choice, DateChoice::Auto);
+        let date = chrono::NaiveDate::from_ymd_opt(2024, 3, 12).unwrap();
+        doc.date_choice = DateChoice::Set(date);
+        store.save_document(&doc).unwrap();
+        assert_eq!(store.documents().unwrap()[0].date_choice, DateChoice::Set(date));
+        doc.date_choice = DateChoice::Without;
+        store.save_document(&doc).unwrap();
+        let reopened = Store::open(folder.path().to_path_buf()).unwrap();
+        assert_eq!(reopened.documents().unwrap()[0].date_choice, DateChoice::Without);
     }
 }
