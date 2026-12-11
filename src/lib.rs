@@ -1,5 +1,6 @@
 pub mod dates;
 pub mod drag_out;
+pub mod fingerprint;
 pub mod i18n;
 pub mod lecture;
 pub mod model;

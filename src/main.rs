@@ -11,12 +11,33 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use store::Store;
 use papier::t;
+/// Import en attente : certains fichiers sont déjà dans la base.
+pub struct DuplicateChoice {
+    pub files: Vec<PathBuf>,
+    /// Ajout de pages au document affiché (sinon : nouveaux documents).
+    pub append: bool,
+    pub duplicates: Vec<papier::fingerprint::Duplicate>,
+}
+
+pub enum DuplicateAction {
+    ImportAll,
+    SkipDuplicates,
+    Open(String),
+    Cancel,
+}
+
 enum Event {
     OcrProgress {
         document: String,
         page: usize,
     },
     Imported(Result<pages::ImportReport, String>),
+    /// Fichiers à importer, vérifiés : ceux déjà présents dans la base.
+    DuplicatesChecked {
+        files: Vec<PathBuf>,
+        append: bool,
+        duplicates: Vec<papier::fingerprint::Duplicate>,
+    },
     /// Avancement d'un import (fichier, page, étape).
     ImportProgress(pages::ImportProgress),
     Appended {
@@ -190,7 +211,7 @@ pub struct Papier {
     /// Fenêtre « Date du document » : document, année, mois, jour.
     pub date_editor: Option<(String, i32, u32, u32)>,
     /// Recherche et filtres déjà pris en compte pour le document affiché.
-    pub filter_seen: (String, Option<String>, Option<String>),
+    pub filter_seen: (String, Option<String>, Option<String>, bool),
     /// Document dont on choisit les collections (clic droit ou fiche).
     pub collection_target: Option<String>,
     pub collection_management: bool,
@@ -286,6 +307,11 @@ pub struct Papier {
     /// Fichiers déposés alors qu'un document est ouvert : en attente du choix
     /// « nouveaux documents » ou « ajouter comme pages ».
     pub drop_choice: Option<Vec<PathBuf>>,
+    /// Fichiers à importer dont certains sont déjà dans la base : en attente
+    /// du choix « importer quand même », « seulement les nouveaux », « annuler ».
+    pub duplicate_choice: Option<DuplicateChoice>,
+    /// Liste limitée aux documents « à classer » (sans étiquette ni collection).
+    pub unfiled_only: bool,
     /// Déplacement de la base : destination à confirmer, progression, erreur.
     pub storage_move_target: Option<PathBuf>,
     pub storage_switch_target: Option<PathBuf>,
@@ -295,6 +321,13 @@ pub struct Papier {
     reference_worker: Option<reference::Worker>,
     pub reference_folder: Option<PathBuf>,
     pub reference_status: reference::Status,
+    /// Dernière sauvegarde datée de la référence (résultat du contrôle).
+    pub reference_backup: Option<reference::BackupReport>,
+    /// Sauvegarde demandée à la main : son résultat est toujours annoncé.
+    pub reference_backup_asked: bool,
+    /// Réglages des sauvegardes (copie de `reference.json`).
+    pub backup_active: bool,
+    pub backup_keep: u32,
     pub reference_error: Option<String>,
     /// Remplacement de la base locale par la référence en attente de
     /// confirmation (`true` : la référence appartient à une autre base).
@@ -439,6 +472,18 @@ impl Papier {
             let cache = store.root.join(thumbs::FOLDER);
             std::thread::spawn(move || thumbs::prune(&cache, &ids));
         }
+        if read_only.is_none() && screenshot.is_none() {
+            // Empreintes des fichiers d'origine (repérage des doublons à l'import) :
+            // calculées une fois en arrière-plan, puis seulement pour les nouveaux.
+            let root = store.root.clone();
+            std::thread::spawn(move || {
+                if let Ok(store) = papier::store::Store::open(root) {
+                    if let Err(error) = store.index_fingerprints() {
+                        eprintln!("empreintes : {error:#}");
+                    }
+                }
+            });
+        }
         let selected = documents.first().map(|d| d.id.clone());
         let (events_tx, events_rx) = std::sync::mpsc::channel();
         let (watch_commands, watch_events, watch_thread) = start_watch(
@@ -581,6 +626,12 @@ impl Papier {
             screenshot_saved: false,
             drop_hover: 0,
             drop_choice: None,
+            reference_backup: reference_settings.sauvegarde.dernier.clone(),
+            reference_backup_asked: false,
+            backup_active: reference_settings.sauvegarde.active,
+            backup_keep: reference_settings.sauvegarde.garder,
+            duplicate_choice: None,
+            unfiled_only: false,
             storage_move_target: None,
             storage_switch_target: None,
             storage_progress: None,
@@ -1501,13 +1552,109 @@ impl Papier {
         }
     }
 
+    /// Importe chaque fichier comme un nouveau document, après avoir vérifié
+    /// qu'il n'est pas déjà dans la base (voir `check_duplicates`).
     pub fn spawn_import(&mut self, paths: Vec<PathBuf>) {
+        self.check_duplicates(paths, false);
+    }
+
+    /// Avant un import : recherche, en arrière-plan, des fichiers dont le
+    /// contenu est déjà dans la base. Sans doublon, l'import démarre aussitôt ;
+    /// sinon une fenêtre demande quoi faire (`duplicate_choice`).
+    fn check_duplicates(&mut self, paths: Vec<PathBuf>, append: bool) {
         if paths.is_empty() {
             return;
         }
         if self.refuse_in_read_only() {
             return;
         }
+        self.work = Work::Importing;
+        self.import_progress = None;
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let repaint = self.egui_context.clone();
+        std::thread::spawn(move || {
+            // Vérification impossible : l'import se fait normalement.
+            let duplicates = papier::store::Store::open(root)
+                .and_then(|store| store.find_duplicates(&paths))
+                .unwrap_or_else(|error| {
+                    eprintln!("doublons : {error:#}");
+                    Vec::new()
+                });
+            let _ = tx.send(Event::DuplicatesChecked { files: paths, append, duplicates });
+            repaint.request_repaint();
+        });
+    }
+
+    /// Réponse à la fenêtre des doublons.
+    pub fn resolve_duplicates(&mut self, action: DuplicateAction) {
+        let Some(choice) = self.duplicate_choice.take() else { return };
+        let files = match action {
+            DuplicateAction::ImportAll => choice.files,
+            DuplicateAction::SkipDuplicates => {
+                let new: Vec<PathBuf> = choice
+                    .files
+                    .into_iter()
+                    .filter(|file| !choice.duplicates.iter().any(|d| &d.path == file))
+                    .collect();
+                if new.is_empty() {
+                    // Rien de nouveau : on montre le document existant.
+                    if let Some(first) = choice.duplicates.first() {
+                        self.show_document(&first.document_id);
+                    }
+                }
+                new
+            }
+            DuplicateAction::Open(id) => {
+                self.show_document(&id);
+                Vec::new()
+            }
+            DuplicateAction::Cancel => Vec::new(),
+        };
+        if files.is_empty() {
+            return;
+        }
+        if choice.append {
+            self.append_now(files);
+        } else {
+            self.import_now(files);
+        }
+    }
+
+    /// Affiche un document dans la liste (filtres retirés s'il en est caché).
+    pub fn show_document(&mut self, id: &str) {
+        if !self.documents.iter().any(|doc| doc.id == id) {
+            return;
+        }
+        let visible = self
+            .filter_cache
+            .filter(
+                &self.documents,
+                &self.full_search(),
+                self.tag_filter.as_deref(),
+                self.collection_filter.as_deref(),
+                self.unfiled_only,
+            )
+            .iter()
+            .any(|&i| self.documents[i].id == id);
+        if !visible {
+            self.search.clear();
+            self.date_from.clear();
+            self.date_to.clear();
+            self.tag_filter = None;
+            self.collection_filter = None;
+            self.unfiled_only = false;
+        }
+        self.side_tab = SideTab::Documents;
+        self.selected = Some(id.to_string());
+        self.multi.clear();
+        self.page_index = 0;
+        self.editor = false;
+        self.ocr_view = false;
+        self.scroll_to_selected_doc = true;
+    }
+
+    fn import_now(&mut self, paths: Vec<PathBuf>) {
         self.work = Work::Importing;
         let root = self.store.root.clone();
         let tx = self.events_tx.clone();
@@ -1549,15 +1696,19 @@ impl Papier {
         }
     }
 
+    /// Ajoute les fichiers comme pages du document affiché, après la
+    /// vérification des doublons.
     pub fn append_import(&mut self, paths: Vec<PathBuf>) {
-        if paths.is_empty() {
-            return;
-        }
-        if self.refuse_in_read_only() {
-            return;
-        }
-        let Some(mut document) = self.selected_doc().cloned() else {
+        if self.selected_doc().is_none() {
             self.spawn_import(paths);
+            return;
+        }
+        self.check_duplicates(paths, true);
+    }
+
+    fn append_now(&mut self, paths: Vec<PathBuf>) {
+        let Some(mut document) = self.selected_doc().cloned() else {
+            self.import_now(paths);
             return;
         };
         self.work = Work::Importing;
@@ -1730,10 +1881,12 @@ impl Papier {
         let mut latest = None;
         let mut finished = false;
         let mut elsewhere = None;
+        let mut backups = Vec::new();
         if let Some(worker) = &self.reference_worker {
             loop {
                 match worker.statuses.try_recv() {
                     Ok(reference::Status::Finished) => finished = true,
+                    Ok(reference::Status::BackupDone(report)) => backups.push(report),
                     Ok(status) => latest = Some(status),
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -1750,6 +1903,17 @@ impl Papier {
             }
         }
         self.reference_elsewhere = elsewhere;
+        for report in backups {
+            // Un problème est signalé ; une sauvegarde normale reste discrète
+            // (sauf si elle a été demandée à la main).
+            if !report.healthy() {
+                self.notify(report.text(), true);
+            } else if self.reference_backup_asked {
+                self.notify(report.text(), false);
+            }
+            self.reference_backup_asked = false;
+            self.reference_backup = Some(report);
+        }
         if finished && matches!(self.closing, Closing::Finishing(_)) {
             self.close_now();
         }
@@ -2395,6 +2559,18 @@ impl Papier {
                 Event::ImportProgress(state) => {
                     if matches!(self.work, Work::Importing) {
                         self.import_progress = Some(state);
+                    }
+                }
+                Event::DuplicatesChecked { files, append, duplicates } => {
+                    self.work = Work::Idle;
+                    if duplicates.is_empty() {
+                        if append {
+                            self.append_now(files);
+                        } else {
+                            self.import_now(files);
+                        }
+                    } else {
+                        self.duplicate_choice = Some(DuplicateChoice { files, append, duplicates });
                     }
                 }
                 Event::Imported(result) => {

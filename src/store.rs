@@ -54,7 +54,13 @@ impl Store {
             CREATE TABLE IF NOT EXISTS tag_rules(
                 id TEXT PRIMARY KEY, pattern TEXT NOT NULL, tag_id TEXT NOT NULL,
                 automatic INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0,
-                FOREIGN KEY(tag_id) REFERENCES tags(id) ON DELETE CASCADE);",
+                FOREIGN KEY(tag_id) REFERENCES tags(id) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS file_fingerprints(
+                document_id TEXT NOT NULL, file TEXT NOT NULL,
+                hash TEXT NOT NULL, size INTEGER NOT NULL,
+                PRIMARY KEY(document_id, file),
+                FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE);
+            CREATE INDEX IF NOT EXISTS file_fingerprints_hash ON file_fingerprints(hash);",
         )?;
         if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='auto_title'", [], |row| row.get::<_, usize>(0))? == 0 {
             conn.execute("ALTER TABLE documents ADD COLUMN auto_title TEXT NOT NULL DEFAULT ''", [])?;
@@ -819,6 +825,80 @@ impl Store {
         std::fs::write(&path, bytes)
             .with_context(|| crate::t!("Could not save {file}", file = path.display()))?;
         Ok(path)
+    }
+
+    /// Met à jour les empreintes des fichiers d'origine conservés : calcule
+    /// celles des fichiers qui n'en ont pas encore (imports, fusions, anciens
+    /// documents) et oublie celles des fichiers disparus. Seuls les nouveaux
+    /// fichiers sont lus : après le premier passage, c'est rapide.
+    /// Renvoie le nombre d'empreintes calculées.
+    pub fn index_fingerprints(&self) -> Result<usize> {
+        let documents: Vec<(String, String)> = self
+            .conn
+            .prepare("SELECT id,source_pdf FROM documents")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut known: std::collections::HashSet<(String, String)> = self
+            .conn
+            .prepare("SELECT document_id,file FROM file_fingerprints")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let pages = self.root.join("pages");
+        let mut computed = 0;
+        for (id, source) in documents {
+            for path in crate::pages::original_files(&self.root, &id, Some(&source)) {
+                let Ok(relative) = path.strip_prefix(&pages) else { continue };
+                let file = relative.to_string_lossy().replace('\\', "/");
+                if known.remove(&(id.clone(), file.clone())) {
+                    continue;
+                }
+                // Fichier illisible (nuage non téléchargé…) : repris la fois suivante.
+                let Ok((hash, size)) = crate::fingerprint::of_file(&path) else { continue };
+                self.conn.execute(
+                    "INSERT OR REPLACE INTO file_fingerprints(document_id,file,hash,size) VALUES(?1,?2,?3,?4)",
+                    params![id, file, hash, size as i64],
+                )?;
+                computed += 1;
+            }
+        }
+        // Ce qui reste n'existe plus (document fusionné, fichier retiré).
+        for (id, file) in known {
+            self.conn.execute(
+                "DELETE FROM file_fingerprints WHERE document_id=?1 AND file=?2",
+                params![id, file],
+            )?;
+        }
+        Ok(computed)
+    }
+
+    /// Fichiers de `paths` déjà importés (même contenu, au bit près, qu'un
+    /// fichier d'origine conservé), avec le document qui le contient.
+    pub fn find_duplicates(&self, paths: &[PathBuf]) -> Result<Vec<crate::fingerprint::Duplicate>> {
+        self.index_fingerprints()?;
+        let mut found = Vec::new();
+        let mut statement = self.conn.prepare(
+            "SELECT d.id,d.title,d.created_at FROM file_fingerprints f JOIN documents d ON d.id=f.document_id
+            WHERE f.hash=?1 AND f.size=?2 ORDER BY d.created_at LIMIT 1",
+        )?;
+        for path in paths {
+            let Ok((hash, size)) = crate::fingerprint::of_file(path) else { continue };
+            let existing = statement
+                .query_row(params![hash, size as i64], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+                })
+                .optional()?;
+            if let Some((document_id, title, created_at)) = existing {
+                found.push(crate::fingerprint::Duplicate {
+                    path: path.clone(),
+                    document_id,
+                    title,
+                    imported_at: DateTime::parse_from_rfc3339(&created_at)
+                        .map(|d| d.with_timezone(&Utc))
+                        .unwrap_or_else(|_| Utc::now()),
+                });
+            }
+        }
+        Ok(found)
     }
 
     pub fn copy_database(&self, destination: &Path) -> Result<()> {

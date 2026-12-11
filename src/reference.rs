@@ -183,6 +183,36 @@ pub struct Settings {
     pub dossier: Option<PathBuf>,
     #[serde(default)]
     pub etat: Option<SyncedState>,
+    /// Sauvegardes datées de la référence (voir `backup`).
+    #[serde(default)]
+    pub sauvegarde: BackupSettings,
+}
+
+/// Réglages des sauvegardes datées, et résultat de la dernière.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct BackupSettings {
+    /// Une sauvegarde par jour, après une synchronisation réussie.
+    #[serde(default = "default_backup_active")]
+    pub active: bool,
+    /// Nombre de sauvegardes récentes gardées (en plus d'une par mois sur un an).
+    #[serde(default = "default_backup_keep")]
+    pub garder: u32,
+    #[serde(default)]
+    pub dernier: Option<BackupReport>,
+}
+
+fn default_backup_active() -> bool {
+    true
+}
+
+fn default_backup_keep() -> u32 {
+    DEFAULT_BACKUP_KEEP
+}
+
+impl Default for BackupSettings {
+    fn default() -> Self {
+        Self { active: true, garder: DEFAULT_BACKUP_KEEP, dernier: None }
+    }
 }
 
 /// `%APPDATA%\Papier\reference.json`.
@@ -1027,6 +1057,245 @@ pub fn pull(
 }
 
 // ---------------------------------------------------------------------------
+// Sauvegardes datées et contrôle de la référence
+// ---------------------------------------------------------------------------
+
+/// Dossier des sauvegardes datées, à la racine du lieu de référence.
+pub const BACKUPS: &str = "_sauvegardes";
+/// Sauvegardes récentes gardées par défaut.
+pub const DEFAULT_BACKUP_KEEP: u32 = 10;
+/// Une sauvegarde par jour au plus (sauf demande).
+const BACKUP_INTERVAL: chrono::Duration = chrono::Duration::hours(24);
+/// Après un échec, nouvel essai au bout d'une heure.
+const BACKUP_RETRY: chrono::Duration = chrono::Duration::hours(1);
+/// En plus des sauvegardes récentes : la dernière de chaque mois, sur un an.
+const MONTHLY_BACKUPS: usize = 12;
+
+/// Résultat d'une sauvegarde et du contrôle qui l'accompagne.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct BackupReport {
+    /// Date de la tentative (RFC 3339).
+    pub le: String,
+    /// Nom du fichier zip créé dans `_sauvegardes` (vide en cas d'échec).
+    #[serde(default)]
+    pub fichier: String,
+    #[serde(default)]
+    pub taille: u64,
+    #[serde(default)]
+    pub documents: i64,
+    /// Pages et fichiers d'origine désignés par la base.
+    #[serde(default)]
+    pub fichiers_controles: usize,
+    /// Fichiers désignés par la base mais absents de la référence (10 au plus).
+    #[serde(default)]
+    pub manquants: Vec<String>,
+    #[serde(default)]
+    pub nombre_manquants: usize,
+    /// Résultat de `PRAGMA integrity_check` (vrai : « ok »).
+    #[serde(default)]
+    pub base_saine: bool,
+    /// Sauvegardes anciennes retirées par la rotation.
+    #[serde(default)]
+    pub retirees: usize,
+    #[serde(default)]
+    pub erreur: Option<String>,
+}
+
+impl BackupReport {
+    /// Tout va bien : sauvegarde faite, base saine, aucun fichier manquant.
+    pub fn healthy(&self) -> bool {
+        self.erreur.is_none() && self.base_saine && self.nombre_manquants == 0
+    }
+
+    /// Résumé d'une ligne pour les Préférences et les messages.
+    pub fn text(&self) -> String {
+        let when = parse_time(&self.le)
+            .map(|time| time.with_timezone(&chrono::Local).format(t!("%m/%d %H:%M")).to_string())
+            .unwrap_or_default();
+        if let Some(error) = &self.erreur {
+            return t!("Backup failed ({time}): {error}", time = when, error = error);
+        }
+        if !self.base_saine {
+            return t!("Backup of {time}: the database of the reference is damaged!", time = when);
+        }
+        if self.nombre_manquants > 0 {
+            return t!(
+                "Backup of {time}: {count} file(s) missing on the reference",
+                time = when,
+                count = self.nombre_manquants
+            );
+        }
+        t!(
+            "Last backup: {time} · database sound, {documents} document(s), no missing page ({size})",
+            time = when,
+            documents = self.documents,
+            size = size_text(self.taille)
+        )
+    }
+}
+
+/// Une sauvegarde est-elle due ? (jamais faite, plus d'un jour, ou échec il y a plus d'une heure.)
+pub fn backup_due(settings: &BackupSettings, now: DateTime<Utc>) -> bool {
+    match settings.dernier.as_ref().and_then(|last| parse_time(&last.le).map(|time| (last, time))) {
+        None => true,
+        Some((last, time)) => {
+            let wait = if last.erreur.is_some() { BACKUP_RETRY } else { BACKUP_INTERVAL };
+            now - time >= wait
+        }
+    }
+}
+
+/// Nom d'une sauvegarde : `papier-AAAA-MM-JJ_HHMMSS.zip`.
+fn backup_name(when: &str) -> String {
+    format!("papier-{when}.zip")
+}
+
+/// Date d'une sauvegarde d'après son nom (`None` : autre fichier, jamais touché).
+fn backup_date(name: &str) -> Option<chrono::NaiveDateTime> {
+    let stamp = name.strip_prefix("papier-")?.strip_suffix(".zip")?;
+    chrono::NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d_%H%M%S").ok()
+}
+
+/// Sauvegardes à retirer : on garde les `keep` plus récentes, et la plus
+/// récente de chacun des `MONTHLY_BACKUPS` derniers mois qui en ont une.
+pub fn backups_to_remove(names: &[String], keep: usize) -> Vec<String> {
+    let mut dated: Vec<(chrono::NaiveDateTime, &String)> =
+        names.iter().filter_map(|name| backup_date(name).map(|date| (date, name))).collect();
+    dated.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut kept: std::collections::HashSet<&String> = dated.iter().take(keep.max(1)).map(|(_, name)| *name).collect();
+    let mut months = Vec::new();
+    for (date, name) in &dated {
+        let month = (chrono::Datelike::year(date), chrono::Datelike::month(date));
+        if !months.contains(&month) {
+            if months.len() >= MONTHLY_BACKUPS {
+                break;
+            }
+            months.push(month);
+            kept.insert(name);
+        }
+    }
+    dated.iter().filter(|(_, name)| !kept.contains(name)).map(|(_, name)| (*name).clone()).collect()
+}
+
+/// Sauvegarde datée de la référence, avec contrôle :
+/// 1. copie locale de la base de la référence (jamais ouverte à travers le réseau) ;
+/// 2. `PRAGMA integrity_check` et présence, sur la référence, de chaque page et
+///    fichier d'origine que la base désigne ;
+/// 3. zip daté (base + préférences + marqueur) dans `_sauvegardes`, puis rotation.
+/// Les pages ne sont pas dans le zip : la référence les garde déjà (et les
+/// fichiers retirés vont dans `_corbeille`).
+pub fn backup(reference: &Path, keep: u32) -> BackupReport {
+    let mut report = BackupReport { le: now_text(), ..Default::default() };
+    let work = std::env::temp_dir().join(format!("papier-sauvegarde-{}", uuid::Uuid::new_v4()));
+    if let Err(error) = backup_into(reference, keep, &work, &mut report) {
+        report.erreur = Some(format!("{error:#}"));
+    }
+    let _ = std::fs::remove_dir_all(&work);
+    report
+}
+
+fn backup_into(reference: &Path, keep: u32, work: &Path, report: &mut BackupReport) -> Result<()> {
+    if !reference.is_dir() {
+        bail!(t!("Reference location unreachable: {folder}", folder = reference.display()));
+    }
+    let remote_db = reference.join(DATABASE);
+    if !remote_db.is_file() {
+        bail!(t!("The reference location contains no database."));
+    }
+    let _lock = Lock::acquire(reference)?;
+    std::fs::create_dir_all(work)?;
+    for suffix in ["", "-wal"] {
+        let file = reference.join(format!("{DATABASE}{suffix}"));
+        if file.is_file() {
+            copy_file(&file, &work.join(format!("{DATABASE}{suffix}")))?;
+        }
+    }
+    // Base copiée, mise au propre en un seul fichier.
+    let clean = work.join("propre").join(DATABASE);
+    std::fs::create_dir_all(clean.parent().expect("dossier"))?;
+    let files: Vec<String> = {
+        let conn = Connection::open(work.join(DATABASE)).context(t!("Opening the received database"))?;
+        let check: String = conn
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .context(t!("Could not check the database"))?;
+        report.base_saine = check == "ok";
+        report.documents = database_info(&conn)?.documents;
+        conn.execute("VACUUM INTO ?1", [clean.to_string_lossy().to_string()])
+            .context(t!("Could not copy the received database"))?;
+        let mut files: Vec<String> = conn
+            .prepare("SELECT image FROM pages")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        files.extend(
+            conn.prepare("SELECT source_pdf FROM documents WHERE source_pdf<>''")?
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?,
+        );
+        files
+    };
+    // Présence des pages sur la référence.
+    let present = list_files(&reference.join(PAGES))?;
+    report.fichiers_controles = files.len();
+    let missing: Vec<&String> = files
+        .iter()
+        .filter(|file| !present.contains_key(&PathBuf::from(file.as_str())))
+        .collect();
+    report.nombre_manquants = missing.len();
+    report.manquants = missing.iter().take(10).map(|file| (*file).clone()).collect();
+    // Zip daté.
+    let name = backup_name(&stamp());
+    let archive = work.join(&name);
+    {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive)?);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .large_file(true);
+        for (inside, path) in [
+            (DATABASE, clean.clone()),
+            (PREFERENCES, reference.join(PREFERENCES)),
+            (MARKER, reference.join(MARKER)),
+        ] {
+            if path.is_file() {
+                zip.start_file(inside, options)?;
+                let mut file = std::fs::File::open(&path)?;
+                std::io::copy(&mut file, &mut zip)?;
+            }
+        }
+        zip.finish()?.flush()?;
+    }
+    let folder = reference.join(BACKUPS);
+    copy_file(&archive, &folder.join(&name))?;
+    report.fichier = name;
+    report.taille = std::fs::metadata(folder.join(&report.fichier)).map(|m| m.len()).unwrap_or(0);
+    // Rotation.
+    let names: Vec<String> = std::fs::read_dir(&folder)?
+        .filter_map(|entry| entry.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect();
+    for old in backups_to_remove(&names, keep as usize) {
+        if std::fs::remove_file(folder.join(&old)).is_ok() {
+            report.retirees += 1;
+        }
+    }
+    Ok(())
+}
+
+/// Retient le résultat d'une sauvegarde dans les réglages de ce PC.
+fn record_backup(settings_path: &Path, report: &BackupReport) {
+    let mut settings = Settings::load(settings_path);
+    settings.sauvegarde.dernier = Some(report.clone());
+    let _ = settings.save(settings_path);
+}
+
+/// Active ou non les sauvegardes et choisit leur nombre.
+pub fn configure_backups(settings_path: &Path, active: bool, keep: u32) -> Result<()> {
+    let mut settings = Settings::load(settings_path);
+    settings.sauvegarde.active = active;
+    settings.sauvegarde.garder = keep.clamp(1, 100);
+    settings.save(settings_path)
+}
+
+// ---------------------------------------------------------------------------
 // Fil de synchronisation en arrière-plan
 // ---------------------------------------------------------------------------
 
@@ -1050,6 +1319,10 @@ pub enum Status {
     Error(String),
     /// Dernier envoi terminé (ou impossible) : Papier peut se fermer.
     Finished,
+    /// Sauvegarde datée et contrôle de la référence en cours.
+    BackingUp,
+    /// Sauvegarde terminée (message ponctuel, suivi de l'état habituel).
+    BackupDone(BackupReport),
 }
 
 impl Status {
@@ -1085,6 +1358,8 @@ impl Status {
             Status::Unrecognized => t!("Reference folder not recognized").into(),
             Status::Error(error) => t!("Synchronization failed: {error}", error = error),
             Status::Finished => t!("Synchronization finished").into(),
+            Status::BackingUp => t!("Backing up the reference…").into(),
+            Status::BackupDone(report) => report.text(),
         }
     }
 }
@@ -1098,6 +1373,8 @@ pub enum Command {
     Reload,
     /// Papier se ferme : dernier envoi, retrait du témoin, puis `Status::Finished`.
     Finish,
+    /// Sauvegarde datée et contrôle tout de suite (après synchronisation).
+    BackupNow,
     Stop,
 }
 
@@ -1146,6 +1423,7 @@ fn run(
     let mut pending_since: Option<Instant> = None;
     let mut force = false;
     let mut immediate = true;
+    let mut backup_requested = false;
     loop {
         let settings = Settings::load(&settings_path);
         // Lieu de référence retiré ou changé : le témoin laissé sur l'ancien est retiré.
@@ -1187,6 +1465,9 @@ fn run(
                                 if !known {
                                     let _ = adopt(&root, &reference, &settings_path, &inspection.local);
                                 }
+                                if !finishing {
+                                    backup_if_due(&reference, &settings_path, &mut backup_requested, &send);
+                                }
                                 let le = Settings::load(&settings_path).etat.map(|s| s.le);
                                 send(Status::UpToDate { le })
                             }
@@ -1217,6 +1498,9 @@ fn run(
                                         Ok(_) => {
                                             pending_since = None;
                                             force = false;
+                                            if !finishing {
+                                                backup_if_due(&reference, &settings_path, &mut backup_requested, &send);
+                                            }
                                             let le = Settings::load(&settings_path).etat.map(|s| s.le);
                                             send(Status::UpToDate { le });
                                         }
@@ -1256,6 +1540,11 @@ fn run(
                 immediate = true;
                 send(Status::Checking);
             }
+            Ok(Command::BackupNow) => {
+                immediate = true;
+                backup_requested = true;
+                send(Status::Checking);
+            }
             Ok(Command::ForcePush) => {
                 immediate = true;
                 force = true;
@@ -1273,6 +1562,19 @@ fn run(
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
+    }
+}
+
+/// Sauvegarde datée si elle est due (une par jour) ou demandée, juste après
+/// une synchronisation réussie : la référence est alors identique à la base locale.
+fn backup_if_due(reference: &Path, settings_path: &Path, requested: &mut bool, send: &dyn Fn(Status)) {
+    let current = Settings::load(settings_path);
+    if *requested || (current.sauvegarde.active && backup_due(&current.sauvegarde, Utc::now())) {
+        *requested = false;
+        send(Status::BackingUp);
+        let report = backup(reference, current.sauvegarde.garder);
+        record_backup(settings_path, &report);
+        send(Status::BackupDone(report));
     }
 }
 
@@ -1352,6 +1654,72 @@ mod tests {
     }
 
     #[test]
+    fn dated_backup_checks_the_reference() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("local");
+        let reference = dir.path().join("ref");
+        std::fs::create_dir_all(&reference).unwrap();
+        let settings_path = dir.path().join("reference.json");
+        let conn = library(&root);
+        add_document(&root, &conn, "a");
+        conn.execute_batch("ALTER TABLE documents ADD COLUMN source_pdf TEXT NOT NULL DEFAULT '';").unwrap();
+        conn.execute("INSERT INTO pages VALUES('pa','a/p.png')", []).unwrap();
+        drop(conn);
+        push(&root, &reference, &settings_path, false, &mut |_| {}).unwrap();
+        let report = backup(&reference, 10);
+        assert!(report.healthy(), "{report:?}");
+        assert_eq!(report.documents, 1);
+        assert_eq!(report.fichiers_controles, 1);
+        let archive = reference.join(BACKUPS).join(&report.fichier);
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&archive).unwrap()).unwrap();
+        assert!(zip.by_name(DATABASE).is_ok());
+        assert!(zip.by_name(MARKER).is_ok());
+        // Page disparue de la référence : signalée.
+        std::fs::remove_file(reference.join(PAGES).join("a").join("p.png")).unwrap();
+        std::thread::sleep(Duration::from_millis(1100)); // nom daté à la seconde
+        let report = backup(&reference, 10);
+        assert!(!report.healthy());
+        assert_eq!(report.nombre_manquants, 1);
+        assert_eq!(report.manquants, vec!["a/p.png".to_string()]);
+        assert!(report.text().contains('1'));
+        // Référence injoignable : l'échec est retenu, avec un nouvel essai dans une heure.
+        let failed = backup(&dir.path().join("absent"), 10);
+        assert!(failed.erreur.is_some());
+        let mut settings = BackupSettings { dernier: Some(failed), ..Default::default() };
+        assert!(!backup_due(&settings, Utc::now()));
+        assert!(backup_due(&settings, Utc::now() + chrono::Duration::minutes(61)));
+        settings.dernier.as_mut().unwrap().erreur = None;
+        assert!(!backup_due(&settings, Utc::now() + chrono::Duration::hours(23)));
+        assert!(backup_due(&settings, Utc::now() + chrono::Duration::hours(24)));
+        assert!(backup_due(&BackupSettings::default(), Utc::now()));
+    }
+
+    #[test]
+    fn backup_rotation_keeps_recent_and_monthly() {
+        let mut names: Vec<String> = Vec::new();
+        // Une sauvegarde par jour du 1er octobre au 10 décembre 2026.
+        let mut day = chrono::NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+        while day <= chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap() {
+            names.push(format!("papier-{}_083000.zip", day.format("%Y-%m-%d")));
+            day = day.succ_opt().unwrap();
+        }
+        names.push("notes.txt".into());
+        let removed = backups_to_remove(&names, 5);
+        let kept: Vec<&String> = names.iter().filter(|n| !removed.contains(n)).collect();
+        // 5 récentes (6 → 10 décembre), fin octobre et fin novembre, et l'autre fichier.
+        assert_eq!(kept.len(), 8, "{kept:?}");
+        assert!(kept.contains(&&"papier-2026-10-31_083000.zip".to_string()));
+        assert!(kept.contains(&&"papier-2026-11-30_083000.zip".to_string()));
+        assert!(kept.contains(&&"papier-2026-12-06_083000.zip".to_string()));
+        assert!(!kept.contains(&&"papier-2026-12-05_083000.zip".to_string()));
+        assert!(!removed.contains(&"notes.txt".to_string()));
+        // Réglages d'une version précédente : sauvegardes actives par défaut.
+        let old: Settings = serde_json::from_str(r#"{"dossier":null}"#).unwrap();
+        assert!(old.sauvegarde.active);
+        assert_eq!(old.sauvegarde.garder, DEFAULT_BACKUP_KEEP);
+    }
+
+    #[test]
     fn counter_follows_every_change() {
         let dir = tempfile::tempdir().unwrap();
         let conn = library(dir.path());
@@ -1375,7 +1743,7 @@ mod tests {
         let settings_path = dir.path().join("reference.json");
         let conn = library(&root);
         add_document(&root, &conn, "a");
-        Settings { dossier: Some(reference.clone()), etat: None }.save(&settings_path).unwrap();
+        Settings { dossier: Some(reference.clone()), etat: None, ..Default::default() }.save(&settings_path).unwrap();
 
         // Référence absente (NAS hors ligne) : rien ne se passe.
         assert_eq!(plan(&root, &reference, &settings_path), Plan::Unreachable { pending: true });
@@ -1537,12 +1905,12 @@ mod tests {
         let fixe_settings = dir.path().join("fixe.json");
         let conn = library(&fixe);
         add_document(&fixe, &conn, "a");
-        Settings { dossier: Some(reference.clone()), etat: None }.save(&fixe_settings).unwrap();
+        Settings { dossier: Some(reference.clone()), etat: None, ..Default::default() }.save(&fixe_settings).unwrap();
         push(&fixe, &reference, &fixe_settings, false, &mut |_| {}).unwrap();
         // Portable : installé depuis la référence.
         let portable = dir.path().join("portable");
         let portable_settings = dir.path().join("portable.json");
-        Settings { dossier: Some(reference.clone()), etat: None }.save(&portable_settings).unwrap();
+        Settings { dossier: Some(reference.clone()), etat: None, ..Default::default() }.save(&portable_settings).unwrap();
         pull(&portable, &reference, &portable_settings, true, &mut |_| {}).unwrap();
         let check = startup_check(&portable, &portable_settings).unwrap();
         assert_eq!(check.pull, None);
@@ -1559,7 +1927,7 @@ mod tests {
         assert_eq!(startup_check(&fixe, &fixe_settings).unwrap().pull, None);
 
         // Référence injoignable : rien à faire avant l'ouverture.
-        Settings { dossier: Some(dir.path().join("absent")), etat: None }.save(&portable_settings).unwrap();
+        Settings { dossier: Some(dir.path().join("absent")), etat: None, ..Default::default() }.save(&portable_settings).unwrap();
         assert!(startup_check(&portable, &portable_settings).is_none());
     }
 

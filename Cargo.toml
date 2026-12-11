@@ -1,6 +1,6 @@
 [package]
 name = "papier"
-version = "0.13.0"
+version = "0.14.0"
 edition = "2021"
 description = "Local filing of scanned documents"
 license = "MIT"
@@ -29,6 +29,7 @@ uuid = { version = "1.17", features = ["v4"] }
 which = "7.0"
 # Déjà utilisé par cargo-packager-updater : sert à lire la dernière version de Tesseract.
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots"] }
+sha2 = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 cargo-packager-updater = "0.2.3"
 # Langue du système, pour choisir celle de l'interface (src/i18n).

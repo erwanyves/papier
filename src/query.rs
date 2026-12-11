@@ -454,6 +454,11 @@ pub struct FilterCache {
     results: Vec<(u64, Vec<usize>)>,
 }
 
+/// Document « à classer » : ni étiquette ni collection.
+pub fn is_unfiled(doc: &Document) -> bool {
+    doc.tags.is_empty() && doc.collections.is_empty()
+}
+
 /// Nombre de résultats différents gardés par `FilterCache`.
 const KEPT_RESULTS: usize = 4;
 
@@ -499,6 +504,7 @@ impl FilterCache {
         search: &str,
         tag: Option<&str>,
         collection: Option<&str>,
+        unfiled: bool,
     ) -> &[usize] {
         use std::hash::{Hash, Hasher};
         let signatures: Vec<u64> = docs.iter().map(signature).collect();
@@ -506,6 +512,7 @@ impl FilterCache {
         search.hash(&mut h);
         tag.hash(&mut h);
         collection.hash(&mut h);
+        unfiled.hash(&mut h);
         signatures.hash(&mut h);
         let key = h.finish();
         if let Some(found) = self.results.iter().position(|(k, _)| *k == key) {
@@ -518,7 +525,8 @@ impl FilterCache {
         let mut seen = std::collections::HashSet::new();
         for (i, (doc, &sig)) in docs.iter().zip(&signatures).enumerate() {
             seen.insert(doc.id.as_str());
-            let keep = tag.is_none_or(|id| doc.tags.iter().any(|t| t.id == id))
+            let keep = (!unfiled || is_unfiled(doc))
+                && tag.is_none_or(|id| doc.tags.iter().any(|t| t.id == id))
                 && collection.is_none_or(|id| doc.collections.iter().any(|c| c.id == id))
                 && (query.is_empty() || {
                     let entry = self.texts.entry(doc.id.clone()).or_insert((!sig, String::new(), OnceCell::new()));
@@ -643,19 +651,22 @@ mod tests {
     fn le_cache_du_filtre_suit_les_changements() {
         let mut docs = vec![doc("facture eau", &["maison"]), doc("contrat emploi", &[])];
         let mut cache = FilterCache::default();
-        assert_eq!(cache.filter(&docs, "facture", None, None), &[0]);
-        assert_eq!(cache.filter(&docs, "facture", None, None), &[0], "même résultat sans recalcul");
-        assert_eq!(cache.filter(&docs, "", Some("maison"), None), &[0]);
-        assert_eq!(cache.filter(&docs, "", None, None), &[0, 1]);
+        assert_eq!(cache.filter(&docs, "facture", None, None, false), &[0]);
+        assert_eq!(cache.filter(&docs, "facture", None, None, false), &[0], "même résultat sans recalcul");
+        assert_eq!(cache.filter(&docs, "", Some("maison"), None, false), &[0]);
+        assert_eq!(cache.filter(&docs, "", None, None, false), &[0, 1]);
+        // « À classer » : seulement le document sans étiquette ni collection.
+        assert_eq!(cache.filter(&docs, "", None, None, true), &[1]);
+        assert_eq!(cache.filter(&docs, "facture", None, None, true), &[] as &[usize]);
         // Texte relu par l'OCR : le cache doit le voir.
         docs[1].pages[0].ocr = "facture électricité".into();
-        assert_eq!(cache.filter(&docs, "facture", None, None), &[0, 1]);
+        assert_eq!(cache.filter(&docs, "facture", None, None, false), &[0, 1]);
         // Titre modifié.
         docs[0].title = "Relevé".into();
-        assert_eq!(cache.filter(&docs, "relevé", None, None), &[0]);
+        assert_eq!(cache.filter(&docs, "relevé", None, None, false), &[0]);
         // Document supprimé.
         docs.remove(0);
-        assert_eq!(cache.filter(&docs, "facture", None, None), &[0]);
+        assert_eq!(cache.filter(&docs, "facture", None, None, false), &[0]);
     }
 
     #[test]
@@ -710,8 +721,8 @@ mod tests {
             docs.push(d);
         }
         let mut cache = FilterCache::default();
-        assert_eq!(cache.filter(&docs, "date:23..24", None, None), &[1, 2, 0]);
-        assert_eq!(cache.filter(&docs, "date: 2024", None, None), &[1, 2]);
-        assert_eq!(cache.filter(&docs, "du", None, None), &[0, 1, 2], "sans période : ordre d'import");
+        assert_eq!(cache.filter(&docs, "date:23..24", None, None, false), &[1, 2, 0]);
+        assert_eq!(cache.filter(&docs, "date: 2024", None, None, false), &[1, 2]);
+        assert_eq!(cache.filter(&docs, "du", None, None, false), &[0, 1, 2], "sans période : ordre d'import");
     }
 }

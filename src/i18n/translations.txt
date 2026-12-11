@@ -7,6 +7,162 @@
 
 # src/ui.rs
 
+en: Synchronizes first if needed, then backs up and checks the reference
+fr: Synchronise d'abord si besoin, puis sauvegarde et contrôle la référence
+de: Synchronisiert zuerst bei Bedarf, sichert und prüft dann die Referenz
+es: Sincroniza primero si hace falta y luego copia y comprueba la referencia
+it: Sincronizza prima se necessario, poi esegue il backup e controlla il riferimento
+
+en: Already imported on {date}: “{title}”
+fr: Déjà importé le {date} : « {title} »
+de: Bereits importiert am {date}: „{title}“
+es: Ya importado el {date}: «{title}»
+it: Già importato il {date}: «{title}»
+
+en: Back up and check now
+fr: Sauvegarder et contrôler maintenant
+de: Jetzt sichern und prüfen
+es: Hacer copia y comprobar ahora
+it: Esegui backup e controlla ora
+
+en: Create a copy: the same file will be in the database twice
+fr: Crée une copie : le même fichier sera deux fois dans la base
+de: Erstellt eine Kopie: Dieselbe Datei ist dann zweimal in der Datenbank
+es: Crea una copia: el mismo archivo estará dos veces en la base
+it: Crea una copia: lo stesso file sarà due volte nell'archivio
+
+en: Daily backup and check
+fr: Sauvegarde et contrôle quotidiens
+de: Tägliche Sicherung und Prüfung
+es: Copia y comprobación diarias
+it: Backup e controllo giornalieri
+
+en: Dated backups
+fr: Sauvegardes datées
+de: Datierte Sicherungen
+es: Copias de seguridad fechadas
+it: Backup datati
+
+en: Every document has a tag or a collection.
+fr: Chaque document a une étiquette ou une collection.
+de: Jedes Dokument hat ein Schlagwort oder eine Sammlung.
+es: Cada documento tiene una etiqueta o una colección.
+it: Ogni documento ha un'etichetta o una raccolta.
+
+en: Everything is filed
+fr: Tout est classé
+de: Alles ist abgelegt
+es: Todo está clasificado
+it: Tutto è archiviato
+
+en: File already imported
+fr: Fichier déjà importé
+de: Datei bereits importiert
+es: Archivo ya importado
+it: File già importato
+
+en: Import anyway
+fr: Importer quand même
+de: Trotzdem importieren
+es: Importar de todos modos
+it: Importa comunque
+
+en: Import only the new files ({count})
+fr: Importer seulement les nouveaux ({count})
+de: Nur die neuen Dateien importieren ({count})
+es: Importar solo los nuevos ({count})
+it: Importa solo i nuovi ({count})
+
+en: Keep the last
+fr: Garder les
+de: Die letzten
+es: Conservar las últimas
+it: Conserva gli ultimi
+
+en: No backup yet.
+fr: Aucune sauvegarde pour l'instant.
+de: Noch keine Sicherung.
+es: Todavía no hay ninguna copia.
+it: Ancora nessun backup.
+
+en: Once a day, after a synchronization, Papier checks the reference (sound database, no missing page) and saves a dated zip of the database in its “_sauvegardes” folder. The pages stay in the reference; files removed from it go to its “_corbeille” folder.
+fr: Une fois par jour, après une synchronisation, Papier contrôle la référence (base saine, aucune page manquante) et range un zip daté de la base dans son dossier « _sauvegardes ». Les pages restent dans la référence ; les fichiers qui en sont retirés vont dans son dossier « _corbeille ».
+de: Einmal täglich prüft Papier nach einer Synchronisierung die Referenz (Datenbank intakt, keine fehlende Seite) und legt ein datiertes Zip der Datenbank in ihrem Ordner „_sauvegardes“ ab. Die Seiten bleiben in der Referenz; daraus entfernte Dateien kommen in ihren Ordner „_corbeille“.
+es: Una vez al día, tras una sincronización, Papier comprueba la referencia (base sana, ninguna página ausente) y guarda un zip fechado de la base en su carpeta «_sauvegardes». Las páginas siguen en la referencia; los archivos retirados de ella van a su carpeta «_corbeille».
+it: Una volta al giorno, dopo una sincronizzazione, Papier controlla il riferimento (archivio integro, nessuna pagina mancante) e salva uno zip datato dell'archivio nella sua cartella «_sauvegardes». Le pagine restano nel riferimento; i file rimossi vanno nella sua cartella «_corbeille».
+
+en: Open the backups folder
+fr: Ouvrir le dossier des sauvegardes
+de: Sicherungsordner öffnen
+es: Abrir la carpeta de copias
+it: Apri la cartella dei backup
+
+en: Open the existing document
+fr: Ouvrir le document existant
+de: Vorhandenes Dokument öffnen
+es: Abrir el documento existente
+it: Apri il documento esistente
+
+en: Open the first existing document
+fr: Ouvrir le premier document existant
+de: Erstes vorhandenes Dokument öffnen
+es: Abrir el primer documento existente
+it: Apri il primo documento esistente
+
+en: Open
+fr: Ouvrir
+de: Öffnen
+es: Abrir
+it: Apri
+
+en: Recognized by content: the same file renamed or moved is spotted too.
+fr: Reconnu par son contenu : le même fichier renommé ou déplacé est aussi repéré.
+de: Am Inhalt erkannt: Auch eine umbenannte oder verschobene Datei wird gefunden.
+es: Reconocido por su contenido: también se detecta el mismo archivo renombrado o movido.
+it: Riconosciuto dal contenuto: anche lo stesso file rinominato o spostato viene individuato.
+
+en: Show only the documents with no tag and no collection
+fr: Afficher seulement les documents sans étiquette ni collection
+de: Nur Dokumente ohne Schlagwort und ohne Sammlung anzeigen
+es: Mostrar solo los documentos sin etiqueta ni colección
+it: Mostra solo i documenti senza etichetta né raccolta
+
+en: Show the existing document and import nothing
+fr: Afficher le document existant et ne rien importer
+de: Vorhandenes Dokument anzeigen und nichts importieren
+es: Mostrar el documento existente y no importar nada
+it: Mostra il documento esistente e non importare nulla
+
+en: To file only ({count})   ×
+fr: À classer seulement ({count})   ×
+de: Nur abzulegende ({count})   ×
+es: Solo por clasificar ({count})   ×
+it: Solo da archiviare ({count})   ×
+
+en: backups, plus one per month for a year
+fr: sauvegardes, plus une par mois pendant un an
+de: Sicherungen behalten, dazu eine pro Monat für ein Jahr
+es: copias, más una al mes durante un año
+it: backup, più uno al mese per un anno
+
+en: {count} files already imported
+fr: {count} fichiers déjà importés
+de: {count} Dateien bereits importiert
+es: {count} archivos ya importados
+it: {count} file già importati
+
+en: {count} other file(s) are new.
+fr: {count} autre(s) fichier(s) sont nouveaux.
+de: {count} weitere Datei(en) sind neu.
+es: {count} archivo(s) más son nuevos.
+it: {count} altro/i file sono nuovi.
+
+en: · to file: {count}
+fr: · à classer : {count}
+de: · abzulegen: {count}
+es: · por clasificar: {count}
+it: · da archiviare: {count}
+
 en: Add all
 fr: Tout ajouter
 de: Alle hinzufügen
@@ -3576,6 +3732,42 @@ es: Recuperación interrumpida.
 it: Recupero interrotto.
 
 # src/reference.rs
+
+en: Backing up the reference…
+fr: Sauvegarde de la référence…
+de: Referenz wird gesichert…
+es: Copia de la referencia…
+it: Backup del riferimento…
+
+en: Backup failed ({time}): {error}
+fr: Échec de la sauvegarde ({time}) : {error}
+de: Sicherung fehlgeschlagen ({time}): {error}
+es: Error de la copia ({time}): {error}
+it: Backup non riuscito ({time}): {error}
+
+en: Backup of {time}: the database of the reference is damaged!
+fr: Sauvegarde du {time} : la base de la référence est endommagée !
+de: Sicherung vom {time}: Die Datenbank der Referenz ist beschädigt!
+es: Copia del {time}: ¡la base de la referencia está dañada!
+it: Backup del {time}: l'archivio del riferimento è danneggiato!
+
+en: Backup of {time}: {count} file(s) missing on the reference
+fr: Sauvegarde du {time} : {count} fichier(s) manquant(s) sur la référence
+de: Sicherung vom {time}: {count} Datei(en) fehlen in der Referenz
+es: Copia del {time}: falta(n) {count} archivo(s) en la referencia
+it: Backup del {time}: {count} file mancante/i nel riferimento
+
+en: Could not check the database
+fr: Impossible de contrôler la base
+de: Datenbank konnte nicht geprüft werden
+es: No se pudo comprobar la base
+it: Impossibile controllare l'archivio
+
+en: Last backup: {time} · database sound, {documents} document(s), no missing page ({size})
+fr: Dernière sauvegarde : {time} · base saine, {documents} document(s), aucune page manquante ({size})
+de: Letzte Sicherung: {time} · Datenbank intakt, {documents} Dokument(e), keine fehlende Seite ({size})
+es: Última copia: {time} · base sana, {documents} documento(s), ninguna página ausente ({size})
+it: Ultimo backup: {time} · archivio integro, {documents} documento/i, nessuna pagina mancante ({size})
 
 en: this PC
 fr: ce PC

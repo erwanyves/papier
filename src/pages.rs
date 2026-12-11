@@ -185,9 +185,14 @@ fn keep_original(root: &Path, path: &Path, document: &mut crate::model::Document
 /// Fichiers d'origine conservés pour un document : l'ancien `document-original.*`
 /// (imports antérieurs) puis le contenu du dossier `originaux`, par nom.
 pub fn originals(root: &Path, doc: &crate::model::Document) -> Vec<PathBuf> {
-    let folder = originals_folder(root, &doc.id);
+    original_files(root, &doc.id, doc.source_pdf.as_deref())
+}
+
+/// Comme `originals`, d'après l'identifiant et la colonne `source_pdf` seuls.
+pub fn original_files(root: &Path, document_id: &str, source_pdf: Option<&str>) -> Vec<PathBuf> {
+    let folder = originals_folder(root, document_id);
     let mut files = Vec::new();
-    if let Some(source) = &doc.source_pdf {
+    if let Some(source) = source_pdf.filter(|s| !s.is_empty()) {
         let path = root.join("pages").join(source);
         if path.is_file() && !path.starts_with(&folder) {
             files.push(path);
@@ -789,6 +794,33 @@ mod tests {
         let store = crate::store::Store::open(root.path().to_path_buf()).unwrap();
         store.delete_document(&doc).unwrap();
         assert!(!originals_folder(root.path(), &doc.id).exists());
+    }
+
+    #[test]
+    fn a_file_already_imported_is_recognized_even_renamed() {
+        let source = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let png = source.path().join("facture.png");
+        image::RgbImage::from_pixel(40, 30, image::Rgb([200, 10, 10])).save(&png).unwrap();
+        let renamed = source.path().join("copie de facture.png");
+        std::fs::copy(&png, &renamed).unwrap();
+        let other = source.path().join("autre.png");
+        image::RgbImage::from_pixel(40, 30, image::Rgb([0, 10, 10])).save(&other).unwrap();
+        let store = crate::store::Store::open(root.path().to_path_buf()).unwrap();
+        assert!(store.find_duplicates(&[png.clone()]).unwrap().is_empty());
+        let mut doc = crate::model::Document::new("Facture");
+        append_files(&[png.clone()], root.path(), &mut doc, crate::model::OcrLanguage::French).unwrap();
+        store.save_document(&doc).unwrap();
+        let found = store.find_duplicates(&[renamed.clone(), other.clone()]).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, renamed);
+        assert_eq!(found[0].document_id, doc.id);
+        assert_eq!(found[0].title, "Facture");
+        // Second passage : rien à recalculer.
+        assert_eq!(store.index_fingerprints().unwrap(), 0);
+        // Document supprimé : le fichier n'est plus un doublon.
+        store.delete_document(&doc).unwrap();
+        assert!(store.find_duplicates(&[renamed]).unwrap().is_empty());
     }
 
     #[test]

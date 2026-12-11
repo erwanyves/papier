@@ -608,6 +608,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
         advanced_search_window(app, ctx);
     }
     drop_choice(app, ctx);
+    duplicate_choice(app, ctx);
     storage_progress_window(app, ctx);
     closing_window(app, ctx);
     drop_overlay(app, ctx);
@@ -727,6 +728,84 @@ fn drop_choice(app: &mut Papier, ctx: &egui::Context) {
         }
         None if !open => app.drop_choice = None,
         None => {}
+    }
+}
+
+/// Fichiers déjà importés : importer quand même, seulement les nouveaux,
+/// ouvrir le document existant ou annuler.
+fn duplicate_choice(app: &mut Papier, ctx: &egui::Context) {
+    let Some(choice) = app.duplicate_choice.as_ref() else {
+        return;
+    };
+    let total = choice.files.len();
+    let duplicates = choice.duplicates.clone();
+    let new_files = total - duplicates.len();
+    let mut open = true;
+    let mut action: Option<crate::DuplicateAction> = None;
+    let title = if duplicates.len() > 1 {
+        t!("{count} files already imported", count = duplicates.len())
+    } else {
+        t!("File already imported").to_string()
+    };
+    dialog(ctx, &title, &mut open, |ui| {
+        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+            for duplicate in &duplicates {
+                let name = duplicate.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                label(ui, truncate(&name, 60), 13.0, colors::text());
+                ui.horizontal(|ui| {
+                    muted(
+                        ui,
+                        t!(
+                            "Already imported on {date}: “{title}”",
+                            date = crate::model::long_date(duplicate.imported_at),
+                            title = truncate(&duplicate.title, 40)
+                        ),
+                    );
+                    if subtle(ui, t!("Open"))
+                        .on_hover_text(t!("Show the existing document and import nothing"))
+                        .clicked()
+                    {
+                        action = Some(crate::DuplicateAction::Open(duplicate.document_id.clone()));
+                    }
+                });
+                space(ui, 6.0);
+            }
+        });
+        if new_files > 0 {
+            space(ui, 4.0);
+            muted(ui, t!("{count} other file(s) are new.", count = new_files));
+        }
+        space(ui, 16.0);
+        let skip = if new_files > 0 {
+            t!("Import only the new files ({count})", count = new_files)
+        } else if duplicates.len() > 1 {
+            t!("Open the first existing document").to_string()
+        } else {
+            t!("Open the existing document").to_string()
+        };
+        if primary(ui, &skip, true).clicked() {
+            action = Some(crate::DuplicateAction::SkipDuplicates);
+        }
+        space(ui, 10.0);
+        ui.horizontal(|ui| {
+            if outline(ui, t!("Import anyway"))
+                .on_hover_text(t!("Create a copy: the same file will be in the database twice"))
+                .clicked()
+            {
+                action = Some(crate::DuplicateAction::ImportAll);
+            }
+            if outline(ui, t!("Cancel")).clicked() {
+                action = Some(crate::DuplicateAction::Cancel);
+            }
+        });
+        space(ui, 14.0);
+        muted(ui, t!("Recognized by content: the same file renamed or moved is spotted too."));
+    });
+    if action.is_none() && !open {
+        action = Some(crate::DuplicateAction::Cancel);
+    }
+    if let Some(action) = action {
+        app.resolve_duplicates(action);
     }
 }
 
@@ -958,7 +1037,9 @@ fn reference_color(status: &crate::reference::Status) -> Color32 {
     use crate::reference::Status;
     match status {
         Status::Off | Status::UpToDate { .. } | Status::Finished => colors::green(),
-        Status::Checking | Status::Pending | Status::Sending(_) => colors::primary(),
+        Status::Checking | Status::Pending | Status::Sending(_) | Status::BackingUp => colors::primary(),
+        Status::BackupDone(report) if report.healthy() => colors::green(),
+        Status::BackupDone(_) => colors::error(),
         Status::Offline { pending: false } => colors::muted(),
         Status::Offline { pending: true } => colors::warning(),
         Status::NewerOnReference
@@ -1124,7 +1205,7 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
     let search = app.full_search();
     let filtered: Vec<usize> = app
         .filter_cache
-        .filter(&app.documents, &search, app.tag_filter.as_deref(), app.collection_filter.as_deref())
+        .filter(&app.documents, &search, app.tag_filter.as_deref(), app.collection_filter.as_deref(), app.unfiled_only)
         .to_vec();
     // Mois de chaque document de la liste : mois d'import, ou mois de la date
     // du document quand on cherche par période (la liste est alors triée par
@@ -1145,7 +1226,7 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
     // Recherche, étiquette ou collection changée : si le document affiché ne
     // fait plus partie des résultats, on affiche le premier trouvé (ou rien).
     // Un document modifié ou importé ne déclenche rien : il reste affiché.
-    let criteria = (search.clone(), app.tag_filter.clone(), app.collection_filter.clone());
+    let criteria = (search.clone(), app.tag_filter.clone(), app.collection_filter.clone(), app.unfiled_only);
     if criteria != app.filter_seen {
         app.filter_seen = criteria;
         let shown = app
@@ -1232,11 +1313,41 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
         }
         space(ui, 8.0);
     }
+    let unfiled = app.documents.iter().filter(|doc| crate::query::is_unfiled(doc)).count();
+    if app.unfiled_only {
+        let fill = tint(colors::primary(), 0.16);
+        let response = ui.add(
+            egui::Button::new(
+                egui::RichText::new(t!("To file only ({count})   ×", count = unfiled))
+                    .size(12.5)
+                    .color(colors::primary_dark()),
+            )
+            .fill(fill)
+            .corner_radius(7)
+            .min_size(Vec2::new(ui.available_width(), 32.0)),
+        );
+        if response.on_hover_text(t!("Back to all documents")).clicked() {
+            app.unfiled_only = false;
+        }
+        space(ui, 8.0);
+    }
     if !app.multi.is_empty() && !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.multi.clear();
     }
     ui.horizontal(|ui| {
         label(ui, t!("MY DOCUMENTS"), 10.0, if app.arrows_on_documents { colors::primary() } else { colors::muted() });
+        if unfiled > 0 && !app.unfiled_only {
+            let text = t!("· to file: {count}", count = unfiled);
+            if ui
+                .add(egui::Button::new(egui::RichText::new(text).size(10.0).color(colors::primary_dark())).frame(false))
+                .on_hover_text(t!("Show only the documents with no tag and no collection"))
+                .clicked()
+            {
+                app.unfiled_only = true;
+                app.tag_filter = None;
+                app.collection_filter = None;
+            }
+        }
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             label(ui, filtered.len().to_string(), 10.0, colors::muted());
             if app.multi.len() > 1 {
@@ -1261,9 +1372,15 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
                 ui.vertical_centered(|ui| {
                     label(ui, t!("Search"), 32.0, colors::muted());
                     space(ui, 8.0);
-                    heading(ui, t!("No document found"), 14.0);
-                    space(ui, 5.0);
-                    muted(ui, t!("Try another keyword or another tag."));
+                    if app.unfiled_only && search.trim().is_empty() {
+                        heading(ui, t!("Everything is filed"), 14.0);
+                        space(ui, 5.0);
+                        muted(ui, t!("Every document has a tag or a collection."));
+                    } else {
+                        heading(ui, t!("No document found"), 14.0);
+                        space(ui, 5.0);
+                        muted(ui, t!("Try another keyword or another tag."));
+                    }
                 });
                 return;
             }
@@ -1747,7 +1864,7 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
     let search = app.full_search();
     let in_scope = app
         .filter_cache
-        .filter(&app.documents, &search, app.tag_filter.as_deref(), None)
+        .filter(&app.documents, &search, app.tag_filter.as_deref(), None, false)
         .to_vec();
     let narrowed = !search.trim().is_empty() || app.tag_filter.is_some();
     egui::ScrollArea::vertical()
@@ -1793,6 +1910,7 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
                 );
                 if response.clicked() {
                     app.collection_filter = if selected { None } else { Some(collection.id.clone()) };
+                    app.unfiled_only = false;
                     app.side_tab = SideTab::Documents;
                     app.page_index = 0;
                 }
@@ -1865,7 +1983,7 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
     let search = app.full_search();
     let in_scope = app
         .filter_cache
-        .filter(&app.documents, &search, None, app.collection_filter.as_deref())
+        .filter(&app.documents, &search, None, app.collection_filter.as_deref(), false)
         .to_vec();
     let narrowed = !search.trim().is_empty() || app.collection_filter.is_some();
     egui::ScrollArea::vertical()
@@ -1930,6 +2048,7 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
         });
         if response.clicked() {
             app.tag_filter = if selected { None } else { Some(tag.id) };
+            app.unfiled_only = false;
             app.side_tab = SideTab::Documents;
         }
     }
@@ -3461,6 +3580,10 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             }
             Some("ref-retirer") => app.disable_reference(),
             Some("ref-forcer") => app.reference_command(crate::reference::Command::ForcePush),
+            Some("ref-sauvegarder") => {
+                app.reference_backup_asked = true;
+                app.reference_command(crate::reference::Command::BackupNow);
+            }
             Some("ref-recuperer") => app.recover_reference(false),
             Some("ref-demande") => {
                 let other = matches!(
@@ -3792,6 +3915,8 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
         }
         _ => {}
     }
+    space(ui, 14.0);
+    backup_settings(app, ui, &folder, action);
     space(ui, 12.0);
     match app.reference_recover_confirm {
         None => {
@@ -3843,6 +3968,55 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
         space(ui, 10.0);
         label(ui, error.clone(), 12.0, colors::error());
     }
+}
+
+/// Sauvegardes datées du lieu de référence et contrôle « base saine ».
+fn backup_settings(app: &mut Papier, ui: &mut egui::Ui, folder: &std::path::Path, action: &mut Option<&'static str>) {
+    label(ui, t!("Dated backups"), 13.5, colors::text());
+    space(ui, 4.0);
+    muted(ui, t!("Once a day, after a synchronization, Papier checks the reference (sound database, no missing page) and saves a dated zip of the database in its “_sauvegardes” folder. The pages stay in the reference; files removed from it go to its “_corbeille” folder."));
+    space(ui, 8.0);
+    let mut changed = false;
+    changed |= ui.checkbox(&mut app.backup_active, t!("Daily backup and check")).changed();
+    ui.horizontal(|ui| {
+        muted(ui, t!("Keep the last"));
+        changed |= ui
+            .add(egui::DragValue::new(&mut app.backup_keep).range(1..=100).speed(0.2))
+            .changed();
+        muted(ui, t!("backups, plus one per month for a year"));
+    });
+    if changed {
+        if let Err(error) = crate::reference::configure_backups(&crate::reference::settings_file(), app.backup_active, app.backup_keep) {
+            app.reference_error = Some(format!("{error:#}"));
+        }
+    }
+    space(ui, 6.0);
+    match &app.reference_backup {
+        Some(report) => {
+            let color = if report.healthy() { colors::text() } else { colors::error() };
+            label(ui, report.text(), 12.0, color);
+            if !report.manquants.is_empty() {
+                for file in &report.manquants {
+                    label(ui, format!("  {file}"), 11.0, colors::muted());
+                }
+            }
+        }
+        None => muted(ui, t!("No backup yet.")),
+    }
+    space(ui, 8.0);
+    ui.horizontal(|ui| {
+        if outline(ui, t!("Back up and check now"))
+            .on_hover_text(t!("Synchronizes first if needed, then backs up and checks the reference"))
+            .clicked()
+        {
+            *action = Some("ref-sauvegarder");
+        }
+        if subtle(ui, t!("Open the backups folder")).clicked() {
+            let backups = folder.join(crate::reference::BACKUPS);
+            let _ = std::fs::create_dir_all(&backups);
+            let _ = open::that(backups);
+        }
+    });
 }
 
 fn more_menu(app: &mut Papier, ctx: &egui::Context) {
