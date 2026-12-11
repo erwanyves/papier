@@ -445,27 +445,30 @@ pub fn collection_token(name: &str) -> String {
     format!("@{}", &tag_token(name)[1..])
 }
 
-/// Mots et "expressions" d'un champ du formulaire.
-pub fn split_terms(input: &str) -> Vec<String> {
-    tokens(input)
-        .into_iter()
-        .filter_map(|t| match t {
-            Token::Text(text) if text.contains(' ') => Some(format!("\"{text}\"")),
-            Token::Text(text) => Some(text),
-            Token::Tag(name) => Some(tag_token(&name)),
-            Token::Collection(name) => Some(collection_token(&name)),
-            _ => None,
-        })
-        .collect()
-}
-
-fn group(items: Vec<String>, all: bool) -> Option<String> {
-    match items.len() {
-        0 => None,
-        1 => items.into_iter().next(),
-        _ if all => Some(items.join(" ")),
-        _ => Some(format!("({})", items.join(&format!(" {} ", crate::t!("OR"))))),
+/// Mots d'un champ du formulaire, avec leur exclusion : `-brouillon` → (`brouillon`, exclu).
+/// Les mots gardent l'écriture de la barre (`"mode d'emploi"`, `#étiquette`).
+pub fn form_terms(input: &str) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let mut excluded = false;
+    for token in tokens(input) {
+        let term = match token {
+            Token::Not => {
+                excluded = true;
+                continue;
+            }
+            Token::Text(text) if text.contains(' ') => format!("\"{text}\""),
+            Token::Text(text) => text,
+            Token::Tag(name) => tag_token(&name),
+            Token::Collection(name) => collection_token(&name),
+            _ => {
+                excluded = false;
+                continue;
+            }
+        };
+        out.push((term, excluded));
+        excluded = false;
     }
+    out
 }
 
 /// Période du champ « Date » (« du 2023 au 2024-06 ») écrite comme dans la barre.
@@ -483,13 +486,15 @@ pub fn period_text(from: &str, to: &str) -> Option<String> {
     crate::dates::parse_period(&text).map(|_| format!("date:{}", text.replace(' ', "")))
 }
 
-/// Recherche composée par le formulaire « Recherche avancée ».
-pub fn compose(tags: &[String], all_tags: bool, words: &str, all_words: bool, excluded: &str) -> String {
-    let mut parts = Vec::new();
-    parts.extend(group(tags.iter().map(|t| tag_token(t)).collect(), all_tags));
-    parts.extend(group(split_terms(words), all_words));
-    parts.extend(split_terms(excluded).into_iter().map(|t| format!("-{t}")));
-    parts.join(" ")
+/// Recherche composée par le formulaire « Recherche avancée » : tout ce qui
+/// est choisi doit y être (ET), tout ce qui est exclu ne doit pas y être.
+/// `tags` et `words` : (nom ou mot, exclu).
+pub fn compose(tags: &[(String, bool)], words: &[(String, bool)]) -> String {
+    let with = tags.iter().filter(|(_, ex)| !ex).map(|(t, _)| tag_token(t));
+    let with_words = words.iter().filter(|(_, ex)| !ex).map(|(w, _)| w.clone());
+    let without = tags.iter().filter(|(_, ex)| *ex).map(|(t, _)| format!("-{}", tag_token(t)));
+    let without_words = words.iter().filter(|(_, ex)| *ex).map(|(w, _)| format!("-{w}"));
+    with.chain(with_words).chain(without).chain(without_words).collect::<Vec<_>>().join(" ")
 }
 
 /// Filtre de la liste des documents, gardé d'une image à l'autre.
@@ -702,11 +707,15 @@ mod tests {
 
     #[test]
     fn the_form_composes_a_readable_query() {
-        let tags = vec!["Justin 3D".to_string(), "Banque".to_string()];
-        assert_eq!(compose(&tags, true, "contrat emploi", false, "brouillon"), "#\"Justin 3D\" #Banque (contrat OU emploi) -brouillon");
-        assert_eq!(compose(&tags, false, "\"mode d'emploi\"", true, ""), "(#\"Justin 3D\" OU #Banque) \"mode d'emploi\"");
-        let q = parse(&compose(&tags[..1], true, "contrat emploi", false, ""));
+        let tags = vec![("Justin 3D".to_string(), false), ("Banque".to_string(), false), ("AXA".to_string(), true)];
+        let words = form_terms("contrat \"mode d'emploi\" -brouillon");
+        assert_eq!(words, [("contrat".to_string(), false), ("\"mode d'emploi\"".to_string(), false), ("brouillon".to_string(), true)]);
+        assert_eq!(compose(&tags, &words), "#\"Justin 3D\" #Banque contrat \"mode d'emploi\" -#AXA -brouillon");
+        let q = parse(&compose(&tags[..1], &form_terms("contrat")));
         assert!(q.matches(&doc("Contrat", &["Justin 3D"])));
+        let q = parse(&compose(&tags[2..], &[]));
+        assert!(q.matches(&doc("Contrat", &["Banque"])));
+        assert!(!q.matches(&doc("Contrat", &["AXA"])));
     }
 
     #[test]

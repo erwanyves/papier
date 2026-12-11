@@ -212,6 +212,12 @@ pub mod colors {
     pub fn raised() -> Color32 { p().raised }
     pub fn text() -> Color32 { p().text }
     pub fn muted() -> Color32 { p().muted }
+    /// Fond et bord des commandes (puces, boutons).
+    pub fn control() -> Color32 { p().control }
+    pub fn control_edge() -> Color32 { p().control_edge }
+    pub fn hover() -> Color32 { p().hover }
+    /// Fond des champs de saisie.
+    pub fn sunken() -> Color32 { p().sunken }
     pub fn border() -> Color32 { p().border }
     /// Accent (boutons principaux, sélection) : texte blanc dessus.
     pub fn primary() -> Color32 { p().accent }
@@ -5495,24 +5501,224 @@ fn date_editor_window(app: &mut Papier, ctx: &egui::Context) {
     }
 }
 
+/// Bouton de droite d'une puce de recherche.
+#[derive(Clone, Copy, PartialEq)]
+enum ChipSide {
+    /// × : exclure (ou retirer un mot).
+    Cross,
+    /// ↺ : revenir en arrière (étiquette exclue → neutre).
+    Undo,
+}
+
+/// Puce de la recherche avancée, à trois états : `None` neutre, `Some(false)`
+/// « avec » (✓), `Some(true)` « sans » (barrée, rouge). Le nom et le bouton de
+/// droite se cliquent séparément ; le clic droit sur le nom vaut le bouton.
+fn search_chip(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    text: &str,
+    dot: Option<Color32>,
+    count: Option<usize>,
+    state: Option<bool>,
+    side: ChipSide,
+) -> (egui::Response, egui::Response) {
+    let with = state == Some(false);
+    let without = state == Some(true);
+    let height = 26.0;
+    let font = if with { strong_font(12.5) } else { FontId::proportional(12.5) };
+    let text_color = if without { colors::error() } else { colors::text() };
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, text_color);
+    let mark = match state {
+        Some(false) => Some(("✓", colors::primary_dark())),
+        Some(true) => Some(("−", colors::error())),
+        None => None,
+    };
+    let mark_galley = mark.map(|(m, c)| ui.painter().layout_no_wrap(m.to_string(), strong_font(12.5), c));
+    let count_galley =
+        count.map(|n| ui.painter().layout_no_wrap(n.to_string(), FontId::proportional(10.5), colors::muted()));
+    let side_width = 22.0;
+    let mut width = 9.0;
+    if let Some(g) = &mark_galley {
+        width += g.size().x + 5.0;
+    }
+    if dot.is_some() {
+        width += 7.0 + 6.0;
+    }
+    width += galley.size().x;
+    if let Some(g) = &count_galley {
+        width += 5.0 + g.size().x;
+    }
+    width += 4.0 + side_width;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let side_rect = egui::Rect::from_min_max(egui::pos2(rect.right() - side_width, rect.top()), rect.max);
+    let main_rect = egui::Rect::from_min_max(rect.min, egui::pos2(side_rect.left(), rect.bottom()));
+    let main = ui.interact(main_rect, id.with("nom"), Sense::click());
+    let side_response = ui.interact(side_rect, id.with("bouton"), Sense::click());
+    let hovered = main.hovered() || side_response.hovered();
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let (fill, edge) = if with {
+        (colors::primary_pale(), colors::primary())
+    } else if without {
+        (tint(colors::error(), 0.16), colors::error())
+    } else if hovered {
+        (colors::hover(), colors::control_edge())
+    } else {
+        (colors::control(), colors::control_edge())
+    };
+    let painter = ui.painter();
+    painter.rect(rect, 13.0, fill, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
+    let mid = rect.center().y;
+    let mut x = rect.left() + 9.0;
+    if let Some(g) = mark_galley {
+        let w = g.size().x;
+        painter.galley(egui::pos2(x, mid - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        x += w + 5.0;
+    }
+    if let Some(color) = dot {
+        painter.circle_filled(egui::pos2(x + 3.5, mid), 3.5, color);
+        x += 7.0 + 6.0;
+    }
+    let text_width = galley.size().x;
+    let text_pos = egui::pos2(x, mid - galley.size().y / 2.0);
+    painter.galley(text_pos, galley, Color32::PLACEHOLDER);
+    if without {
+        painter.line_segment(
+            [egui::pos2(x, mid + 0.5), egui::pos2(x + text_width, mid + 0.5)],
+            Stroke::new(1.2_f32, colors::error()),
+        );
+    }
+    x += text_width;
+    if let Some(g) = count_galley {
+        painter.galley(egui::pos2(x + 5.0, mid - g.size().y / 2.0 + 0.5), g, Color32::PLACEHOLDER);
+    }
+    // Bouton de droite : toujours visible sur une puce choisie, au survol sinon.
+    if state.is_some() || hovered {
+        let line = if side_response.hovered() { edge } else { edge.gamma_multiply(0.6) };
+        painter.line_segment(
+            [egui::pos2(side_rect.left(), rect.top() + 5.0), egui::pos2(side_rect.left(), rect.bottom() - 5.0)],
+            Stroke::new(1.0_f32, line),
+        );
+        let color = if without {
+            colors::error()
+        } else if side_response.hovered() {
+            colors::text()
+        } else {
+            colors::muted()
+        };
+        let c = side_rect.center() + Vec2::new(-1.0, 0.0);
+        match side {
+            ChipSide::Cross => {
+                let r = 3.6;
+                let stroke = Stroke::new(1.4_f32, color);
+                painter.line_segment([c + Vec2::new(-r, -r), c + Vec2::new(r, r)], stroke);
+                painter.line_segment([c + Vec2::new(-r, r), c + Vec2::new(r, -r)], stroke);
+            }
+            ChipSide::Undo => {
+                // Flèche en arc de cercle (↺), dessinée : le symbole manque dans Inter.
+                let r = 4.4;
+                let stroke = Stroke::new(1.4_f32, color);
+                let at = |deg: f32| c + Vec2::new(deg.to_radians().cos() * r, deg.to_radians().sin() * r);
+                let points: Vec<egui::Pos2> = (0..=12).map(|i| at(-20.0 - i as f32 * 22.0)).collect();
+                painter.add(egui::Shape::line(points, stroke));
+                // Pointe de flèche au début de l'arc, à droite.
+                let start = at(-20.0);
+                painter.line_segment([start, start + Vec2::new(0.6, 3.4)], stroke);
+            }
+        }
+    }
+    (main, side_response)
+}
+
+/// « a, b et c » (ou « a, b ni c » pour une liste d'exclusions).
+fn spoken_list(items: &[String], exclusions: bool) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => {
+            let list = rest.join(", ");
+            if exclusions {
+                t!("{list} or {last}", list = list, last = last)
+            } else {
+                t!("{list} and {last}", list = list, last = last)
+            }
+        }
+    }
+}
+
+/// La recherche du formulaire relue en une phrase.
+fn advanced_summary(app: &Papier, words: &[(String, bool)]) -> String {
+    let mut parts = Vec::new();
+    let with_tags: Vec<String> = app.advanced.tags.iter().filter(|(_, ex)| !ex).map(|(n, _)| n.clone()).collect();
+    let with_words: Vec<String> = words.iter().filter(|(_, ex)| !ex).map(|(w, _)| w.clone()).collect();
+    let without: Vec<String> = app
+        .advanced
+        .tags
+        .iter()
+        .chain(words.iter())
+        .filter(|(_, ex)| *ex)
+        .map(|(n, _)| n.clone())
+        .collect();
+    if !with_tags.is_empty() {
+        parts.push(t!("with {tags}", tags = spoken_list(&with_tags, false)));
+    }
+    if !with_words.is_empty() {
+        parts.push(t!("containing {words}", words = spoken_list(&with_words, false)));
+    }
+    if !without.is_empty() {
+        parts.push(t!("without {items}", items = spoken_list(&without, true)));
+    }
+    if crate::query::period_text(&app.date_from, &app.date_to).is_some() {
+        let (from, to) = (app.date_from.trim(), app.date_to.trim());
+        parts.push(match (from.is_empty(), to.is_empty()) {
+            (false, true) => t!("dated {period}", period = from),
+            (true, false) => t!("dated up to {to}", to = to),
+            _ if from == to => t!("dated {period}", period = from),
+            _ => t!("dated from {from} to {to}", from = from, to = to),
+        });
+    }
+    if parts.is_empty() {
+        t!("All documents.").to_string()
+    } else {
+        t!("Documents {conditions}.", conditions = parts.join(", "))
+    }
+}
+
+/// Raccourcis de dates : (texte du bouton, du, au).
+fn date_presets() -> Vec<(String, String, String)> {
+    use chrono::Datelike;
+    let today = chrono::Local::now().date_naive();
+    let year = today.year();
+    let first = today.with_day(1).unwrap_or(today);
+    let start = first.checked_sub_months(chrono::Months::new(11)).unwrap_or(first);
+    vec![
+        (t!("This year").to_string(), year.to_string(), String::new()),
+        ((year - 1).to_string(), (year - 1).to_string(), String::new()),
+        (
+            t!("Last 12 months").to_string(),
+            start.format("%m/%Y").to_string(),
+            today.format("%m/%Y").to_string(),
+        ),
+    ]
+}
+
 /// Fenêtre flottante de recherche avancée, posée à côté du panneau de gauche.
 /// Elle se déplace librement et ne cache pas la liste des documents.
+///
+/// Étiquettes et mots en puces à trois états (modèle des filtres par
+/// étiquettes du magasin Steam ou de Paperless-ngx) : un clic sur le nom
+/// = « avec », × = « sans ». Tout ce qui est « avec » doit être dans le
+/// document (ET) ; le OU reste possible dans la barre de recherche.
 fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
     if !app.advanced.open {
         return;
     }
-    let field = |ui: &mut egui::Ui, value: &mut String, hint: &str| {
-        ui.add(
-            egui::TextEdit::singleline(value)
-                .hint_text(hint)
-                .desired_width(f32::INFINITY)
-                .margin(Vec2::new(8.0, 6.0)),
-        )
-    };
     let screen = ctx.input(|input| input.viewport().inner_rect.unwrap_or(input.screen_rect()));
     let left = if app.sidebar_open { 294.0 + 14.0 } else { 16.0 };
-    let width = 360.0_f32.min((screen.width() - left - 16.0).max(240.0));
+    let width = 400.0_f32.min((screen.width() - left - 16.0).max(260.0));
     let mut open = true;
+    let mut launch = false;
     egui::Window::new(t!("Advanced search"))
         .id(egui::Id::new("fenetre_recherche_avancee"))
         .collapsible(false)
@@ -5535,66 +5741,262 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
         )
         .show(ctx, |ui| {
             ui.set_width(width - 28.0);
-            label(ui, t!("TAGS"), 10.0, colors::muted());
+            let section = |ui: &mut egui::Ui, title: &str, hint: &str| {
+                ui.horizontal(|ui| {
+                    label(ui, title, 10.0, colors::muted());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        label(ui, hint, 10.5, colors::muted());
+                    });
+                });
+            };
+
+            // — Étiquettes —
+            section(ui, t!("TAGS"), t!("click = with · × = without"));
             space(ui, 4.0);
             if app.tags.is_empty() {
                 muted(ui, t!("No tag yet."));
+            } else {
+                ui.add(
+                    egui::TextEdit::singleline(&mut app.advanced.tag_filter)
+                        .id_salt("recherche_avancee_filtre")
+                        .hint_text(t!("Filter the tags…"))
+                        .desired_width(f32::INFINITY)
+                        .margin(Vec2::new(8.0, 5.0)),
+                );
+                space(ui, 6.0);
             }
-            // Liste d'étiquettes limitée en hauteur, avec son propre défilement.
+            let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+            for doc in &app.documents {
+                for tag in &doc.tags {
+                    *counts.entry(tag.id.as_str()).or_default() += 1;
+                }
+            }
+            // Étiquettes choisies en tête (ordre des clics), puis les autres.
+            let wanted = crate::query::normalize(app.advanced.tag_filter.trim());
+            let mut shown: Vec<(&crate::model::Tag, Option<bool>)> = app
+                .advanced
+                .tags
+                .iter()
+                .filter_map(|(name, ex)| app.tags.iter().find(|t| &t.name == name).map(|t| (t, Some(*ex))))
+                .collect();
+            shown.extend(
+                app.tags
+                    .iter()
+                    .filter(|t| !app.advanced.tags.iter().any(|(n, _)| n == &t.name))
+                    .filter(|t| wanted.is_empty() || crate::query::normalize(&t.name).contains(&wanted))
+                    .map(|t| (t, None)),
+            );
+            let mut tag_click: Option<(String, Option<bool>)> = None;
             egui::ScrollArea::vertical()
                 .id_salt("recherche_avancee_etiquettes")
-                .max_height(180.0)
+                .max_height(170.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for tag in app.tags.clone() {
-                    let chosen = app.advanced.tags.contains(&tag.name);
-                    if ui.add(egui::Button::selectable(chosen, egui::RichText::new(&tag.name).color(readable_on(tag_color(&tag), colors::surface())))).clicked() {
-                        if chosen {
-                            app.advanced.tags.retain(|name| name != &tag.name);
-                        } else {
-                            app.advanced.tags.push(tag.name.clone());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                        for (tag, state) in &shown {
+                            let color = readable_on(tag_color(tag), colors::control());
+                            let side = if *state == Some(true) { ChipSide::Undo } else { ChipSide::Cross };
+                            let (main, side_click) = search_chip(
+                                ui,
+                                egui::Id::new(("puce_etiquette", &tag.id)),
+                                &tag.name,
+                                Some(color),
+                                Some(counts.get(tag.id.as_str()).copied().unwrap_or(0)),
+                                *state,
+                                side,
+                            );
+                            let side_click = side_click
+                                .on_hover_text(if *state == Some(true) { t!("Back to neutral") } else { t!("Without this tag") });
+                            let new_state = if main.clicked() {
+                                // Clic sur le nom : avec ; de nouveau : neutre.
+                                Some(if state.is_none() { Some(false) } else { None })
+                            } else if side_click.clicked() || main.secondary_clicked() {
+                                Some(if *state == Some(true) { None } else { Some(true) })
+                            } else {
+                                None
+                            };
+                            if let Some(new_state) = new_state {
+                                tag_click = Some((tag.name.clone(), new_state));
+                            }
                         }
+                        if shown.is_empty() && !app.tags.is_empty() {
+                            muted(ui, t!("No tag matches."));
+                        }
+                    });
+                });
+            if let Some((name, state)) = tag_click {
+                let tags = &mut app.advanced.tags;
+                match (tags.iter().position(|(n, _)| n == &name), state) {
+                    (Some(i), None) => {
+                        tags.remove(i);
+                    }
+                    (Some(i), Some(ex)) => tags[i].1 = ex,
+                    (None, Some(ex)) => tags.push((name, ex)),
+                    (None, None) => {}
+                }
+            }
+            // Une étiquette supprimée ou renommée ne reste pas choisie en secret.
+            let names: Vec<String> = app.tags.iter().map(|t| t.name.clone()).collect();
+            app.advanced.tags.retain(|(n, _)| names.contains(n));
+
+            // — Mots —
+            space(ui, 12.0);
+            section(ui, t!("WORDS"), t!("Enter = add · click = with/without · × = remove"));
+            space(ui, 4.0);
+            let mut word_enter = false;
+            let mut remove_word: Option<usize> = None;
+            let mut toggle_word: Option<usize> = None;
+            let input_id = egui::Id::new("recherche_avancee_mot");
+            let focused = ctx.memory(|m| m.has_focus(input_id));
+            Frame::new()
+                .fill(colors::sunken())
+                .stroke(Stroke::new(1.0_f32, if focused { colors::primary() } else { colors::border() }))
+                .corner_radius(6)
+                .inner_margin(Margin::same(5))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                        for (i, (word, ex)) in app.advanced.words.iter().enumerate() {
+                            let (main, side) = search_chip(
+                                ui,
+                                egui::Id::new(("puce_mot", i)),
+                                word,
+                                None,
+                                None,
+                                Some(*ex),
+                                ChipSide::Cross,
+                            );
+                            let main = main.on_hover_text(if *ex { t!("Click: look for this word") } else { t!("Click: exclude this word") });
+                            if main.clicked() || main.secondary_clicked() {
+                                toggle_word = Some(i);
+                            }
+                            if side.on_hover_text(t!("Remove")).clicked() {
+                                remove_word = Some(i);
+                            }
+                        }
+                        let was_empty = app.advanced.word_input.is_empty();
+                        let hint = if app.advanced.words.is_empty() { t!("contract \"user guide\" -draft") } else { "" };
+                        let response = ui.add(
+                            egui::TextEdit::singleline(&mut app.advanced.word_input)
+                                .id(input_id)
+                                .hint_text(hint)
+                                .frame(false)
+                                .desired_width(ui.available_width().max(90.0))
+                                .margin(Vec2::new(4.0, 4.0)),
+                        );
+                        if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            word_enter = true;
+                        }
+                        // Retour arrière dans le champ vide : retire le dernier mot.
+                        if response.has_focus() && was_empty && ui.input(|i| i.key_pressed(egui::Key::Backspace)) {
+                            app.advanced.words.pop();
+                        }
+                    });
+                });
+            if let Some(i) = toggle_word {
+                app.advanced.words[i].1 = !app.advanced.words[i].1;
+            }
+            if let Some(i) = remove_word {
+                app.advanced.words.remove(i);
+            }
+            if word_enter {
+                if app.advanced.word_input.trim().is_empty() {
+                    // Entrée dans le champ vide : lancer la recherche.
+                    launch = true;
+                } else {
+                    add_typed_words(&mut app.advanced);
+                    ctx.memory_mut(|m| m.request_focus(input_id));
+                }
+            }
+
+            // — Phrase récapitulative —
+            let mut words = app.advanced.words.clone();
+            for term in crate::query::form_terms(&app.advanced.word_input) {
+                if !words.iter().any(|(w, _)| w == &term.0) {
+                    words.push(term);
+                }
+            }
+            space(ui, 10.0);
+            Frame::new().fill(colors::sunken()).corner_radius(8).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                label(ui, advanced_summary(app, &words), 12.0, colors::muted());
+            });
+
+            // — Date —
+            space(ui, 12.0);
+            label(ui, t!("DOCUMENT DATE"), 10.0, colors::muted());
+            space(ui, 4.0);
+            if date_filter(app, ui, "advanced") {
+                launch = true;
+            }
+            space(ui, 2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (text, from, to) in date_presets() {
+                    let chosen = app.date_from.trim() == from && app.date_to.trim() == to;
+                    let button = egui::Button::new(
+                        egui::RichText::new(text).size(11.5).color(if chosen { colors::primary_dark() } else { colors::muted() }),
+                    )
+                    .fill(if chosen { colors::primary_pale() } else { Color32::TRANSPARENT })
+                    .stroke(Stroke::new(1.0_f32, if chosen { colors::primary() } else { colors::control_edge() }))
+                    .corner_radius(12);
+                    if ui.add(button).clicked() {
+                        if chosen {
+                            app.date_from.clear();
+                            app.date_to.clear();
+                        } else {
+                            app.date_from = from;
+                            app.date_to = to;
+                        }
+                        app.page_index = 0;
                     }
                 }
             });
-                });
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut app.advanced.all_tags, true, t!("all of them"));
-                ui.radio_value(&mut app.advanced.all_tags, false, t!("at least one"));
-            });
-            space(ui, 8.0);
-            label(ui, t!("KEYWORDS"), 10.0, colors::muted());
-            space(ui, 4.0);
-            field(ui, &mut app.advanced.words, t!("contract job \"user guide\""));
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut app.advanced.all_words, true, t!("all (AND)"));
-                ui.radio_value(&mut app.advanced.all_words, false, t!("at least one (OR)"));
-            });
-            space(ui, 8.0);
-            label(ui, t!("EXCLUDE"), 10.0, colors::muted());
-            space(ui, 4.0);
-            let exclude = field(ui, &mut app.advanced.exclude, t!("draft"));
-            space(ui, 8.0);
-            label(ui, t!("DOCUMENT DATE"), 10.0, colors::muted());
-            space(ui, 4.0);
-            let date_enter = date_filter(app, ui, "advanced");
-            space(ui, 10.0);
-            ui.horizontal(|ui| {
-                let enter = date_enter || (exclude.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-                if primary(ui, t!("Search"), true).clicked() || enter {
-                    app.search = crate::query::compose(
-                        &app.advanced.tags,
-                        app.advanced.all_tags,
-                        &app.advanced.words,
-                        app.advanced.all_words,
-                        &app.advanced.exclude,
-                    );
-                    app.page_index = 0;
-                    // La fenêtre se ferme pour laisser voir les documents trouvés.
-                    app.advanced.open = false;
+
+            // — Boutons —
+            let query = crate::query::compose(&app.advanced.tags, &words);
+            let full = match crate::query::period_text(&app.date_from, &app.date_to) {
+                Some(period) if query.is_empty() => period,
+                Some(period) => format!("{query} {period}"),
+                None => query.clone(),
+            };
+            let key = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                full.hash(&mut h);
+                app.tag_filter.hash(&mut h);
+                app.collection_filter.hash(&mut h);
+                app.list_view.hash(&mut h);
+                for doc in &app.documents {
+                    doc.id.hash(&mut h);
+                    doc.modified_at.hash(&mut h);
                 }
-                if outline(ui, t!("Clear")).clicked() {
+                h.finish()
+            };
+            let count = match app.advanced.count {
+                Some((k, n)) if k == key => n,
+                _ => {
+                    let n = app
+                        .filter_cache
+                        .filter(&app.documents, &full, app.tag_filter.as_deref(), app.collection_filter.as_deref(), app.list_view)
+                        .len();
+                    app.advanced.count = Some((key, n));
+                    n
+                }
+            };
+            space(ui, 14.0);
+            ui.horizontal(|ui| {
+                let text = match count {
+                    0 => t!("No matching document").to_string(),
+                    1 => t!("Show 1 document").to_string(),
+                    n => t!("Show {count} documents", count = n),
+                };
+                if primary(ui, &text, true).clicked() {
+                    launch = true;
+                }
+                if outline(ui, t!("Clear all")).clicked() {
                     app.advanced = AdvancedSearch { open: true, ..AdvancedSearch::default() };
                     app.search.clear();
                     app.date_from.clear();
@@ -5602,11 +6004,29 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 }
             });
             space(ui, 8.0);
-            muted(ui, t!("In the bar: words = AND · OR · \"phrase\" · #tag · @collection · -exclude · date:2024 · ( )"));
+            label(ui, t!("In the bar: #tag · -#tag · -word · \"phrase\" · OR · @collection · date:2024 · ( )"), 11.0, colors::muted());
         });
+    if launch {
+        add_typed_words(&mut app.advanced);
+        app.search = crate::query::compose(&app.advanced.tags, &app.advanced.words);
+        app.page_index = 0;
+        // La fenêtre se ferme pour laisser voir les documents trouvés.
+        app.advanced.open = false;
+    }
     if !open {
         app.advanced.open = false;
     }
+}
+
+/// Ajoute aux puces les mots tapés dans le champ (un `-` devant : exclu).
+fn add_typed_words(advanced: &mut AdvancedSearch) {
+    for (word, ex) in crate::query::form_terms(&advanced.word_input) {
+        match advanced.words.iter_mut().find(|(w, _)| *w == word) {
+            Some(existing) => existing.1 = ex,
+            None => advanced.words.push((word, ex)),
+        }
+    }
+    advanced.word_input.clear();
 }
 
 /// Pastilles de couleur ; `current` reste proposée si elle n'est pas dans la palette.

@@ -199,6 +199,133 @@ fn changed_files(root: &Path) -> Option<usize> {
         .map(|o| o.lines().filter(|l| !l.trim().is_empty()).count())
 }
 
+// ---------------------------------------------------------------- contrôle des versions
+
+/// Plus grande version parmi des noms de tags (« v0.17.1 », « refs/tags/v0.17.1 »).
+fn highest_tag<'a>(tags: impl Iterator<Item = &'a str>) -> Option<Version> {
+    tags.filter_map(|t| t.trim().rsplit('/').next()?.strip_prefix('v').and_then(Version::parse))
+        .fold(None, |best, v| match best {
+            Some(b) if b >= v => Some(b),
+            _ => Some(v),
+        })
+}
+
+/// Tags de version sur GitHub (`git ls-remote`, sans rien modifier sur ce PC).
+fn remote_tags(root: &Path) -> Result<Option<Version>, String> {
+    let out = run(root, "git", &["ls-remote", "--tags", "--refs", "origin", "refs/tags/v*"])?;
+    Ok(highest_tag(out.lines().filter_map(|l| l.split('\t').nth(1))))
+}
+
+/// Première version de historique.txt, avec son libellé anglais s'il y en a un.
+fn history_head(text: &str) -> Option<(Version, Option<String>)> {
+    let line = text.lines().find(|l| !l.trim().is_empty())?;
+    let (version, fields) = line.split_once('\t').unwrap_or((line, ""));
+    let version = Version::parse(version.trim())?;
+    let english = fields.split('\t').find_map(|f| f.strip_prefix("en: ")).map(|l| l.trim().to_string());
+    Some((version, english.filter(|l| !l.is_empty())))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Remote {
+    /// Lecture de GitHub en cours.
+    Pending,
+    Unreachable(String),
+    Found(Option<Version>),
+}
+
+/// Ce que disent les différentes sources sur la version.
+#[derive(Clone, Debug)]
+struct VersionFacts {
+    cargo: Option<Version>,
+    history: Option<(Version, Option<String>)>,
+    local_tag: Option<Version>,
+    remote: Remote,
+}
+
+/// Bilan : dernière version publiée, numéro proposé et incohérences relevées.
+#[derive(Clone, Debug, PartialEq)]
+struct VersionCheck {
+    published: Option<Version>,
+    proposed: Version,
+    /// Libellé anglais de historique.txt pour la version proposée.
+    label: Option<String>,
+    warnings: Vec<String>,
+}
+
+fn version_facts(root: &Path, remote: Remote) -> VersionFacts {
+    VersionFacts {
+        cargo: read_version(root).ok().map(|(v, _)| v),
+        history: std::fs::read_to_string(root.join(HISTORY_FILE)).ok().as_deref().and_then(history_head),
+        local_tag: run(root, "git", &["tag", "-l", "v*"]).ok().as_deref().and_then(|o| highest_tag(o.lines())),
+        remote,
+    }
+}
+
+fn analyse(f: &VersionFacts) -> VersionCheck {
+    let remote = match &f.remote {
+        Remote::Found(v) => *v,
+        _ => None,
+    };
+    let published = match (f.local_tag, remote) {
+        (Some(l), Some(r)) => Some(if l >= r { l } else { r }),
+        (l, r) => l.or(r),
+    };
+    // Une version préparée (Cargo.toml en avance sur le dernier tag) est proposée telle quelle.
+    let proposed = match (published, f.cargo) {
+        (Some(p), Some(c)) if c > p => c,
+        (Some(p), _) => p.patch(),
+        (None, Some(c)) => c,
+        (None, None) => Version(0, 1, 0),
+    };
+    let mut warnings = Vec::new();
+    match (&f.remote, f.local_tag) {
+        (Remote::Unreachable(e), _) => warnings.push(format!(
+            "GitHub injoignable : seuls les tags de ce PC sont comparés. ({})",
+            e.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim()
+        )),
+        (Remote::Found(Some(r)), l) if l.map_or(true, |l| l < *r) => warnings.push(format!(
+            "GitHub a déjà v{r}, que ce PC n'a pas{} : lancez « git fetch --tags » pour le récupérer.",
+            l.map(|l| format!(" (dernier tag local : v{l})")).unwrap_or_default()
+        )),
+        (Remote::Found(r), Some(l)) if r.map_or(true, |r| l > r) => warnings.push(format!(
+            "Le tag v{l} existe sur ce PC mais pas sur GitHub : envoyez-le (git push origin v{l}) ou supprimez-le (git tag -d v{l})."
+        )),
+        _ => {}
+    }
+    match (f.cargo, published) {
+        (None, _) => warnings.push("Version illisible dans Cargo.toml.".into()),
+        (Some(c), Some(p)) if c < p => warnings.push(format!(
+            "Cargo.toml indique {c}, en retard sur la dernière version publiée {p} : il passera à la version choisie."
+        )),
+        (Some(c), Some(p)) if c > p && ![p.patch(), p.minor(), p.major()].contains(&c) => warnings.push(format!(
+            "Cargo.toml indique {c} : des numéros sont sautés depuis {p}, vérifiez."
+        )),
+        _ => {}
+    }
+    let mut label = None;
+    match &f.history {
+        None => warnings.push("historique.txt est vide ou illisible.".into()),
+        Some((h, l)) if *h == proposed => {
+            label = l.clone();
+            if l.is_none() {
+                warnings.push(format!("La ligne {h} de historique.txt n'a pas de libellé anglais (« en: »)."));
+            }
+        }
+        Some((h, _)) if Some(*h) == published => warnings.push(format!(
+            "historique.txt n'a pas encore de ligne pour {proposed} : le libellé saisi y sera ajouté, sans traductions."
+        )),
+        Some((h, _)) if published.is_some_and(|p| *h < p) => warnings.push(format!(
+            "historique.txt s'arrête à {h} alors que {} est publiée.",
+            published.unwrap()
+        )),
+        Some((h, _)) => warnings.push(format!(
+            "historique.txt commence par {h}, mais Cargo.toml indique {} : mettez-les d'accord.",
+            f.cargo.map(|c| c.to_string()).unwrap_or_else(|| "?".into())
+        )),
+    }
+    VersionCheck { published, proposed, label, warnings }
+}
+
 // ---------------------------------------------------------------- publication
 
 const STEPS: [&str; 4] = [
@@ -871,6 +998,9 @@ struct App {
     state: State,
     rx: Option<Receiver<Message>>,
     watch: Option<Watch>,
+    /// Contrôle des versions (tags locaux et GitHub, Cargo.toml, historique.txt).
+    versions: Option<VersionCheck>,
+    versions_rx: Option<Receiver<VersionCheck>>,
 }
 
 impl App {
@@ -887,22 +1017,55 @@ impl App {
             state: State::Ready,
             rx: None,
             watch: None,
+            versions: None,
+            versions_rx: None,
         };
         app.refresh();
         app
     }
 
     fn refresh(&mut self) {
-        let Some(root) = &self.root else {
+        let Some(root) = self.root.clone() else {
             self.current = Err("Dossier du projet Papier introuvable : placez « Publier Papier.exe » dans le dossier papier.".into());
             return;
         };
+        let root = &root;
         self.current = read_version(root).map(|(v, _)| v);
-        if let Ok(current) = self.current {
-            self.version = current.patch().to_string();
-        }
         self.changes = changed_files(root);
         self.systems = Systems::read(root);
+        // D'abord ce PC (immédiat), puis GitHub en arrière-plan.
+        self.version.clear();
+        self.versions = None;
+        let facts = version_facts(root, Remote::Pending);
+        self.apply_versions(analyse(&facts));
+        let (tx, rx) = channel();
+        self.versions_rx = Some(rx);
+        let root = root.clone();
+        std::thread::spawn(move || {
+            let remote = match remote_tags(&root) {
+                Ok(v) => Remote::Found(v),
+                Err(e) => Remote::Unreachable(e),
+            };
+            let _ = tx.send(analyse(&VersionFacts { remote, ..facts }));
+        });
+    }
+
+    /// Met le numéro (et le libellé anglais de historique.txt) proposés, sauf s'ils ont été modifiés à la main.
+    fn apply_versions(&mut self, check: VersionCheck) {
+        let previous = self.versions.as_ref();
+        if self.version.is_empty() || previous.is_some_and(|p| self.version == p.proposed.to_string()) {
+            self.version = check.proposed.to_string();
+        }
+        let previous_label = previous.and_then(|p| p.label.clone()).unwrap_or_default();
+        if self.label.trim().is_empty() || self.label == previous_label {
+            self.label = check.label.clone().unwrap_or_default();
+        }
+        self.versions = Some(check);
+    }
+
+    /// Dernière version publiée (tag), à défaut celle de Cargo.toml.
+    fn published(&self) -> Option<Version> {
+        self.versions.as_ref().and_then(|v| v.published).or(self.current.as_ref().ok().copied())
     }
 
     /// Contrôles avant publication ; `None` si tout est bon.
@@ -912,8 +1075,13 @@ impl App {
         let Some(version) = Version::parse(&self.version) else {
             return Some("Numéro de version invalide (format attendu : 1.2.3).".into());
         };
-        if version <= *current {
-            return Some(format!("La nouvelle version doit être supérieure à {current}."));
+        if let Some(published) = self.versions.as_ref().and_then(|v| v.published) {
+            if version <= published {
+                return Some(format!("La nouvelle version doit être supérieure à {published}, déjà publiée."));
+            }
+        }
+        if version < *current {
+            return Some(format!("La nouvelle version ne peut pas être inférieure à celle de Cargo.toml ({current})."));
         }
         if self.label.trim().is_empty() {
             return Some("Indiquez un libellé : il apparaît dans la Release et dans le bandeau de mise à jour.".into());
@@ -971,6 +1139,10 @@ impl App {
         if let Some(watch) = &mut self.watch {
             watch.poll(ctx);
         }
+        if let Some(check) = self.versions_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.versions_rx = None;
+            self.apply_versions(check);
+        }
         let Some(rx) = &self.rx else { return };
         let mut done = false;
         while let Ok(message) = rx.try_recv() {
@@ -1005,7 +1177,7 @@ impl eframe::App for App {
                 std::process::exit(0);
             }
         }
-        if running {
+        if running || self.versions_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(500));
         } else if self.watch.is_some() {
             ctx.request_repaint_after(Duration::from_secs(20));
@@ -1015,16 +1187,35 @@ impl eframe::App for App {
             ui.heading("Publier une nouvelle version de Papier");
             ui.add_space(6.0);
 
-            let current = match &self.current {
+            let cargo = match &self.current {
                 Ok(v) => *v,
                 Err(e) => {
                     ui.colored_label(Color32::from_rgb(200, 60, 60), e);
                     return;
                 }
             };
+            // Les boutons de version et le suivi partent de la dernière version publiée.
+            let current = self.published().unwrap_or(cargo);
+            let checking = self.versions_rx.is_some();
             egui::Grid::new("form").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
-                ui.label("Version actuelle");
-                ui.label(RichText::new(current.to_string()).strong());
+                ui.label("Dernière publiée");
+                ui.horizontal(|ui| {
+                    match self.versions.as_ref().and_then(|v| v.published) {
+                        Some(p) => ui.label(RichText::new(p.to_string()).strong()),
+                        None => ui.weak("aucun tag"),
+                    };
+                    ui.weak(if checking { "(tags de ce PC ; lecture de GitHub…)" } else { "(dernier tag vX.Y.Z)" });
+                });
+                ui.end_row();
+
+                ui.label("Dans le dossier");
+                let history = self.root.as_ref()
+                    .and_then(|r| std::fs::read_to_string(r.join(HISTORY_FILE)).ok())
+                    .as_deref()
+                    .and_then(history_head)
+                    .map(|(h, _)| h.to_string())
+                    .unwrap_or_else(|| "?".into());
+                ui.weak(format!("Cargo.toml {cargo} · historique.txt {history}"));
                 ui.end_row();
 
                 ui.label("Nouvelle version");
@@ -1067,6 +1258,17 @@ impl eframe::App for App {
                 });
                 ui.end_row();
             });
+            if let Some(check) = &self.versions {
+                if check.warnings.is_empty() {
+                    if !checking {
+                        ui.colored_label(Color32::from_rgb(60, 150, 90), format!("✔ Versions cohérentes : {} est proposée.", check.proposed));
+                    }
+                } else {
+                    for warning in &check.warnings {
+                        ui.colored_label(Color32::from_rgb(210, 120, 20), format!("⚠ {warning}"));
+                    }
+                }
+            }
             match self.changes {
                 Some(0) => ui.weak("Aucune modification en attente : seul le numéro de version changera."),
                 Some(n) => ui.weak(format!("{n} fichier(s) modifié(s) seront inclus dans cette version.")),
@@ -1219,6 +1421,68 @@ mod tests {
         assert_eq!(out, text);
         let out = with_history_entry("0.8.1\tAncien\n", Version(0, 9, 0), "  Nouveau   libellé ");
         assert_eq!(out, "0.9.0\tNouveau libellé\n0.8.1\tAncien\n");
+    }
+
+    fn facts(cargo: &str, history: &str, local: Option<&str>, remote: Remote) -> VersionFacts {
+        VersionFacts {
+            cargo: Version::parse(cargo),
+            history: history_head(history),
+            local_tag: local.and_then(Version::parse),
+            remote,
+        }
+    }
+    fn v(text: &str) -> Version {
+        Version::parse(text).unwrap()
+    }
+
+    #[test]
+    fn a_prepared_version_is_proposed_as_is() {
+        // Situation du 2026-12-11 : tag v0.17.1, Cargo.toml et historique.txt déjà en 0.18.0.
+        let history = "0.18.0\ten: Simpler search\tfr: Recherche\n0.17.1\ten: Pages\n";
+        let check = analyse(&facts("0.18.0", history, Some("0.17.1"), Remote::Found(Some(v("0.17.1")))));
+        assert_eq!(check.published, Some(v("0.17.1")));
+        assert_eq!(check.proposed, v("0.18.0"));
+        assert_eq!(check.label.as_deref(), Some("Simpler search"));
+        assert!(check.warnings.is_empty(), "{:?}", check.warnings);
+    }
+
+    #[test]
+    fn after_a_publication_the_next_patch_is_proposed() {
+        let check = analyse(&facts("0.17.1", "0.17.1\ten: Pages\n", Some("0.17.1"), Remote::Found(Some(v("0.17.1")))));
+        assert_eq!(check.proposed, v("0.17.2"));
+        assert_eq!(check.label, None);
+        assert_eq!(check.warnings.len(), 1, "{:?}", check.warnings);
+        assert!(check.warnings[0].contains("pas encore de ligne pour 0.17.2"));
+    }
+
+    #[test]
+    fn inconsistencies_are_reported() {
+        // GitHub en avance sur ce PC, Cargo.toml en retard.
+        let check = analyse(&facts("0.16.0", "0.16.0\tx\n", Some("0.16.0"), Remote::Found(Some(v("0.17.1")))));
+        assert_eq!(check.published, Some(v("0.17.1")));
+        assert_eq!(check.proposed, v("0.17.2"));
+        let all = check.warnings.join("\n");
+        assert!(all.contains("GitHub a déjà v0.17.1") && all.contains("en retard") && all.contains("s'arrête à 0.16.0"), "{all}");
+        // Tag local non envoyé.
+        let check = analyse(&facts("0.18.0", "0.18.0\ten: a\n", Some("0.18.0"), Remote::Found(Some(v("0.17.1")))));
+        assert_eq!(check.proposed, v("0.18.1"));
+        assert!(check.warnings.iter().any(|w| w.contains("pas sur GitHub")), "{:?}", check.warnings);
+        // Historique et Cargo.toml en désaccord, numéros sautés, GitHub injoignable.
+        let check = analyse(&facts("0.20.0", "0.18.0\ten: a\n", Some("0.17.1"), Remote::Unreachable("fatal: 403\n".into())));
+        assert_eq!(check.proposed, v("0.20.0"));
+        let all = check.warnings.join("\n");
+        assert!(all.contains("injoignable") && all.contains("fatal: 403") && all.contains("sautés") && all.contains("mettez-les d'accord"), "{all}");
+        // Pendant la lecture de GitHub : rien à signaler de ce côté.
+        let check = analyse(&facts("0.18.0", "0.18.0\ten: a\n", Some("0.17.1"), Remote::Pending));
+        assert!(check.warnings.is_empty(), "{:?}", check.warnings);
+    }
+
+    #[test]
+    fn tags_are_read_from_git_output() {
+        let out = "abc\trefs/tags/v0.9.0\ndef\trefs/tags/v0.17.1\n0\trefs/tags/v0.10.2\n1\trefs/tags/essai\n";
+        assert_eq!(highest_tag(out.lines().filter_map(|l| l.split('\t').nth(1))), Some(v("0.17.1")));
+        assert_eq!(highest_tag("v0.2.0\nv0.10.0\n".lines()), Some(v("0.10.0")));
+        assert_eq!(highest_tag("".lines()), None);
     }
 
     #[test]

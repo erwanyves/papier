@@ -3117,65 +3117,173 @@ de: Noch keine Etiketten.
 es: Todavía no hay etiquetas.
 it: Ancora nessuna etichetta.
 
-en: all of them
-fr: toutes
-de: alle
-es: todas
-it: tutte
+en: click = with · × = without
+fr: clic = avec · × = sans
+de: Klick = mit · × = ohne
+es: clic = con · × = sin
+it: clic = con · × = senza
 
-en: at least one
-fr: au moins une
-de: mindestens eines
-es: al menos una
-it: almeno una
+en: Filter the tags…
+fr: Filtrer les étiquettes…
+de: Etiketten filtern…
+es: Filtrar las etiquetas…
+it: Filtra le etichette…
 
-en: KEYWORDS
-fr: MOTS-CLÉS
-de: STICHWÖRTER
-es: PALABRAS CLAVE
-it: PAROLE CHIAVE
+en: No tag matches.
+fr: Aucune étiquette ne correspond.
+de: Kein Etikett passt.
+es: Ninguna etiqueta coincide.
+it: Nessuna etichetta corrisponde.
 
-en: contract job "user guide"
-fr: contrat emploi "mode d’emploi"
-de: Vertrag Arbeit "Bedienungsanleitung"
-es: contrato empleo "modo de empleo"
-it: contratto lavoro "istruzioni per l'uso"
+en: Back to neutral
+fr: Revenir à neutre
+de: Zurück auf neutral
+es: Volver a neutro
+it: Torna a neutro
 
-en: all (AND)
-fr: tous (ET)
-de: alle (UND)
-es: todas (Y)
-it: tutte (E)
+en: Without this tag
+fr: Sans cette étiquette
+de: Ohne dieses Etikett
+es: Sin esta etiqueta
+it: Senza questa etichetta
 
-en: at least one (OR)
-fr: au moins un (OU)
-de: mindestens eines (OR)
-es: al menos una (OR)
-it: almeno una (OR)
+en: WORDS
+fr: MOTS
+de: WÖRTER
+es: PALABRAS
+it: PAROLE
 
-en: EXCLUDE
-fr: EXCLURE
-de: AUSSCHLIESSEN
-es: EXCLUIR
-it: ESCLUDI
+en: Enter = add · click = with/without · × = remove
+fr: Entrée = ajouter · clic = avec/sans · × = retirer
+de: Eingabe = hinzufügen · Klick = mit/ohne · × = entfernen
+es: Intro = añadir · clic = con/sin · × = quitar
+it: Invio = aggiungi · clic = con/senza · × = togli
 
-en: draft
-fr: brouillon
-de: Entwurf
-es: borrador
-it: bozza
+en: Click: look for this word
+fr: Clic : chercher ce mot
+de: Klick: nach diesem Wort suchen
+es: Clic: buscar esta palabra
+it: Clic: cerca questa parola
 
-en: Clear
-fr: Effacer
-de: Leeren
-es: Borrar
-it: Cancella
+en: Click: exclude this word
+fr: Clic : exclure ce mot
+de: Klick: dieses Wort ausschließen
+es: Clic: excluir esta palabra
+it: Clic: escludi questa parola
 
-en: In the bar: words = AND · OR · "phrase" · #tag · @collection · -exclude · date:2024 · ( )
-fr: Dans la barre : mots = ET · OU · "expression" · #étiquette · @collection · -exclure · date:2024 · ( )
-de: In der Leiste: Wörter = UND · OR · "Ausdruck" · #Etikett · @Sammlung · -ausschließen · datum:2024 · ( )
-es: En la barra: palabras = Y · OR · "expresión" · #etiqueta · @colección · -excluir · fecha:2024 · ( )
-it: Nella barra: parole = E · OR · "espressione" · #etichetta · @raccolta · -escludi · data:2024 · ( )
+en: Remove
+fr: Retirer
+de: Entfernen
+es: Quitar
+it: Togli
+
+en: contract "user guide" -draft
+fr: contrat "mode d’emploi" -brouillon
+de: Vertrag "Bedienungsanleitung" -Entwurf
+es: contrato "modo de empleo" -borrador
+it: contratto "istruzioni per l'uso" -bozza
+
+en: {list} and {last}
+fr: {list} et {last}
+de: {list} und {last}
+es: {list} y {last}
+it: {list} e {last}
+
+en: {list} or {last}
+fr: {list} ni {last}
+de: {list} oder {last}
+es: {list} ni {last}
+it: {list} né {last}
+
+en: with {tags}
+fr: avec {tags}
+de: mit {tags}
+es: con {tags}
+it: con {tags}
+
+en: containing {words}
+fr: contenant {words}
+de: mit dem Text {words}
+es: que contienen {words}
+it: che contengono {words}
+
+en: without {items}
+fr: sans {items}
+de: ohne {items}
+es: sin {items}
+it: senza {items}
+
+en: dated {period}
+fr: datés de {period}
+de: datiert {period}
+es: con fecha {period}
+it: datati {period}
+
+en: dated up to {to}
+fr: datés jusqu’à {to}
+de: datiert bis {to}
+es: con fecha hasta {to}
+it: datati fino a {to}
+
+en: dated from {from} to {to}
+fr: datés de {from} à {to}
+de: datiert von {from} bis {to}
+es: con fecha de {from} a {to}
+it: datati da {from} a {to}
+
+en: All documents.
+fr: Tous les documents.
+de: Alle Dokumente.
+es: Todos los documentos.
+it: Tutti i documenti.
+
+en: Documents {conditions}.
+fr: Documents {conditions}.
+de: Dokumente {conditions}.
+es: Documentos {conditions}.
+it: Documenti {conditions}.
+
+en: This year
+fr: Cette année
+de: Dieses Jahr
+es: Este año
+it: Quest’anno
+
+en: Last 12 months
+fr: 12 derniers mois
+de: Letzte 12 Monate
+es: Últimos 12 meses
+it: Ultimi 12 mesi
+
+en: No matching document
+fr: Aucun document trouvé
+de: Kein passendes Dokument
+es: Ningún documento encontrado
+it: Nessun documento trovato
+
+en: Show 1 document
+fr: Afficher 1 document
+de: 1 Dokument anzeigen
+es: Mostrar 1 documento
+it: Mostra 1 documento
+
+en: Show {count} documents
+fr: Afficher {count} documents
+de: {count} Dokumente anzeigen
+es: Mostrar {count} documentos
+it: Mostra {count} documenti
+
+en: Clear all
+fr: Tout effacer
+de: Alles löschen
+es: Borrar todo
+it: Cancella tutto
+
+en: In the bar: #tag · -#tag · -word · "phrase" · OR · @collection · date:2024 · ( )
+fr: Dans la barre : #étiquette · -#étiquette · -mot · "expression" · OU · @collection · date:2024 · ( )
+de: In der Leiste: #Etikett · -#Etikett · -Wort · "Ausdruck" · OR · @Sammlung · datum:2024 · ( )
+es: En la barra: #etiqueta · -#etiqueta · -palabra · "expresión" · OR · @colección · fecha:2024 · ( )
+it: Nella barra: #etichetta · -#etichetta · -parola · "espressione" · OR · @raccolta · data:2024 · ( )
 
 en: Create the tag
 fr: Créer l’étiquette
@@ -4712,12 +4820,6 @@ fr: Le glisser vers une autre application n'est disponible que sous Windows.
 de: Das Ziehen in eine andere Anwendung ist nur unter Windows verfügbar.
 es: Arrastrar a otra aplicación solo está disponible en Windows.
 it: Il trascinamento verso un'altra applicazione è disponibile solo su Windows.
-
-en: OR
-fr: OU
-de: OR
-es: OR
-it: OR
 
 en: Direct scanning is only available on Windows. Scan with the system tool, then drag the files into the Papier window to import them.
 fr: La numérisation directe n'est disponible que sous Windows. Numérisez avec l'outil du système, puis glissez les fichiers dans la fenêtre de Papier pour les importer.

@@ -143,21 +143,19 @@ pub enum Closing {
 }
 
 /// État du formulaire « Recherche avancée ».
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct AdvancedSearch {
     pub open: bool,
-    /// Noms des étiquettes choisies.
-    pub tags: Vec<String>,
-    pub all_tags: bool,
-    pub words: String,
-    pub all_words: bool,
-    pub exclude: String,
-}
-
-impl Default for AdvancedSearch {
-    fn default() -> Self {
-        Self { open: false, tags: Vec::new(), all_tags: true, words: String::new(), all_words: true, exclude: String::new() }
-    }
+    /// Étiquettes choisies, dans l'ordre des clics : (nom, exclue).
+    pub tags: Vec<(String, bool)>,
+    /// Texte tapé pour retrouver une étiquette dans la liste.
+    pub tag_filter: String,
+    /// Mots et "expressions" : (mot écrit comme dans la barre, exclu).
+    pub words: Vec<(String, bool)>,
+    /// Mot en cours de saisie (ajouté par Entrée).
+    pub word_input: String,
+    /// Nombre de documents trouvés, gardé tant que la recherche ne change pas : (clé, nombre).
+    pub count: Option<(u64, usize)>,
 }
 
 pub struct Papier {

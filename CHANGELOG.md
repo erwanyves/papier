@@ -4,6 +4,14 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.18.0](https://github.com/erwanyves/papier/releases/tag/v0.18.0) – 2026-12-11
+
+Simpler advanced search: click a tag to keep only the documents that have it (✓), click its × to leave out those that have it (crossed out in red), click again to go back. Words work the same way: type a word and press Enter, click it to exclude it. Everything chosen must be in the document, so the "all / at least one" choices and the Exclude box are gone (OR is still available in the search bar). New: a box to find a tag, the number of documents per tag, a sentence that reads the search back, date shortcuts (this year, last year, last 12 months) and the number of documents found on the button
+
+## [0.17.1](https://github.com/erwanyves/papier/releases/tag/v0.17.1) – 2026-12-11
+
+Pages upside down or on their side: when scanning and importing, Papier detects the direction of each page (with Tesseract) and straightens it before recognizing the text (Preferences › OCR to turn it off). For pages already in the database, Actions › Straighten the pages (one document) or Preferences › OCR › Check the direction of all pages shows the badly oriented pages, before and after; the ticked ones are straightened and their text re-read. Text recognition and search highlighting now follow the rotation of the page
+
 ## [0.16.0](https://github.com/erwanyves/papier/releases/tag/v0.16.0) – 2026-12-11
 
 Deadlines and reminders: give a document a deadline (end of warranty, renewal, ID card expiry) with an optional label and a reminder delay; Papier suggests the one written in the text ("valid until…", "expiry date"); "· deadlines: N" next to My documents lists them, nearest first, passed ones in red; a banner at launch shows those coming up (open, or remind me in a week); search deadline:2027. Tag and collection pickers: type the first letters to filter, double-click to rename; filter field in the Tags and Collections tabs. Fixes: the document header no longer disappears with a long title or many tags (it wraps onto a second line); the "New tag…" field of the right-click menu accepts typing again.
