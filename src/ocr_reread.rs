@@ -69,7 +69,7 @@ pub fn run(
             let current = format!("{} · {}", document.title, crate::t!("page {number}", number = index + 1));
             let path = root.join("pages").join(&page.image);
             let mut saved_text = None;
-            match crate::platform::ocr_with_limit(&path, language, max_dimension) {
+            match crate::platform::ocr_turned_with_limit(&path, page.rotation, language, max_dimension) {
                 Ok((text, _engine)) => {
                     match store.save_reread_text(&page.id, &page.ocr, &text) {
                         Ok(true) => {

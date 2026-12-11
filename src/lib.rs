@@ -5,6 +5,7 @@ pub mod i18n;
 pub mod lecture;
 pub mod model;
 pub mod office;
+pub mod orientation;
 pub mod ocr_reread;
 pub mod pages;
 pub mod paperwork_import;

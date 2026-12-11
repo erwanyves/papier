@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{dates, i18n, model, office, ocr_reread, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{dates, i18n, model, office, ocr_reread, orientation, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -77,6 +77,8 @@ enum Event {
     ExportedNative(Result<(usize, PathBuf), String>),
     Paperwork(paperwork_import::Event),
     OcrReread(ocr_reread::Event),
+    /// Vérification du sens des pages, puis relecture des pages redressées.
+    Orientation(orientation::Event),
     /// Tesseract trouvés lors d'une vérification (Préférences, démarrage).
     OcrEngines(Vec<platform::TesseractInfo>),
     /// Dernière version de Tesseract publiée.
@@ -293,6 +295,17 @@ pub struct Papier {
     pub ocr_reread_summary: Option<String>,
     pub ocr_reread_modal: bool,
     ocr_reread_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Fenêtre « Pages à l'envers » (vérification du sens de toute la base).
+    pub orientation_modal: bool,
+    pub orientation_progress: Option<(usize, usize)>,
+    pub orientation_current: Option<String>,
+    /// Pages à redresser trouvées, avec la case « à redresser ».
+    pub orientation_found: Vec<(orientation::Proposal, bool)>,
+    /// Bilan de la dernière vérification (rempli à la fin).
+    pub orientation_summary: Option<String>,
+    orientation_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Relecture des pages redressées : (faites, total).
+    pub orientation_rereading: Option<(usize, usize)>,
     egui_context: egui::Context,
     watch_commands: Sender<watch_import::WatchCommand>,
     watch_events: Receiver<watch_import::WatchEvent>,
@@ -481,6 +494,7 @@ impl Papier {
             _ => None,
         });
         platform::set_tesseract_program(settings.tesseract_program.clone());
+        platform::set_auto_orientation(settings.auto_orientation);
         let tags = store.all_tags().unwrap_or_default();
         let collections = store.all_collections().unwrap_or_default();
         let tag_rules = store.tag_rules().unwrap_or_default();
@@ -625,6 +639,13 @@ impl Papier {
             ocr_reread_summary: None,
             ocr_reread_modal: false,
             ocr_reread_cancel: None,
+            orientation_modal: false,
+            orientation_progress: None,
+            orientation_current: None,
+            orientation_found: Vec::new(),
+            orientation_summary: None,
+            orientation_cancel: None,
+            orientation_rereading: None,
             egui_context: cc.egui_ctx.clone(),
             watch_commands,
             watch_events,
@@ -748,6 +769,7 @@ impl Papier {
             },
             tesseract_skipped_version: self.tesseract_skipped_version.clone(),
             suggest_similar: self.suggest_similar,
+            auto_orientation: platform::auto_orientation(),
         }
         .save();
     }
@@ -1058,6 +1080,128 @@ impl Papier {
         });
     }
 
+    /// Préférences › OCR : redresser les pages au scan et à l'import.
+    pub fn set_auto_orientation(&mut self, enabled: bool) {
+        platform::set_auto_orientation(enabled);
+        self.persist_preferences();
+    }
+
+    /// Vérifie le sens de toutes les pages de la base, en arrière-plan.
+    /// Rien n'est tourné sans l'accord de l'utilisateur (`apply_orientation`).
+    /// `document` : un seul document (menu Actions), sinon toute la base.
+    pub fn start_orientation_check(&mut self, document: Option<String>) {
+        self.orientation_modal = true;
+        if self.orientation_progress.is_some() || self.orientation_rereading.is_some() {
+            return;
+        }
+        if platform::orientation_method() == platform::OrientationMethod::None {
+            self.orientation_summary = Some(t!("No text recognition engine: install Tesseract to check the direction of the pages.").to_string());
+            return;
+        }
+        let documents: Vec<Document> = match &document {
+            Some(id) => self.documents.iter().filter(|doc| &doc.id == id).cloned().collect(),
+            None => self.documents.clone(),
+        };
+        let total = documents.iter().map(|document| document.pages.len()).sum::<usize>();
+        self.orientation_found.clear();
+        self.orientation_summary = None;
+        self.orientation_current = None;
+        if total == 0 {
+            self.orientation_summary = Some(t!("No page to check.").to_string());
+            return;
+        }
+        self.orientation_progress = Some((0, total));
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.orientation_cancel = Some(cancel.clone());
+        let (tx, root, language, context) = (self.events_tx.clone(), self.store.root.clone(), self.ocr_language, self.egui_context.clone());
+        std::thread::spawn(move || {
+            let (check_tx, check_rx) = std::sync::mpsc::channel::<orientation::Event>();
+            let relay = std::thread::spawn(move || {
+                while let Ok(event) = check_rx.recv() {
+                    if tx.send(Event::Orientation(event)).is_err() {
+                        break;
+                    }
+                    context.request_repaint();
+                }
+            });
+            orientation::check(documents, root, language, check_tx, cancel);
+            let _ = relay.join();
+        });
+    }
+
+    pub fn cancel_orientation_check(&mut self) {
+        if let Some(cancel) = &self.orientation_cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Tourne les pages cochées dans la fenêtre « Pages à l'envers », puis relit
+    /// leur texte dans le bon sens, en arrière-plan.
+    pub fn apply_orientation(&mut self) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let chosen: Vec<orientation::Proposal> = self
+            .orientation_found
+            .iter()
+            .filter(|(_, checked)| *checked)
+            .map(|(proposal, _)| proposal.clone())
+            .collect();
+        if chosen.is_empty() {
+            return;
+        }
+        let root = self.store.root.clone();
+        let mut reread = Vec::new();
+        let mut touched: Vec<String> = Vec::new();
+        let mut stale = Vec::new();
+        for proposal in &chosen {
+            let Some(doc) = self.documents.iter_mut().find(|doc| doc.id == proposal.document) else { continue };
+            let Some(page) = doc.pages.iter_mut().find(|page| page.id == proposal.page) else { continue };
+            // Page tournée à la main entre-temps : on n'y touche pas.
+            if page.rotation.rem_euclid(360) != 0 {
+                continue;
+            }
+            page.rotation = proposal.rotation;
+            page.crop = [0.0, 0.0, 1.0, 1.0];
+            reread.push((doc.id.clone(), page.id.clone(), root.join("pages").join(&page.image), page.rotation, page.ocr.clone()));
+            stale.push(page.clone());
+            doc.modified_at = chrono::Utc::now();
+            if !touched.contains(&doc.id) {
+                touched.push(doc.id.clone());
+            }
+        }
+        for id in &touched {
+            if let Some(doc) = self.documents.iter().find(|doc| &doc.id == id) {
+                if let Err(error) = self.store.save_document(doc) {
+                    self.notify(error.to_string(), true);
+                }
+            }
+        }
+        for page in &stale {
+            self.invalidate(&page.id);
+            self.forget_words(page);
+        }
+        self.orientation_found.retain(|(_, checked)| !*checked);
+        let count = reread.len();
+        self.notify(t!("{count} page(s) straightened. Re-reading their text…", count = count), false);
+        self.orientation_summary = Some(t!("{count} page(s) straightened. Re-reading their text…", count = count));
+        self.orientation_rereading = Some((0, count));
+        let (tx, language, context) = (self.events_tx.clone(), self.ocr_language, self.egui_context.clone());
+        std::thread::spawn(move || {
+            let (reread_tx, reread_rx) = std::sync::mpsc::channel::<orientation::Event>();
+            let relay = std::thread::spawn(move || {
+                while let Ok(event) = reread_rx.recv() {
+                    if tx.send(Event::Orientation(event)).is_err() {
+                        break;
+                    }
+                    context.request_repaint();
+                }
+            });
+            orientation::reread(reread, language, reread_tx);
+            let _ = relay.join();
+        });
+    }
+
     pub fn cancel_ocr_reread(&mut self) {
         if let Some(cancel) = &self.ocr_reread_cancel {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1093,7 +1237,7 @@ impl Papier {
             let (tx, ctx, page, language) = (self.events_tx.clone(), self.egui_context.clone(), page.clone(), self.ocr_language);
             std::thread::spawn(move || {
                 let image = root.join("pages").join(&page.image);
-                let found = match platform::ocr_words(&image, language) {
+                let found = match platform::ocr_words_turned(&image, page.rotation, language) {
                     Ok(found) => {
                         let _ = words::save(&root, &page, &found);
                         found
@@ -2202,7 +2346,7 @@ impl Papier {
             let mut engine = "Windows OCR".to_string();
             if only_page {
                 let page = &pages[0];
-                let result = platform::ocr(&root.join("pages").join(&page.image), lang)
+                let result = platform::ocr_turned(&root.join("pages").join(&page.image), page.rotation, lang)
                     .map(|(text, name)| {
                         engine = name;
                         text
@@ -2223,7 +2367,7 @@ impl Papier {
                             document: doc.id.clone(),
                             page: index,
                         });
-                        let result = platform::ocr(&root.join("pages").join(&page.image), lang)
+                        let result = platform::ocr_turned(&root.join("pages").join(&page.image), page.rotation, lang)
                             .map(|(text, name)| {
                                 engine = name.clone();
                                 text
@@ -2452,6 +2596,60 @@ impl Papier {
             match event {
                 Event::OcrEngines(engines) => self.ocr_engines_found(engines),
                 Event::TesseractLatest(latest) => self.tesseract_latest_found(latest),
+                Event::Orientation(event) => match event {
+                    orientation::Event::Started { total } => {
+                        self.orientation_progress = Some((0, total));
+                    }
+                    orientation::Event::Progress { done, total, current } => {
+                        self.orientation_progress = Some((done, total));
+                        self.orientation_current = (!current.is_empty()).then_some(current);
+                    }
+                    orientation::Event::Found(proposal) => self.orientation_found.push((proposal, true)),
+                    orientation::Event::Done(report) => {
+                        self.orientation_progress = None;
+                        self.orientation_current = None;
+                        self.orientation_cancel = None;
+                        let mut summary = t!(
+                            "{checked} page(s) checked, {found} to straighten.",
+                            checked = report.checked,
+                            found = report.proposals.len()
+                        );
+                        if report.manual > 0 {
+                            summary = format!("{summary} {}", t!("{count} page(s) already turned were left as they are.", count = report.manual));
+                        }
+                        if report.cancelled {
+                            summary = format!("{summary} {}", t!("Check interrupted."));
+                        }
+                        self.orientation_summary = Some(summary);
+                    }
+                    orientation::Event::Reread { document, page, previous, text } => {
+                        if let Some((done, total)) = self.orientation_rereading {
+                            self.orientation_rereading = Some((done + 1, total));
+                        }
+                        if let Some(text) = text {
+                            if let Some(doc) = self.documents.iter_mut().find(|doc| doc.id == document) {
+                                if let Some(page) = doc.pages.iter_mut().find(|item| item.id == page) {
+                                    // Un texte modifié pendant la relecture est laissé tel quel.
+                                    if page.ocr == previous {
+                                        page.ocr = text;
+                                        doc.modified_at = chrono::Utc::now();
+                                        stale_words.push(page.clone());
+                                    }
+                                }
+                                let saved = self.store.save_document(doc).map_err(|e| e.to_string());
+                                if let Err(error) = saved {
+                                    self.notify(error, true);
+                                }
+                            }
+                        }
+                    }
+                    orientation::Event::RereadDone { pages, improved } => {
+                        self.orientation_rereading = None;
+                        let summary = t!("{pages} page(s) straightened, {improved} text(s) re-read in the right direction.", pages = pages, improved = improved);
+                        self.notify(summary.clone(), false);
+                        self.orientation_summary = Some(summary);
+                    }
+                },
                 Event::OcrReread(event) => match event {
                     ocr_reread::Event::Started { total } => {
                         self.ocr_reread_progress = Some((0, total));

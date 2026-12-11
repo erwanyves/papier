@@ -349,6 +349,13 @@ pub struct AppSettings {
     /// Proposer aussi les étiquettes des documents ressemblants (en plus des règles).
     #[serde(default = "default_suggest_similar")]
     pub suggest_similar: bool,
+    /// Redresser les pages à l'envers ou couchées au scan et à l'import.
+    #[serde(default = "default_auto_orientation")]
+    pub auto_orientation: bool,
+}
+
+fn default_auto_orientation() -> bool {
+    true
 }
 
 fn default_suggest_similar() -> bool {
@@ -398,6 +405,7 @@ impl AppSettings {
                         language: None,
                         appearance: None,
                         suggest_similar: true,
+                        auto_orientation: true,
                     })
                 })
             })
@@ -418,6 +426,7 @@ impl AppSettings {
                 language: None,
                 appearance: None,
                 suggest_similar: true,
+                auto_orientation: true,
             });
         settings.data_dir = root.to_path_buf();
         settings

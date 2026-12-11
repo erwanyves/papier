@@ -141,6 +141,25 @@ pub fn displayed(word: &WordBox, rotation: i32, crop: [f32; 4]) -> Option<[f32; 
     Some([r[0].max(0.0), r[1].max(0.0), r[2].min(1.0), r[3].min(1.0)])
 }
 
+/// Mot repéré sur la page tournée de `rotation` (sens horaire), ramené dans
+/// les coordonnées de l'image d'origine : l'inverse de `displayed` sans rognage.
+pub fn unturned(word: &WordBox, rotation: i32) -> WordBox {
+    let back = |(p, q): (f32, f32)| match rotation.rem_euclid(360) {
+        90 => (q, 1.0 - p),
+        180 => (1.0 - p, 1.0 - q),
+        270 => (1.0 - q, p),
+        _ => (p, q),
+    };
+    let (a, b) = (back((word.x, word.y)), back((word.x + word.w, word.y + word.h)));
+    WordBox {
+        text: word.text.clone(),
+        x: a.0.min(b.0),
+        y: a.1.min(b.1),
+        w: (a.0 - b.0).abs(),
+        h: (a.1 - b.1).abs(),
+    }
+}
+
 /// Mots d'un fichier TSV de Tesseract (`tesseract image stdout tsv`).
 pub fn from_tesseract_tsv(tsv: &str) -> Vec<WordBox> {
     let mut size = None;
@@ -227,6 +246,17 @@ mod tests {
             let r = displayed(&w, rotation, [0.0, 0.0, 1.0, 1.0]).unwrap();
             let (px, py) = ((r[0] * tw as f32) as u32, (r[1] * th as f32) as u32);
             assert_eq!(turned.get_pixel(px, py).0, [255, 0, 0], "rotation {rotation}");
+        }
+    }
+
+    #[test]
+    fn unturned_is_the_inverse_of_displayed() {
+        let w = word(0.1, 0.2, 0.3, 0.1);
+        for rotation in [0, 90, 180, 270] {
+            let [x0, y0, x1, y1] = displayed(&w, rotation, [0.0, 0.0, 1.0, 1.0]).unwrap();
+            let seen = WordBox { text: w.text.clone(), x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+            let back = unturned(&seen, rotation);
+            assert!(close([back.x, back.y, back.w, back.h], [w.x, w.y, w.w, w.h]), "rotation {rotation}: {back:?}");
         }
     }
 

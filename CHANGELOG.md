@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.16.0](https://github.com/erwanyves/papier/releases/tag/v0.16.0) – 2026-12-11
+
+Deadlines and reminders: give a document a deadline (end of warranty, renewal, ID card expiry) with an optional label and a reminder delay; Papier suggests the one written in the text ("valid until…", "expiry date"); "· deadlines: N" next to My documents lists them, nearest first, passed ones in red; a banner at launch shows those coming up (open, or remind me in a week); search deadline:2027. Tag and collection pickers: type the first letters to filter, double-click to rename; filter field in the Tags and Collections tabs. Fixes: the document header no longer disappears with a long title or many tags (it wraps onto a second line); the "New tag…" field of the right-click menu accepts typing again.
+
 ## [0.14.0](https://github.com/erwanyves/papier/releases/tag/v0.14.0) – 2026-12-11
 
 Duplicates: a file already imported (same content, even renamed or moved) is spotted before import, with its date and document: open the existing one, import only the new files, or import anyway. "To file" view: in the document list, "· to file: N" shows only the documents with no tag and no collection. Reference location: once a day, a check (sound database, no missing page) and a dated zip of the database in its "_sauvegardes" folder, 10 recent kept plus one per month for a year (Preferences › Reference location, "Back up and check now")

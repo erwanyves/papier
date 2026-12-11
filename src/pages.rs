@@ -322,6 +322,15 @@ pub struct ImportReport {
     pub cancelled: bool,
 }
 
+/// Rotation d'une nouvelle page dont le texte est déjà connu (PDF avec texte,
+/// texte fourni) : 0 si le redressement automatique est coupé ou incertain.
+fn known_text_rotation(image: &Path, text: &str, language: crate::model::OcrLanguage) -> i32 {
+    if !crate::platform::auto_orientation() {
+        return 0;
+    }
+    crate::platform::upright_rotation(image, text, language).unwrap_or(0)
+}
+
 pub fn append_files_with_text(
     paths: &[PathBuf],
     texts: &[String],
@@ -342,15 +351,15 @@ pub fn append_files_with_text(
             let destination = root.join("pages").join(&image);
             if let Some(parent) = destination.parent() { std::fs::create_dir_all(parent)?; }
             std::fs::copy(path, &destination).with_context(|| crate::t!("Copying the JPEG {file}", file = path.display()))?;
-            let text = if !supplied_text.trim().is_empty() {
-                supplied_text.clone()
+            let (text, rotation) = if !supplied_text.trim().is_empty() {
+                (supplied_text.clone(), known_text_rotation(&destination, supplied_text, language))
             } else {
-                match crate::platform::ocr(&destination, language) {
-                    Ok((text, _)) => { ocr_done += 1; text }
-                    Err(_) => { ocr_failed += 1; String::new() }
+                match crate::platform::ocr_upright(&destination, language) {
+                    Ok((text, _, rotation)) => { ocr_done += 1; (text, rotation) }
+                    Err(_) => { ocr_failed += 1; (String::new(), 0) }
                 }
             };
-            document.pages.push(crate::model::Page { id, image, ocr:text, rotation:0, crop:[0.0,0.0,1.0,1.0], width, height });
+            document.pages.push(crate::model::Page { id, image, ocr:text, rotation, crop:[0.0,0.0,1.0,1.0], width, height });
             continue;
         }
         let rasters = rasters_for(path)?;
@@ -358,17 +367,19 @@ pub fn append_files_with_text(
         for (index, raster) in rasters.into_iter().enumerate() {
             let id = uuid::Uuid::new_v4().to_string();
             let (image, width, height) = save_page_image(root, &document.id, &id, &raster.image)?;
-            let text = if !supplied_text.trim().is_empty() && index == 0 {
-                supplied_text.clone()
+            let saved = root.join("pages").join(&image);
+            let (text, rotation) = if !supplied_text.trim().is_empty() && index == 0 {
+                (supplied_text.clone(), known_text_rotation(&saved, supplied_text, language))
             } else if !raster.text.trim().is_empty() {
-                raster.text
+                let rotation = known_text_rotation(&saved, &raster.text, language);
+                (raster.text, rotation)
             } else {
-                match crate::platform::ocr(&root.join("pages").join(&image), language) {
-                    Ok((text, _)) => { ocr_done += 1; text }
-                    Err(_) => { ocr_failed += 1; String::new() }
+                match crate::platform::ocr_upright(&saved, language) {
+                    Ok((text, _, rotation)) => { ocr_done += 1; (text, rotation) }
+                    Err(_) => { ocr_failed += 1; (String::new(), 0) }
                 }
             };
-            document.pages.push(crate::model::Page { id, image, ocr:text, rotation:0, crop:[0.0,0.0,1.0,1.0], width, height });
+            document.pages.push(crate::model::Page { id, image, ocr:text, rotation, crop:[0.0,0.0,1.0,1.0], width, height });
         }
     }
     document.modified_at = chrono::Utc::now();
@@ -433,20 +444,22 @@ fn add_page(
 ) -> Result<()> {
     let id = uuid::Uuid::new_v4().to_string();
     let (image, width, height) = save_page_image(root, &document.id, &id, &raster.image)?;
-    let text = if !raster.text.trim().is_empty() {
-        raster.text
+    let saved = root.join("pages").join(&image);
+    let (text, rotation) = if !raster.text.trim().is_empty() {
+        let rotation = known_text_rotation(&saved, &raster.text, language);
+        (raster.text, rotation)
     } else {
         state.step = ImportStep::Ocr;
         // L'annulation éventuelle sera prise en compte avant la page suivante.
         let _ = progress(state);
-        match crate::platform::ocr(&root.join("pages").join(&image), language) {
-            Ok((text, _)) => {
+        match crate::platform::ocr_upright(&saved, language) {
+            Ok((text, _, rotation)) => {
                 counts.0 += 1;
-                text
+                (text, rotation)
             }
             Err(_) => {
                 counts.1 += 1;
-                String::new()
+                (String::new(), 0)
             }
         }
     };
@@ -454,7 +467,7 @@ fn add_page(
         id,
         image,
         ocr: text,
-        rotation: 0,
+        rotation,
         crop: [0.0, 0.0, 1.0, 1.0],
         width,
         height,
@@ -671,8 +684,8 @@ pub fn scan_pages(
     let mut pages = Vec::new();
     for path in files {
         let raster = load_raster(&path)?;
-        let ocr = crate::platform::ocr(&path, ocr_language)
-            .map(|v| v.0)
+        let (ocr, rotation) = crate::platform::ocr_upright(&path, ocr_language)
+            .map(|(text, _, rotation)| (text, rotation))
             .unwrap_or_default();
         let id = uuid::Uuid::new_v4().to_string();
         let (image, width, height) = save_page_image(root, document_id, &id, &raster.image)?;
@@ -680,7 +693,7 @@ pub fn scan_pages(
             id,
             image,
             ocr,
-            rotation: 0,
+            rotation,
             crop: [0.0, 0.0, 1.0, 1.0],
             width,
             height,

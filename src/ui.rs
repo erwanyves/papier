@@ -604,6 +604,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     more_menu(app, ctx);
     tag_rules_window(app, ctx);
     ocr_reread_window(app, ctx);
+    orientation_window(app, ctx);
     tesseract_ready_window(app, ctx);
     if !focus {
         advanced_search_window(app, ctx);
@@ -4454,6 +4455,14 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
             app.more_menu = false;
         }
         space(ui, 8.0);
+        if outline(ui, t!("Straighten the pages…"))
+            .on_hover_text(t!("Finds the pages upside down or on their side; nothing is turned without you"))
+            .clicked()
+        {
+            app.start_orientation_check(app.selected.clone());
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
         if outline(ui, t!("Re-read the whole document")).on_hover_text(t!("Keep the new OCR text only if it is more complete")).clicked() {
             app.start_ocr_reread(crate::RereadScope::Selected);
             app.more_menu = false;
@@ -4672,6 +4681,150 @@ fn ocr_engine_settings(app: &mut Papier, ui: &mut egui::Ui) {
                 app.start_ocr_reread(crate::RereadScope::All);
             }
         }
+    }
+    orientation_settings(app, ui);
+}
+
+/// Préférences › OCR : redressement automatique des pages et vérification de la base.
+fn orientation_settings(app: &mut Papier, ui: &mut egui::Ui) {
+    use crate::platform::OrientationMethod;
+    let method = crate::platform::orientation_method();
+    if method == OrientationMethod::None {
+        return;
+    }
+    space(ui, 18.0);
+    let mut auto = crate::platform::auto_orientation();
+    if ui
+        .checkbox(&mut auto, egui::RichText::new(t!("Straighten pages automatically when scanning and importing")).size(13.0))
+        .on_hover_text(t!("Pages upside down or on their side are turned the right way before the text is recognized. You can still turn them by hand."))
+        .changed()
+    {
+        app.set_auto_orientation(auto);
+    }
+    space(ui, 4.0);
+    muted(ui, match method {
+        OrientationMethod::Tesseract => t!("Detection by Tesseract: pages upside down or on their side."),
+        _ => t!("Simplified detection: only pages upside down are found. Papier will download the Tesseract orientation file (10 MB) at the next scan, import or check."),
+    });
+    if method == OrientationMethod::Text {
+        if let Some(error) = crate::platform::osd_download_error() {
+            space(ui, 4.0);
+            label(ui, t!("Download of the orientation file failed: {error}", error = error), 12.0, colors::muted());
+        }
+        space(ui, 6.0);
+        if outline(ui, t!("Download the orientation file now")).clicked() {
+            let context = ui.ctx().clone();
+            std::thread::spawn(move || {
+                crate::platform::retry_osd_download();
+                context.request_repaint();
+            });
+        }
+    }
+    space(ui, 8.0);
+    if outline(ui, t!("Check the direction of all pages…"))
+        .on_hover_text(t!("Finds the pages upside down or on their side; nothing is turned without you"))
+        .clicked()
+    {
+        app.start_orientation_check(None);
+    }
+}
+
+/// Fenêtre « Sens des pages » : vérification de toute la base, puis choix des
+/// pages à redresser (aperçu avant / après).
+fn orientation_window(app: &mut Papier, ctx: &egui::Context) {
+    if !app.orientation_modal {
+        return;
+    }
+    let mut open = true;
+    let mut apply = false;
+    let busy = app.orientation_progress.is_some() || app.orientation_rereading.is_some();
+    let checked = app.orientation_found.iter().filter(|(_, checked)| *checked).count();
+    let mut body = |ui: &mut egui::Ui| {
+        heading(ui, t!("Pages upside down or on their side"), 18.0);
+        space(ui, 12.0);
+        muted(ui, t!("Papier looks at each page. Nothing is turned without you: untick the pages to leave as they are, then click “Straighten”. Their text is then read again in the right direction."));
+        space(ui, 14.0);
+        if let Some((done, total)) = app.orientation_progress {
+            progress_bar(ui, done, total, t!("pages"));
+            space(ui, 8.0);
+            muted(ui, app.orientation_current.clone().unwrap_or_else(|| t!("Preparing…").to_string()));
+            space(ui, 10.0);
+            if outline(ui, t!("Cancel")).clicked() {
+                app.cancel_orientation_check();
+            }
+            space(ui, 10.0);
+        } else if let Some((done, total)) = app.orientation_rereading {
+            progress_bar(ui, done, total, t!("pages"));
+            space(ui, 10.0);
+        }
+        if let Some(summary) = &app.orientation_summary {
+            label(ui, summary.clone(), 13.0, colors::text());
+            space(ui, 12.0);
+        }
+        let ctx = ui.ctx().clone();
+        for index in 0..app.orientation_found.len() {
+            let (proposal, mut tick) = app.orientation_found[index].clone();
+            let Some(doc) = app.documents.iter().find(|doc| doc.id == proposal.document).cloned() else { continue };
+            let Some(page) = doc.pages.iter().find(|page| page.id == proposal.page).cloned() else { continue };
+            let mut before = doc.clone();
+            before.pages = vec![page.clone()];
+            let mut after = before.clone();
+            after.pages[0].rotation = proposal.rotation;
+            after.pages[0].crop = [0.0, 0.0, 1.0, 1.0];
+            ui.horizontal(|ui| {
+                if ui.checkbox(&mut tick, "").changed() {
+                    app.orientation_found[index].1 = tick;
+                }
+                for (shown, arrow) in [(&before, true), (&after, false)] {
+                    let size = Vec2::splat(72.0);
+                    match page_texture(app, shown, 0, &ctx, 160) {
+                        Some(texture) => {
+                            let ratio = texture.size_vec2();
+                            let fit = (size.x / ratio.x).min(size.y / ratio.y);
+                            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                            let image = Rect::from_center_size(rect.center(), ratio * fit);
+                            egui::Image::new(&texture).fit_to_exact_size(image.size()).paint_at(ui, image);
+                        }
+                        None => {
+                            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                            ui.painter().rect_filled(rect, 4.0, colors::primary_pale());
+                        }
+                    }
+                    if arrow {
+                        label(ui, "→", 16.0, colors::muted());
+                    }
+                }
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.add_space(14.0);
+                    label(ui, proposal.title.clone(), 13.0, colors::text());
+                    muted(ui, format!(
+                        "{} · {}",
+                        t!("page {number}", number = proposal.index + 1),
+                        match proposal.rotation {
+                            180 => t!("Upside down"),
+                            90 => t!("Rotate right"),
+                            _ => t!("Rotate left"),
+                        }
+                    ));
+                });
+            });
+            space(ui, 6.0);
+        }
+    };
+    dialog_with_footer(ctx, t!("Direction of the pages"), &mut open, |ui| body(ui), |ui| {
+        if checked > 0
+            && primary(ui, &t!("Straighten {count} page(s)", count = checked), !busy).clicked()
+        {
+            apply = true;
+        }
+    });
+    if apply {
+        app.apply_orientation();
+    }
+    if !open {
+        // Fermer ne fait que masquer : une vérification en cours continue.
+        app.orientation_modal = false;
     }
 }
 

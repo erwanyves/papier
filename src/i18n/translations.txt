@@ -1027,6 +1027,90 @@ de: Dokumentdatum, von … bis …: 15/03/24, 03/24 oder 24 (vierstellige Jahres
 es: Fecha del documento, desde … hasta …: 15/03/24, 03/24 o 24 (también vale el año con 4 cifras). Solo la primera casilla: ese periodo; solo la segunda: todo hasta esa fecha.
 it: Data del documento, dal … al …: 15/03/24, 03/24 o 24 (va bene anche l'anno a 4 cifre). Solo la prima casella: quel periodo; solo la seconda: tutto fino a quella data.
 
+en: Straighten pages automatically when scanning and importing
+fr: Redresser automatiquement les pages au scan et à l'import
+de: Seiten beim Scannen und Importieren automatisch ausrichten
+es: Enderezar automáticamente las páginas al escanear e importar
+it: Raddrizzare automaticamente le pagine durante la scansione e l'importazione
+
+en: Pages upside down or on their side are turned the right way before the text is recognized. You can still turn them by hand.
+fr: Les pages à l'envers ou couchées sont remises dans le bon sens avant la reconnaissance du texte. Vous pouvez toujours les tourner à la main.
+de: Auf dem Kopf stehende oder liegende Seiten werden vor der Texterkennung richtig herum gedreht. Sie können sie weiterhin von Hand drehen.
+es: Las páginas al revés o tumbadas se ponen en el sentido correcto antes de reconocer el texto. Siempre puede girarlas a mano.
+it: Le pagine capovolte o coricate vengono girate nel verso giusto prima del riconoscimento del testo. Può sempre ruotarle a mano.
+
+en: Detection by Tesseract: pages upside down or on their side.
+fr: Détection par Tesseract : pages à l'envers ou couchées.
+de: Erkennung durch Tesseract: auf dem Kopf stehende oder liegende Seiten.
+es: Detección por Tesseract: páginas al revés o tumbadas.
+it: Rilevamento con Tesseract: pagine capovolte o coricate.
+
+en: Simplified detection: only pages upside down are found. Papier will download the Tesseract orientation file (10 MB) at the next scan, import or check.
+fr: Détection simplifiée : seules les pages à l'envers sont repérées. Papier téléchargera le fichier d'orientation de Tesseract (10 Mo) au prochain scan, import ou vérification.
+de: Vereinfachte Erkennung: Nur auf dem Kopf stehende Seiten werden gefunden. Papier lädt die Ausrichtungsdatei von Tesseract (10 MB) beim nächsten Scan, Import oder bei der nächsten Prüfung herunter.
+es: Detección simplificada: solo se encuentran las páginas al revés. Papier descargará el archivo de orientación de Tesseract (10 MB) en el próximo escaneo, importación o comprobación.
+it: Rilevamento semplificato: vengono trovate solo le pagine capovolte. Papier scaricherà il file di orientamento di Tesseract (10 MB) alla prossima scansione, importazione o verifica.
+
+en: Check the direction of all pages…
+fr: Vérifier le sens de toutes les pages…
+de: Ausrichtung aller Seiten prüfen…
+es: Comprobar el sentido de todas las páginas…
+it: Verificare il verso di tutte le pagine…
+
+en: Finds the pages upside down or on their side; nothing is turned without you
+fr: Repère les pages à l'envers ou couchées ; rien n'est tourné sans vous
+de: Findet auf dem Kopf stehende oder liegende Seiten; nichts wird ohne Sie gedreht
+es: Encuentra las páginas al revés o tumbadas; no se gira nada sin usted
+it: Trova le pagine capovolte o coricate; nulla viene ruotato senza di lei
+
+en: Pages upside down or on their side
+fr: Pages à l'envers ou couchées
+de: Auf dem Kopf stehende oder liegende Seiten
+es: Páginas al revés o tumbadas
+it: Pagine capovolte o coricate
+
+en: Papier looks at each page. Nothing is turned without you: untick the pages to leave as they are, then click “Straighten”. Their text is then read again in the right direction.
+fr: Papier examine chaque page. Rien n'est tourné sans vous : décochez les pages à laisser telles quelles, puis cliquez sur « Redresser ». Leur texte est ensuite relu dans le bon sens.
+de: Papier prüft jede Seite. Nichts wird ohne Sie gedreht: Entfernen Sie das Häkchen bei Seiten, die bleiben sollen, wie sie sind, und klicken Sie dann auf „Ausrichten“. Ihr Text wird anschließend in der richtigen Richtung neu gelesen.
+es: Papier examina cada página. No se gira nada sin usted: desmarque las páginas que deben quedar como están y haga clic en «Enderezar». Después, su texto se vuelve a leer en el sentido correcto.
+it: Papier esamina ogni pagina. Nulla viene ruotato senza di lei: tolga la spunta alle pagine da lasciare come sono, poi clicchi su «Raddrizza». Il loro testo viene poi riletto nel verso giusto.
+
+en: Upside down
+fr: À l'envers
+de: Auf dem Kopf
+es: Al revés
+it: Capovolta
+
+en: Direction of the pages
+fr: Sens des pages
+de: Ausrichtung der Seiten
+es: Sentido de las páginas
+it: Verso delle pagine
+
+en: Straighten {count} page(s)
+fr: Redresser {count} page(s)
+de: {count} Seite(n) ausrichten
+es: Enderezar {count} página(s)
+it: Raddrizza {count} pagina/e
+
+en: Straighten the pages…
+fr: Redresser les pages…
+de: Seiten ausrichten…
+es: Enderezar las páginas…
+it: Raddrizza le pagine…
+
+en: Download of the orientation file failed: {error}
+fr: Le téléchargement du fichier d'orientation a échoué : {error}
+de: Der Download der Ausrichtungsdatei ist fehlgeschlagen: {error}
+es: La descarga del archivo de orientación ha fallado: {error}
+it: Il download del file di orientamento non è riuscito: {error}
+
+en: Download the orientation file now
+fr: Télécharger le fichier d'orientation maintenant
+de: Ausrichtungsdatei jetzt herunterladen
+es: Descargar ahora el archivo de orientación
+it: Scaricare ora il file di orientamento
+
 # src/model.rs
 
 en: January
@@ -4012,6 +4096,48 @@ fr: Récupération interrompue.
 de: Übernahme unterbrochen.
 es: Recuperación interrumpida.
 it: Recupero interrotto.
+
+en: No text recognition engine: install Tesseract to check the direction of the pages.
+fr: Aucun moteur de reconnaissance du texte : installez Tesseract pour vérifier le sens des pages.
+de: Keine Texterkennung vorhanden: Installieren Sie Tesseract, um die Ausrichtung der Seiten zu prüfen.
+es: Ningún motor de reconocimiento de texto: instale Tesseract para comprobar el sentido de las páginas.
+it: Nessun motore di riconoscimento del testo: installi Tesseract per verificare il verso delle pagine.
+
+en: No page to check.
+fr: Aucune page à vérifier.
+de: Keine Seite zu prüfen.
+es: Ninguna página que comprobar.
+it: Nessuna pagina da verificare.
+
+en: {count} page(s) straightened. Re-reading their text…
+fr: {count} page(s) redressée(s). Relecture de leur texte…
+de: {count} Seite(n) ausgerichtet. Ihr Text wird neu gelesen…
+es: {count} página(s) enderezada(s). Releyendo su texto…
+it: {count} pagina/e raddrizzata/e. Rilettura del testo…
+
+en: {checked} page(s) checked, {found} to straighten.
+fr: {checked} page(s) vérifiée(s), {found} à redresser.
+de: {checked} Seite(n) geprüft, {found} auszurichten.
+es: {checked} página(s) comprobada(s), {found} por enderezar.
+it: {checked} pagina/e verificata/e, {found} da raddrizzare.
+
+en: {count} page(s) already turned were left as they are.
+fr: {count} page(s) déjà tournée(s) laissée(s) telle(s) quelle(s).
+de: {count} bereits gedrehte Seite(n) wurde(n) so belassen.
+es: {count} página(s) ya girada(s) se dejaron como estaban.
+it: {count} pagina/e già ruotata/e è/sono stata/e lasciata/e com'era.
+
+en: Check interrupted.
+fr: Vérification interrompue.
+de: Prüfung abgebrochen.
+es: Comprobación interrumpida.
+it: Verifica interrotta.
+
+en: {pages} page(s) straightened, {improved} text(s) re-read in the right direction.
+fr: {pages} page(s) redressée(s), {improved} texte(s) relu(s) dans le bon sens.
+de: {pages} Seite(n) ausgerichtet, {improved} Text(e) in der richtigen Richtung neu gelesen.
+es: {pages} página(s) enderezada(s), {improved} texto(s) releído(s) en el sentido correcto.
+it: {pages} pagina/e raddrizzata/e, {improved} testo/i riletto/i nel verso giusto.
 
 # src/reference.rs
 

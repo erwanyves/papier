@@ -1076,3 +1076,260 @@ pub fn left_button_down() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 }
 }
+
+// ---------------------------------------------------------------------------
+// Orientation des pages (page à l'envers ou couchée)
+// ---------------------------------------------------------------------------
+
+/// Redressement automatique au scan et à l'import (Préférences › OCR).
+static AUTO_ORIENTATION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Téléchargement de osd.traineddata déjà tenté pendant cette session.
+static OSD_DOWNLOAD_TRIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Sous ce seuil de confiance de Tesseract, la page n'est pas tournée.
+const OSD_MIN_CONFIDENCE: f32 = 2.0;
+/// Fichier officiel de détection d'orientation (projet Tesseract, ~10 Mo).
+const OSD_URL: &str = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/osd.traineddata";
+
+pub fn set_auto_orientation(enabled: bool) {
+    AUTO_ORIENTATION.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn auto_orientation() -> bool {
+    AUTO_ORIENTATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Dossier où Papier range sa propre copie de osd.traineddata, hors de la base.
+fn osd_folder() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|folder| folder.join("Papier").join("osd"))
+}
+
+/// Tesseract et dossier de langues à utiliser pour la détection d'orientation :
+/// un Tesseract qui possède déjà « osd », sinon le fichier téléchargé par Papier.
+fn osd_engine() -> Option<(Tesseract, Option<PathBuf>)> {
+    let candidates = tesseract_candidates();
+    if let Some(found) = candidates.iter().find(|candidate| candidate.languages.iter().any(|code| code == "osd")) {
+        return Some((found.clone(), found.tessdata.clone()));
+    }
+    let folder = osd_folder()?;
+    if folder.join("osd.traineddata").is_file() {
+        return candidates.first().map(|first| (first.clone(), Some(folder)));
+    }
+    None
+}
+
+/// Comment l'orientation est détectée sur ce PC (affiché dans les Préférences).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrientationMethod {
+    /// Détection de Tesseract (OSD) : pages à l'envers et couchées.
+    Tesseract,
+    /// Sans OSD : comparaison du texte reconnu à l'endroit et à l'envers (pages à l'envers seulement).
+    Text,
+    /// Aucun moteur de reconnaissance.
+    None,
+}
+
+pub fn orientation_method() -> OrientationMethod {
+    if osd_engine().is_some() {
+        OrientationMethod::Tesseract
+    } else if !tesseract_candidates().is_empty() || has_fallback_ocr() {
+        OrientationMethod::Text
+    } else {
+        OrientationMethod::None
+    }
+}
+
+/// Télécharge osd.traineddata (une seule tentative par session) quand un
+/// Tesseract est présent sans ce fichier. Sans réseau, Papier garde la méthode
+/// de secours (comparaison du texte).
+pub fn ensure_osd() {
+    if cfg!(test) || osd_engine().is_some() || tesseract_candidates().is_empty() {
+        return;
+    }
+    if OSD_DOWNLOAD_TRIED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let result = download_osd();
+    if let Err(error) = &result {
+        eprintln!("Téléchargement de osd.traineddata impossible : {error:#}");
+    }
+    *OSD_ERROR.write().unwrap_or_else(|e| e.into_inner()) = result.err().map(|error| format!("{error:#}"));
+}
+
+/// Erreur du dernier téléchargement de osd.traineddata (affichée dans les Préférences).
+static OSD_ERROR: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+pub fn osd_download_error() -> Option<String> {
+    OSD_ERROR.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Nouvel essai de téléchargement (bouton des Préférences), hors du fil de l'interface.
+pub fn retry_osd_download() {
+    OSD_DOWNLOAD_TRIED.store(false, std::sync::atomic::Ordering::Relaxed);
+    ensure_osd();
+}
+
+fn download_osd() -> Result<()> {
+    let folder = osd_folder().context("dossier local introuvable")?;
+    std::fs::create_dir_all(&folder)?;
+    let bytes = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .user_agent(concat!("Papier/", env!("CARGO_PKG_VERSION")))
+        .build()?
+        .get(OSD_URL)
+        .send()?
+        .error_for_status()?
+        .bytes()?;
+    if bytes.len() < 1_000_000 {
+        bail!("fichier trop petit ({} octets)", bytes.len());
+    }
+    let temporary = folder.join("osd.traineddata.part");
+    std::fs::write(&temporary, &bytes)?;
+    std::fs::rename(&temporary, folder.join("osd.traineddata"))?;
+    Ok(())
+}
+
+/// Lit la sortie de `tesseract … --psm 0` : (rotation à appliquer, confiance).
+/// « Rotate: 90 » = tourner de 90° dans le sens des aiguilles d'une montre,
+/// comme le bouton « Tourner à droite » (`Page::rotation`).
+pub fn parse_osd(output: &str) -> Option<(i32, f32)> {
+    let value = |key: &str| {
+        output
+            .lines()
+            .find_map(|line| line.trim().strip_prefix(key))
+            .map(|rest| rest.trim().trim_start_matches(':').trim().to_string())
+    };
+    let rotation = value("Rotate")?.parse::<i32>().ok()?.rem_euclid(360);
+    let confidence = value("Orientation confidence")?.parse::<f32>().ok()?;
+    matches!(rotation, 0 | 90 | 180 | 270).then_some((rotation, confidence))
+}
+
+/// Rotation (0, 90, 180 ou 270) qui redresse l'image, d'après Tesseract (OSD).
+/// `None` : détection indisponible, page sans assez de texte ou résultat incertain.
+pub fn detect_rotation(image: &Path) -> Option<i32> {
+    let (tesseract, tessdata) = osd_engine()?;
+    // Une image réduite suffit et va plus vite.
+    let (prepared, dpi) = prepared_for_ocr(image, Some(2400)).ok()?;
+    let mut command = hidden_command(&tesseract.program);
+    if let Some(folder) = &tessdata {
+        command.arg("--tessdata-dir").arg(folder);
+    }
+    let output = command
+        .arg(&prepared)
+        .arg("stdout")
+        .arg("-l")
+        .arg("osd")
+        .arg("--psm")
+        .arg("0")
+        .arg("--dpi")
+        .arg(dpi.to_string())
+        .output();
+    cleanup_temporary(&prepared);
+    let output = output.ok()?;
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push('\n');
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    let (rotation, confidence) = parse_osd(&text)?;
+    (confidence >= OSD_MIN_CONFIDENCE).then_some(rotation)
+}
+
+/// Copie temporaire de l'image tournée de `rotation` degrés (sens horaire).
+fn turned_copy(image: &Path, rotation: i32) -> Result<PathBuf> {
+    let source = image::open(image)
+        .with_context(|| crate::t!("Could not decode the OCR image: {file}", file = image.display()))?;
+    let turned = match rotation.rem_euclid(360) {
+        90 => source.rotate90(),
+        180 => source.rotate180(),
+        270 => source.rotate270(),
+        _ => source,
+    };
+    let temporary = std::env::temp_dir().join(format!("papier-ocr-turned-{}.png", uuid::Uuid::new_v4()));
+    turned.save(&temporary).context(crate::t!("Could not prepare the copy for OCR"))?;
+    Ok(temporary)
+}
+
+/// OCR de la page telle qu'affichée, c'est-à-dire tournée de `rotation`.
+fn ocr_page_turned(image: &Path, rotation: i32, language: OcrLanguage, windows_limit: Option<u32>) -> Result<(String, String)> {
+    if rotation.rem_euclid(360) == 0 {
+        return ocr_page(image, language, windows_limit);
+    }
+    let turned = turned_copy(image, rotation)?;
+    let result = ocr_page(&turned, language, windows_limit);
+    cleanup_temporary(&turned);
+    result
+}
+
+/// OCR d'une page tournée de `rotation` degrés (rotation choisie dans Papier).
+pub fn ocr_turned(image: &Path, rotation: i32, language: OcrLanguage) -> Result<(String, String)> {
+    ocr_page_turned(image, rotation, language, None)
+}
+
+pub fn ocr_turned_with_limit(image: &Path, rotation: i32, language: OcrLanguage, max_dimension: u32) -> Result<(String, String)> {
+    ocr_page_turned(image, rotation, language, Some(max_dimension))
+}
+
+/// Positions des mots d'une page tournée de `rotation` : la reconnaissance se
+/// fait sur la page redressée, les positions sont rendues dans l'image d'origine.
+pub fn ocr_words_turned(image: &Path, rotation: i32, language: OcrLanguage) -> Result<Vec<crate::words::WordBox>> {
+    if rotation.rem_euclid(360) == 0 {
+        return ocr_words(image, language);
+    }
+    let turned = turned_copy(image, rotation)?;
+    let result = ocr_words(&turned, language);
+    cleanup_temporary(&turned);
+    Ok(result?.iter().map(|word| crate::words::unturned(word, rotation)).collect())
+}
+
+/// OCR d'une nouvelle page (scan, import) en la redressant si besoin.
+/// Renvoie (texte, moteur, rotation à enregistrer dans la page).
+///
+/// Une rotation n'est gardée que si la lecture de la page tournée la confirme
+/// (`orientation::confirms`) : la détection de Tesseract se trompe parfois sur
+/// les pages avec peu de texte ou beaucoup d'images. Sans OSD, une page dont
+/// le texte ne ressemble à rien est relue à l'envers.
+pub fn ocr_upright(image: &Path, language: OcrLanguage) -> Result<(String, String, i32)> {
+    if !auto_orientation() {
+        return ocr(image, language).map(|(text, engine)| (text, engine, 0));
+    }
+    ensure_osd();
+    let candidate = if osd_engine().is_some() { detect_rotation(image) } else { None };
+    let (text, engine) = ocr(image, language)?;
+    let rotation = match candidate {
+        Some(rotation) if rotation != 0 => rotation,
+        Some(_) => return Ok((text, engine, 0)),
+        // Sans OSD : seul le retournement est cherché, et seulement si le texte lu est mauvais.
+        None if osd_engine().is_none() && !crate::orientation::looks_upright(&text) => 180,
+        None => return Ok((text, engine, 0)),
+    };
+    match ocr_turned(image, rotation, language) {
+        Ok((turned, turned_engine)) if crate::orientation::confirms(rotation, &turned, &text) => {
+            Ok((turned, turned_engine, rotation))
+        }
+        _ => Ok((text, engine, 0)),
+    }
+}
+
+/// Rotation qui redresse une page dont le texte est déjà connu (PDF avec texte,
+/// vérification de la base). Le texte connu ne sert qu'à éviter du travail :
+/// la décision se prend toujours sur deux lectures fraîches de l'image
+/// (telle quelle et tournée), comme `ocr_upright`.
+pub fn upright_rotation(image: &Path, known_text: &str, language: OcrLanguage) -> Option<i32> {
+    ensure_osd();
+    let osd = osd_engine().is_some();
+    let rotation = if osd {
+        match detect_rotation(image) {
+            Some(0) | None => return Some(0),
+            Some(rotation) => rotation,
+        }
+    } else {
+        if crate::orientation::looks_upright(known_text) {
+            return Some(0);
+        }
+        180
+    };
+    let (text, _) = ocr(image, language).ok()?;
+    if !osd && crate::orientation::looks_upright(&text) {
+        return Some(0);
+    }
+    let (turned, _) = ocr_turned(image, rotation, language).ok()?;
+    Some(if crate::orientation::confirms(rotation, &turned, &text) { rotation } else { 0 })
+}
