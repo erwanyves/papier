@@ -60,7 +60,15 @@ impl Store {
                 hash TEXT NOT NULL, size INTEGER NOT NULL,
                 PRIMARY KEY(document_id, file),
                 FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE);
-            CREATE INDEX IF NOT EXISTS file_fingerprints_hash ON file_fingerprints(hash);",
+            CREATE INDEX IF NOT EXISTS file_fingerprints_hash ON file_fingerprints(hash);
+            CREATE TABLE IF NOT EXISTS ignored_duplicates(
+                first TEXT NOT NULL, second TEXT NOT NULL, ignored_at TEXT NOT NULL,
+                PRIMARY KEY(first, second),
+                FOREIGN KEY(first) REFERENCES documents(id) ON DELETE CASCADE,
+                FOREIGN KEY(second) REFERENCES documents(id) ON DELETE CASCADE);
+            DROP TABLE IF EXISTS image_hashes;
+            CREATE TABLE IF NOT EXISTS image_signatures(
+                page_id TEXT PRIMARY KEY, stamp TEXT NOT NULL, signature BLOB NOT NULL);",
         )?;
         if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='auto_title'", [], |row| row.get::<_, usize>(0))? == 0 {
             conn.execute("ALTER TABLE documents ADD COLUMN auto_title TEXT NOT NULL DEFAULT ''", [])?;
@@ -923,6 +931,62 @@ impl Store {
             }
         }
         Ok(found)
+    }
+
+    /// Paires de documents qui contiennent le même fichier d'origine.
+    pub fn same_file_documents(&self) -> Result<Vec<(String, String)>> {
+        let pairs = self
+            .conn
+            .prepare(
+                "SELECT DISTINCT a.document_id, b.document_id FROM file_fingerprints a
+                JOIN file_fingerprints b ON a.hash=b.hash AND a.size=b.size AND a.document_id<b.document_id",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(pairs)
+    }
+
+    /// Paires écartées dans la recherche des doublons (« ne plus proposer »).
+    pub fn ignored_duplicates(&self) -> Result<std::collections::HashSet<(String, String)>> {
+        let pairs = self
+            .conn
+            .prepare("SELECT first, second FROM ignored_duplicates")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(pairs)
+    }
+
+    pub fn ignore_duplicate(&self, a: &str, b: &str) -> Result<()> {
+        let (first, second) = crate::duplicates::key(a, b);
+        self.conn.execute(
+            "INSERT OR IGNORE INTO ignored_duplicates(first, second, ignored_at) VALUES(?1,?2,?3)",
+            params![first, second, Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    /// Oublie les paires écartées : elles seront de nouveau proposées.
+    pub fn forget_ignored_duplicates(&self) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM ignored_duplicates", [])?)
+    }
+
+    /// Aperçu réduit d'une page déjà calculé pour cet état (`stamp`).
+    pub fn cached_image_signature(&self, page_id: &str, stamp: &str) -> Option<Vec<u8>> {
+        self.conn
+            .query_row(
+                "SELECT signature FROM image_signatures WHERE page_id=?1 AND stamp=?2",
+                params![page_id, stamp],
+                |row| row.get::<_, Vec<u8>>(0),
+            )
+            .ok()
+    }
+
+    pub fn save_image_signature(&self, page_id: &str, stamp: &str, signature: &[u8]) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO image_signatures(page_id, stamp, signature) VALUES(?1,?2,?3)",
+            params![page_id, stamp, signature],
+        )?;
+        Ok(())
     }
 
     pub fn copy_database(&self, destination: &Path) -> Result<()> {

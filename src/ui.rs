@@ -455,6 +455,18 @@ pub fn dialog_with_footer(
     add: impl FnOnce(&mut egui::Ui),
     footer: impl FnOnce(&mut egui::Ui),
 ) {
+    dialog_sized(ctx, title, open, 560.0, add, footer);
+}
+
+/// Fenêtre modale de largeur `width` (réduite si l'écran est plus étroit).
+pub fn dialog_sized(
+    ctx: &egui::Context,
+    title: &str,
+    open: &mut bool,
+    width: f32,
+    add: impl FnOnce(&mut egui::Ui),
+    footer: impl FnOnce(&mut egui::Ui),
+) {
     let screen = ctx.input(|input| {
         input.viewport().inner_rect.unwrap_or(input.screen_rect())
     });
@@ -474,7 +486,7 @@ pub fn dialog_with_footer(
             response
         });
 
-    let width = 560.0_f32.min((screen.width() - 32.0).max(240.0));
+    let width = width.min((screen.width() - 32.0).max(240.0));
     let height = screen.height() * 0.85;
     let inner_height = (height - 2.0).max(80.0);
     let header_height = 82.0_f32;
@@ -611,6 +623,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     tag_rules_window(app, ctx);
     ocr_reread_window(app, ctx);
     orientation_window(app, ctx);
+    duplicates_window(app, ctx);
     tesseract_ready_window(app, ctx);
     if !focus {
         advanced_search_window(app, ctx);
@@ -3877,6 +3890,10 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
+            duplicate_settings(app, ui);
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 16.0);
             heading(ui, t!("Paperwork library"), 17.0);
             space(ui, 10.0);
             muted(ui, t!("Import the pages, the existing text, the PDFs and the tags. The Paperwork folder is never modified."));
@@ -4832,6 +4849,290 @@ fn orientation_window(app: &mut Papier, ctx: &egui::Context) {
         // Fermer ne fait que masquer : une vérification en cours continue.
         app.orientation_modal = false;
     }
+}
+
+/// Préférences › Doublons : lancer la recherche dans toute la base.
+fn duplicate_settings(app: &mut Papier, ui: &mut egui::Ui) {
+    heading(ui, t!("Duplicates"), 17.0);
+    space(ui, 10.0);
+    muted(ui, t!("Finds documents that are probably the same paper (scanned twice, PDF received then scanned…), even if their files differ: text, numbers, date, number of pages and look of the first page are compared. Each pair is shown side by side; nothing is deleted without you."));
+    space(ui, 10.0);
+    ui.horizontal_wrapped(|ui| {
+        let running = app.duplicates.progress.is_some();
+        if primary(ui, if running { t!("Searching…") } else { t!("Find duplicates…") }, app.documents.len() > 1)
+            .clicked()
+        {
+            app.start_duplicate_search();
+        }
+        if outline(ui, t!("Propose again the pairs kept"))
+            .on_hover_text(t!("Pairs for which you chose “Keep both” will be shown again at the next search"))
+            .clicked()
+        {
+            app.forget_ignored_duplicates();
+        }
+    });
+}
+
+/// Libellé et couleur d'un indice de ressemblance.
+fn clue_text(clue: &crate::duplicates::Clue) -> String {
+    use crate::duplicates::Clue;
+    match clue {
+        Clue::SameFile => t!("Same original file").to_string(),
+        Clue::Text(percent) => t!("Text {percent} % alike", percent = percent),
+        Clue::Numbers(percent) => t!("Numbers {percent} % in common", percent = percent),
+        Clue::SameDate => t!("Same date").to_string(),
+        Clue::DifferentDates => t!("Different dates").to_string(),
+        Clue::SamePageCount => t!("Same number of pages").to_string(),
+        Clue::DifferentPageCounts => t!("Different number of pages").to_string(),
+        Clue::SimilarImage => t!("First pages look alike").to_string(),
+    }
+}
+
+/// Fenêtre « Doublons » : les deux documents d'une paire côte à côte ; on
+/// supprime l'un des deux (après confirmation), on garde les deux (la paire
+/// n'est plus proposée) ou on passe à la suivante.
+fn duplicates_window(app: &mut Papier, ctx: &egui::Context) {
+    if !app.duplicates.modal {
+        return;
+    }
+    let mut open = true;
+    let mut action: Option<DuplicateUi> = None;
+    let pair = app.duplicates.pairs.get(app.duplicates.index).cloned();
+    let documents = pair.as_ref().and_then(|pair| {
+        let first = app.documents.iter().find(|doc| doc.id == pair.first)?.clone();
+        let second = app.documents.iter().find(|doc| doc.id == pair.second)?.clone();
+        Some([first, second])
+    });
+    let width = ctx.input(|input| input.viewport().inner_rect.unwrap_or(input.screen_rect()).width());
+    let width = (width - 64.0).clamp(560.0, 1100.0);
+    let has_pair = documents.is_some() && app.duplicates.progress.is_none();
+    let mut footer_action: Option<DuplicateUi> = None;
+    let mut body = |ui: &mut egui::Ui| {
+        if let Some((done, total)) = app.duplicates.progress {
+            if total == 0 {
+                muted(ui, t!("Comparing the texts…"));
+                space(ui, 8.0);
+                ui.spinner();
+            } else {
+                muted(ui, t!("Comparing the images of the first pages…"));
+                space(ui, 8.0);
+                progress_bar(ui, done, total, t!("documents"));
+            }
+            space(ui, 10.0);
+            if outline(ui, t!("Cancel")).clicked() {
+                action = Some(DuplicateUi::Cancel);
+            }
+            return;
+        }
+        if let Some(summary) = &app.duplicates.summary {
+            muted(ui, summary.clone());
+            if app.duplicates.deleted + app.duplicates.ignored > 0 {
+                muted(ui, t!(
+                    "Done so far: {deleted} deleted, {kept} pair(s) kept.",
+                    deleted = app.duplicates.deleted,
+                    kept = app.duplicates.ignored
+                ));
+            }
+            space(ui, 12.0);
+        }
+        let (Some(pair), Some(documents)) = (&pair, &documents) else {
+            if !app.duplicates.pairs.is_empty() {
+                // Document disparu entre-temps : paire suivante.
+                action = Some(DuplicateUi::Drop);
+            } else if app.duplicates.summary.is_some() && app.duplicates.deleted + app.duplicates.ignored > 0 {
+                label(ui, t!("All pairs have been reviewed."), 13.0, colors::text());
+            }
+            return;
+        };
+        ui.horizontal(|ui| {
+            label(
+                ui,
+                t!("Pair {number} of {count}", number = app.duplicates.index + 1, count = app.duplicates.pairs.len()),
+                13.5,
+                colors::text(),
+            );
+            ui.add_space(8.0);
+            if app.duplicates.pairs.len() > 1 {
+                if subtle(ui, t!("‹ Previous")).clicked() {
+                    action = Some(DuplicateUi::Step(-1));
+                }
+                if subtle(ui, t!("Next ›")).clicked() {
+                    action = Some(DuplicateUi::Step(1));
+                }
+            }
+        });
+        space(ui, 8.0);
+        ui.horizontal_wrapped(|ui| {
+            label(
+                ui,
+                t!("Resemblance: {percent} %", percent = (pair.score * 100.0).round() as u32),
+                13.0,
+                colors::primary_dark(),
+            );
+            ui.add_space(6.0);
+            for clue in &pair.clues {
+                let color = if clue.is_doubt() { colors::warning() } else { colors::green() };
+                pill(ui, &clue_text(clue), color, true);
+            }
+        });
+        space(ui, 10.0);
+        let mut transfer = app.duplicates.transfer;
+        if ui
+            .checkbox(&mut transfer, egui::RichText::new(t!("Give the document kept the tags, collections and deadline of the deleted one")).size(12.5))
+            .changed()
+        {
+            app.duplicates.transfer = transfer;
+        }
+        space(ui, 14.0);
+        let confirm = app.duplicates.confirm.clone();
+        let column_width = (ui.available_width() - 16.0) / 2.0;
+        let ctx = ui.ctx().clone();
+        ui.horizontal_top(|ui| {
+            for side in 0..2 {
+                let doc = &documents[side];
+                let other = &documents[1 - side];
+                ui.allocate_ui_with_layout(Vec2::new(column_width, 0.0), egui::Layout::top_down(Align::LEFT), |ui| {
+                    ui.set_width(column_width);
+                    Frame::NONE
+                        .fill(colors::sunken())
+                        .stroke(Stroke::new(1.0_f32, colors::border()))
+                        .corner_radius(10)
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_width(column_width - 26.0);
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(&doc.title).font(strong_font(14.0)).color(colors::text()))
+                                    .truncate(),
+                            )
+                            .on_hover_text(&doc.title);
+                            space(ui, 4.0);
+                            let date = doc
+                                .document_date()
+                                .map(naive_long_date)
+                                .unwrap_or_else(|| t!("no date").to_string());
+                            muted(ui, format!("{date} · {}", page_count(doc.pages.len())));
+                            muted(ui, t!("Imported on {date}", date = long_date(doc.created_at)));
+                            if !doc.tags.is_empty() || !doc.collections.is_empty() {
+                                space(ui, 4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    for tag in &doc.tags {
+                                        pill(ui, &tag.name, tag_color(tag), true);
+                                    }
+                                    for collection in &doc.collections {
+                                        pill(ui, &collection.name, collection_color(collection), true);
+                                    }
+                                });
+                            }
+                            space(ui, 8.0);
+                            if confirm.as_deref() == Some(doc.id.as_str()) {
+                                label(ui, t!("Delete this document? Its pages and original files are deleted; the other one is kept."), 12.5, colors::error());
+                                space(ui, 6.0);
+                                ui.horizontal(|ui| {
+                                    let delete = egui::Button::new(egui::RichText::new(t!("Delete")).color(Color32::WHITE).size(13.0))
+                                        .fill(colors::error())
+                                        .corner_radius(7)
+                                        .min_size(Vec2::new(96.0, 36.0));
+                                    if ui.add(delete).clicked() {
+                                        action = Some(DuplicateUi::Delete(doc.id.clone(), other.id.clone()));
+                                    }
+                                    if outline(ui, t!("Cancel")).clicked() {
+                                        action = Some(DuplicateUi::Confirm(None));
+                                    }
+                                });
+                            } else if outline(ui, t!("Delete this one…"))
+                                .on_hover_text(t!("Keep the other document"))
+                                .clicked()
+                            {
+                                action = Some(DuplicateUi::Confirm(Some(doc.id.clone())));
+                            }
+                            space(ui, 8.0);
+                            let page = app.duplicates.pages[side].min(doc.pages.len().saturating_sub(1));
+                            let area = Vec2::new(column_width - 26.0, 420.0);
+                            let (rect, response) = ui.allocate_exact_size(area, Sense::click());
+                            ui.painter().rect_filled(rect, 6.0, colors::surface());
+                            match page_texture(app, doc, page, &ctx, 700) {
+                                Some(texture) => {
+                                    let image = fit_rect(rect.shrink(4.0), &texture);
+                                    egui::Image::new(&texture).fit_to_exact_size(image.size()).paint_at(ui, image);
+                                }
+                                None if doc.pages.is_empty() => {
+                                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, t!("No page"), FontId::proportional(12.0), colors::muted());
+                                }
+                                None => {
+                                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, "…", FontId::proportional(16.0), colors::muted());
+                                }
+                            }
+                            if response.on_hover_text(t!("Open this document")).clicked() {
+                                action = Some(DuplicateUi::Open(doc.id.clone()));
+                            }
+                            space(ui, 6.0);
+                            ui.horizontal(|ui| {
+                                if doc.pages.len() > 1 {
+                                    if subtle(ui, "‹").clicked() && page > 0 {
+                                        action = Some(DuplicateUi::Page(side, page - 1));
+                                    }
+                                    muted(ui, t!("page {number} of {count}", number = page + 1, count = doc.pages.len()));
+                                    if subtle(ui, "›").clicked() && page + 1 < doc.pages.len() {
+                                        action = Some(DuplicateUi::Page(side, page + 1));
+                                    }
+                                }
+                            });
+                        });
+                });
+                if side == 0 {
+                    ui.add_space(16.0);
+                }
+            }
+        });
+    };
+    dialog_sized(ctx, t!("Duplicates"), &mut open, width, |ui| body(ui), |ui| {
+        if has_pair {
+            if outline(ui, t!("Keep both"))
+                .on_hover_text(t!("These are not duplicates: this pair will no longer be proposed"))
+                .clicked()
+            {
+                footer_action = Some(DuplicateUi::Ignore);
+            }
+            if outline(ui, t!("Decide later"))
+                .on_hover_text(t!("Go to the next pair; this one will be proposed again at the next search"))
+                .clicked()
+            {
+                footer_action = Some(DuplicateUi::Later);
+            }
+        }
+    });
+    match action.or(footer_action) {
+        Some(DuplicateUi::Cancel) => app.cancel_duplicate_search(),
+        Some(DuplicateUi::Step(step)) => app.next_duplicate(step),
+        Some(DuplicateUi::Later) => app.next_duplicate(1),
+        Some(DuplicateUi::Page(side, page)) => app.duplicates.pages[side] = page,
+        Some(DuplicateUi::Confirm(id)) => app.duplicates.confirm = id,
+        Some(DuplicateUi::Delete(doomed, kept)) => app.delete_duplicate(&doomed, &kept),
+        Some(DuplicateUi::Ignore) => app.ignore_duplicate(),
+        Some(DuplicateUi::Drop) => app.drop_missing_duplicate(),
+        Some(DuplicateUi::Open(id)) => {
+            app.show_document(&id);
+            app.duplicates.modal = false;
+            app.settings_modal = false;
+        }
+        None => {}
+    }
+    if !open {
+        // Fermer ne fait que masquer : une recherche en cours continue.
+        app.duplicates.modal = false;
+    }
+}
+
+enum DuplicateUi {
+    Cancel,
+    Step(isize),
+    Later,
+    Page(usize, usize),
+    Confirm(Option<String>),
+    Delete(String, String),
+    Ignore,
+    Drop,
+    Open(String),
 }
 
 /// Origine d'un Tesseract pour l'affichage (« Tesseract (choisi) » est une valeur interne).

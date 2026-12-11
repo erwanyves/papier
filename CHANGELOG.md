@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.19.0](https://github.com/erwanyves/papier/releases/tag/v0.19.0) – 2026-12-11
+
+Find duplicates in the whole database (Preferences › Duplicates): Papier spots documents that are probably the same paper, scanned twice or received as a PDF then scanned, even when their files differ. It compares the text, the numbers (amounts, references), the date, the number of pages and the look of the first page, so two bills from the same supplier are not mistaken for duplicates. Each pair is shown side by side with its resemblance: delete one of the two after confirmation (the one kept can receive its tags, collections and deadline), keep both (the pair is no longer proposed) or decide later. Nothing is deleted without you
+
 ## [0.18.0](https://github.com/erwanyves/papier/releases/tag/v0.18.0) – 2026-12-11
 
 Simpler advanced search: click a tag to keep only the documents that have it (✓), click its × to leave out those that have it (crossed out in red), click again to go back. Words work the same way: type a word and press Enter, click it to exclude it. Everything chosen must be in the document, so the "all / at least one" choices and the Exclude box are gone (OR is still available in the search bar). New: a box to find a tag, the number of documents per tag, a sentence that reads the search back, date shortcuts (this year, last year, last 12 months) and the number of documents found on the button

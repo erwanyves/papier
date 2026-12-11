@@ -29,3 +29,7 @@ publier.log
 /outils/publier/target/
 /Publier Papier.exe
 compilation-publier.log
+
+# Fichiers de travail déposés par Claude (à supprimer)
+/_doublons_*.tgz
+/_thumbs_essai.tgz

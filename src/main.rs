@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{dates, i18n, model, office, ocr_reread, orientation, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{dates, duplicates, i18n, model, office, ocr_reread, orientation, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -28,6 +28,46 @@ pub struct DuplicateChoice {
     /// Ajout de pages au document affiché (sinon : nouveaux documents).
     pub append: bool,
     pub duplicates: Vec<papier::fingerprint::Duplicate>,
+}
+
+/// Recherche des doublons dans toute la base : avancement, paires trouvées
+/// et paire affichée. Rien n'est supprimé sans l'utilisateur.
+pub struct DuplicateSearch {
+    pub modal: bool,
+    /// (faites, total) pendant la recherche ; total 0 : comparaison des textes.
+    pub progress: Option<(usize, usize)>,
+    cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    pub pairs: Vec<duplicates::Pair>,
+    /// Paire affichée.
+    pub index: usize,
+    /// Page affichée de chaque côté.
+    pub pages: [usize; 2],
+    /// Document dont la suppression attend la confirmation.
+    pub confirm: Option<String>,
+    /// Donner au document gardé les étiquettes et collections de l'autre.
+    pub transfer: bool,
+    pub summary: Option<String>,
+    /// Bilan de ce qui a été fait pendant cette recherche.
+    pub deleted: usize,
+    pub ignored: usize,
+}
+
+impl Default for DuplicateSearch {
+    fn default() -> Self {
+        Self {
+            modal: false,
+            progress: None,
+            cancel: None,
+            pairs: Vec::new(),
+            index: 0,
+            pages: [0, 0],
+            confirm: None,
+            transfer: true,
+            summary: None,
+            deleted: 0,
+            ignored: 0,
+        }
+    }
 }
 
 pub enum DuplicateAction {
@@ -79,6 +119,8 @@ enum Event {
     OcrReread(ocr_reread::Event),
     /// Vérification du sens des pages, puis relecture des pages redressées.
     Orientation(orientation::Event),
+    /// Recherche des doublons dans toute la base (Préférences).
+    Duplicates(duplicates::Event),
     /// Tesseract trouvés lors d'une vérification (Préférences, démarrage).
     OcrEngines(Vec<platform::TesseractInfo>),
     /// Dernière version de Tesseract publiée.
@@ -304,6 +346,8 @@ pub struct Papier {
     orientation_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Relecture des pages redressées : (faites, total).
     pub orientation_rereading: Option<(usize, usize)>,
+    /// Fenêtre « Doublons » (recherche dans toute la base).
+    pub duplicates: DuplicateSearch,
     egui_context: egui::Context,
     watch_commands: Sender<watch_import::WatchCommand>,
     watch_events: Receiver<watch_import::WatchEvent>,
@@ -644,6 +688,7 @@ impl Papier {
             orientation_summary: None,
             orientation_cancel: None,
             orientation_rereading: None,
+            duplicates: DuplicateSearch::default(),
             egui_context: cc.egui_ctx.clone(),
             watch_commands,
             watch_events,
@@ -1125,6 +1170,218 @@ impl Papier {
             orientation::check(documents, root, language, check_tx, cancel);
             let _ = relay.join();
         });
+    }
+
+    /// Préférences › Doublons : compare tous les documents en arrière-plan.
+    pub fn start_duplicate_search(&mut self) {
+        self.duplicates.modal = true;
+        if self.duplicates.progress.is_some() {
+            return;
+        }
+        let search = &mut self.duplicates;
+        search.pairs.clear();
+        search.index = 0;
+        search.pages = [0, 0];
+        search.confirm = None;
+        search.summary = None;
+        search.deleted = 0;
+        search.ignored = 0;
+        if self.documents.len() < 2 {
+            search.summary = Some(t!("No duplicates found.").to_string());
+            return;
+        }
+        search.progress = Some((0, 0));
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        search.cancel = Some(cancel.clone());
+        let (tx, root, documents, context) =
+            (self.events_tx.clone(), self.store.root.clone(), self.documents.clone(), self.egui_context.clone());
+        std::thread::spawn(move || {
+            let (search_tx, search_rx) = std::sync::mpsc::channel::<duplicates::Event>();
+            let relay = std::thread::spawn(move || {
+                while let Ok(event) = search_rx.recv() {
+                    if tx.send(Event::Duplicates(event)).is_err() {
+                        break;
+                    }
+                    context.request_repaint();
+                }
+            });
+            duplicates::search(root, documents, search_tx, cancel);
+            let _ = relay.join();
+        });
+    }
+
+    pub fn cancel_duplicate_search(&mut self) {
+        if let Some(cancel) = &self.duplicates.cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    fn duplicates_event(&mut self, event: duplicates::Event) {
+        let search = &mut self.duplicates;
+        match event {
+            duplicates::Event::Progress { done, total } => search.progress = Some((done, total)),
+            duplicates::Event::Done(report) => {
+                search.progress = None;
+                search.cancel = None;
+                // Documents supprimés pendant la recherche : leurs paires sont écartées.
+                let known: HashSet<&str> = self.documents.iter().map(|doc| doc.id.as_str()).collect();
+                search.pairs = report
+                    .pairs
+                    .into_iter()
+                    .filter(|pair| known.contains(pair.first.as_str()) && known.contains(pair.second.as_str()))
+                    .collect();
+                search.index = 0;
+                search.pages = [0, 0];
+                search.summary = Some(if let Some(error) = report.error {
+                    t!("The search failed: {error}", error = error)
+                } else if report.cancelled {
+                    t!("Search interrupted.").to_string()
+                } else if search.pairs.is_empty() {
+                    t!("{count} documents compared: no duplicates found.", count = report.compared)
+                } else {
+                    t!(
+                        "{count} documents compared: {pairs} pair(s) of documents look alike.",
+                        count = report.compared,
+                        pairs = search.pairs.len()
+                    )
+                });
+            }
+        }
+    }
+
+    /// Paire suivante (la paire affichée reste dans la liste : « Plus tard »).
+    pub fn next_duplicate(&mut self, step: isize) {
+        let search = &mut self.duplicates;
+        let count = search.pairs.len();
+        if count == 0 {
+            return;
+        }
+        search.index = (search.index as isize + step).rem_euclid(count as isize) as usize;
+        search.pages = [0, 0];
+        search.confirm = None;
+    }
+
+    /// Paire dont un document a disparu (supprimé ailleurs) : retirée.
+    pub fn drop_missing_duplicate(&mut self) {
+        self.drop_current_duplicate();
+    }
+
+    /// Retire la paire affichée de la liste.
+    fn drop_current_duplicate(&mut self) {
+        let search = &mut self.duplicates;
+        if search.index < search.pairs.len() {
+            search.pairs.remove(search.index);
+        }
+        if search.index >= search.pairs.len() {
+            search.index = 0;
+        }
+        search.pages = [0, 0];
+        search.confirm = None;
+    }
+
+    /// « Garder les deux » : la paire n'est plus jamais proposée.
+    pub fn ignore_duplicate(&mut self) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let Some(pair) = self.duplicates.pairs.get(self.duplicates.index).cloned() else { return };
+        if let Err(error) = self.store.ignore_duplicate(&pair.first, &pair.second) {
+            self.notify(error.to_string(), true);
+            return;
+        }
+        self.duplicates.ignored += 1;
+        self.drop_current_duplicate();
+    }
+
+    /// Oublie les paires écartées (« Garder les deux ») : la prochaine
+    /// recherche les proposera de nouveau.
+    pub fn forget_ignored_duplicates(&mut self) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        match self.store.forget_ignored_duplicates() {
+            Ok(count) => self.notify(t!("{count} pair(s) will be proposed again.", count = count), false),
+            Err(error) => self.notify(error.to_string(), true),
+        }
+    }
+
+    /// Supprime `doomed`, doublon de `kept`, après confirmation dans la fenêtre.
+    /// Si demandé, `kept` reçoit d'abord ses étiquettes, ses collections et son
+    /// échéance (s'il n'en a pas).
+    pub fn delete_duplicate(&mut self, doomed: &str, kept: &str) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let (Some(gone), Some(mut keep)) = (
+            self.documents.iter().find(|doc| doc.id == doomed).cloned(),
+            self.documents.iter().find(|doc| doc.id == kept).cloned(),
+        ) else {
+            self.drop_current_duplicate();
+            return;
+        };
+        if self.duplicates.transfer {
+            let mut changed = false;
+            for tag in &gone.tags {
+                if !keep.tags.iter().any(|t| t.id == tag.id) {
+                    keep.tags.push(tag.clone());
+                    changed = true;
+                }
+            }
+            if keep.deadline.date.is_none() && gone.deadline.date.is_some() {
+                keep.deadline = gone.deadline.clone();
+                changed = true;
+            }
+            if changed {
+                keep.modified_at = chrono::Utc::now();
+                if let Err(error) = self.store.save_document(&keep) {
+                    self.notify(error.to_string(), true);
+                    return;
+                }
+            }
+            for collection in &gone.collections {
+                if keep.collections.iter().any(|c| c.id == collection.id) {
+                    continue;
+                }
+                if let Err(error) = self.store.add_to_collection(&collection.id, std::slice::from_ref(&keep.id)) {
+                    self.notify(error.to_string(), true);
+                    return;
+                }
+                keep.collections.push(collection.clone());
+            }
+            if let Some(doc) = self.documents.iter_mut().find(|doc| doc.id == kept) {
+                *doc = keep;
+            }
+        }
+        if let Err(error) = self.store.delete_document(&gone) {
+            self.notify(t!("The document could not be deleted: {error}", error = error), true);
+            return;
+        }
+        for page in &gone.pages {
+            self.invalidate(&page.id);
+        }
+        self.documents.retain(|doc| doc.id != doomed);
+        self.multi.retain(|id| id != doomed);
+        if self.selected.as_deref() == Some(doomed) {
+            self.selected = Some(kept.to_string());
+            self.page_index = 0;
+        }
+        self.duplicates.deleted += 1;
+        // Les autres paires qui citaient le document supprimé n'ont plus lieu d'être.
+        let current = self.duplicates.index;
+        let mut index = 0;
+        let mut new_index = 0;
+        self.duplicates.pairs.retain(|pair| {
+            let keep_pair = pair.first != doomed && pair.second != doomed;
+            if keep_pair && index < current {
+                new_index += 1;
+            }
+            index += 1;
+            keep_pair
+        });
+        self.duplicates.index = if new_index < self.duplicates.pairs.len() { new_index } else { 0 };
+        self.duplicates.pages = [0, 0];
+        self.duplicates.confirm = None;
+        self.notify(t!("“{title}” deleted.", title = gone.title), false);
     }
 
     pub fn cancel_orientation_check(&mut self) {
@@ -2594,6 +2851,7 @@ impl Papier {
             match event {
                 Event::OcrEngines(engines) => self.ocr_engines_found(engines),
                 Event::TesseractLatest(latest) => self.tesseract_latest_found(latest),
+                Event::Duplicates(event) => self.duplicates_event(event),
                 Event::Orientation(event) => match event {
                     orientation::Event::Started { total } => {
                         self.orientation_progress = Some((0, total));

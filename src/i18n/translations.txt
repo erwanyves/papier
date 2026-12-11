@@ -1111,6 +1111,216 @@ de: Ausrichtungsdatei jetzt herunterladen
 es: Descargar ahora el archivo de orientación
 it: Scaricare ora il file di orientamento
 
+en: Duplicates
+fr: Doublons
+de: Duplikate
+es: Duplicados
+it: Duplicati
+
+en: Finds documents that are probably the same paper (scanned twice, PDF received then scanned…), even if their files differ: text, numbers, date, number of pages and look of the first page are compared. Each pair is shown side by side; nothing is deleted without you.
+fr: Trouve les documents qui sont probablement le même papier (scanné deux fois, PDF reçu puis scanné…), même si leurs fichiers diffèrent : le texte, les nombres, la date, le nombre de pages et l'aspect de la première page sont comparés. Chaque paire est montrée côte à côte ; rien n'est supprimé sans vous.
+de: Findet Dokumente, die wahrscheinlich dasselbe Papier sind (zweimal gescannt, als PDF erhalten und dann gescannt…), auch wenn sich ihre Dateien unterscheiden: Text, Zahlen, Datum, Seitenzahl und Aussehen der ersten Seite werden verglichen. Jedes Paar wird nebeneinander gezeigt; ohne Sie wird nichts gelöscht.
+es: Encuentra los documentos que probablemente son el mismo papel (escaneado dos veces, PDF recibido y luego escaneado…), aunque sus archivos sean distintos: se comparan el texto, los números, la fecha, el número de páginas y el aspecto de la primera página. Cada par se muestra lado a lado; no se elimina nada sin usted.
+it: Trova i documenti che sono probabilmente lo stesso foglio (scansionato due volte, PDF ricevuto e poi scansionato…), anche se i loro file sono diversi: vengono confrontati il testo, i numeri, la data, il numero di pagine e l'aspetto della prima pagina. Ogni coppia è mostrata affiancata; nulla viene eliminato senza di lei.
+
+en: Searching…
+fr: Recherche en cours…
+de: Suche läuft…
+es: Buscando…
+it: Ricerca in corso…
+
+en: Find duplicates…
+fr: Rechercher les doublons…
+de: Duplikate suchen…
+es: Buscar duplicados…
+it: Cerca duplicati…
+
+en: Propose again the pairs kept
+fr: Reproposer les paires gardées
+de: Behaltene Paare erneut vorschlagen
+es: Volver a proponer los pares conservados
+it: Riproporre le coppie conservate
+
+en: Pairs for which you chose “Keep both” will be shown again at the next search
+fr: Les paires pour lesquelles vous avez choisi « Garder les deux » seront de nouveau montrées à la prochaine recherche
+de: Paare, bei denen Sie „Beide behalten“ gewählt haben, werden bei der nächsten Suche wieder gezeigt
+es: Los pares para los que eligió «Conservar ambos» se volverán a mostrar en la próxima búsqueda
+it: Le coppie per cui ha scelto «Tenere entrambi» saranno mostrate di nuovo alla prossima ricerca
+
+en: Same original file
+fr: Même fichier d'origine
+de: Gleiche Originaldatei
+es: Mismo archivo original
+it: Stesso file originale
+
+en: Text {percent} % alike
+fr: Texte semblable à {percent} %
+de: Text zu {percent} % ähnlich
+es: Texto similar al {percent} %
+it: Testo simile al {percent} %
+
+en: Numbers {percent} % in common
+fr: Nombres communs à {percent} %
+de: Zahlen zu {percent} % gemeinsam
+es: Números en común al {percent} %
+it: Numeri in comune al {percent} %
+
+en: Same date
+fr: Même date
+de: Gleiches Datum
+es: Misma fecha
+it: Stessa data
+
+en: Different dates
+fr: Dates différentes
+de: Unterschiedliche Daten
+es: Fechas distintas
+it: Date diverse
+
+en: Same number of pages
+fr: Même nombre de pages
+de: Gleiche Seitenzahl
+es: Mismo número de páginas
+it: Stesso numero di pagine
+
+en: Different number of pages
+fr: Nombre de pages différent
+de: Unterschiedliche Seitenzahl
+es: Número de páginas distinto
+it: Numero di pagine diverso
+
+en: First pages look alike
+fr: Premières pages semblables
+de: Erste Seiten sehen gleich aus
+es: Primeras páginas parecidas
+it: Prime pagine simili
+
+en: Comparing the texts…
+fr: Comparaison des textes…
+de: Texte werden verglichen…
+es: Comparando los textos…
+it: Confronto dei testi…
+
+en: Comparing the images of the first pages…
+fr: Comparaison des images des premières pages…
+de: Bilder der ersten Seiten werden verglichen…
+es: Comparando las imágenes de las primeras páginas…
+it: Confronto delle immagini delle prime pagine…
+
+en: documents
+fr: documents
+de: Dokumente
+es: documentos
+it: documenti
+
+en: Done so far: {deleted} deleted, {kept} pair(s) kept.
+fr: Fait jusqu'ici : {deleted} supprimé(s), {kept} paire(s) gardée(s).
+de: Bisher erledigt: {deleted} gelöscht, {kept} Paar(e) behalten.
+es: Hecho hasta ahora: {deleted} eliminado(s), {kept} par(es) conservado(s).
+it: Fatto finora: {deleted} eliminato/i, {kept} coppia/e conservata/e.
+
+en: All pairs have been reviewed.
+fr: Toutes les paires ont été examinées.
+de: Alle Paare wurden geprüft.
+es: Se han revisado todos los pares.
+it: Tutte le coppie sono state esaminate.
+
+en: Pair {number} of {count}
+fr: Paire {number} sur {count}
+de: Paar {number} von {count}
+es: Par {number} de {count}
+it: Coppia {number} di {count}
+
+en: ‹ Previous
+fr: ‹ Précédente
+de: ‹ Vorheriges
+es: ‹ Anterior
+it: ‹ Precedente
+
+en: Next ›
+fr: Suivante ›
+de: Nächstes ›
+es: Siguiente ›
+it: Successiva ›
+
+en: Resemblance: {percent} %
+fr: Ressemblance : {percent} %
+de: Ähnlichkeit: {percent} %
+es: Parecido: {percent} %
+it: Somiglianza: {percent} %
+
+en: no date
+fr: sans date
+de: ohne Datum
+es: sin fecha
+it: senza data
+
+en: No page
+fr: Aucune page
+de: Keine Seite
+es: Ninguna página
+it: Nessuna pagina
+
+en: Open this document
+fr: Ouvrir ce document
+de: Dieses Dokument öffnen
+es: Abrir este documento
+it: Apri questo documento
+
+en: page {number} of {count}
+fr: page {number} sur {count}
+de: Seite {number} von {count}
+es: página {number} de {count}
+it: pagina {number} di {count}
+
+en: Delete this document? Its pages and original files are deleted; the other one is kept.
+fr: Supprimer ce document ? Ses pages et ses fichiers d'origine sont supprimés ; l'autre est gardé.
+de: Dieses Dokument löschen? Seine Seiten und Originaldateien werden gelöscht; das andere bleibt erhalten.
+es: ¿Eliminar este documento? Se eliminan sus páginas y sus archivos originales; el otro se conserva.
+it: Eliminare questo documento? Le sue pagine e i suoi file originali vengono eliminati; l'altro viene conservato.
+
+en: Delete this one…
+fr: Supprimer celui-ci…
+de: Dieses löschen…
+es: Eliminar este…
+it: Elimina questo…
+
+en: Keep the other document
+fr: Garder l'autre document
+de: Das andere Dokument behalten
+es: Conservar el otro documento
+it: Tenere l'altro documento
+
+en: Give the document kept the tags, collections and deadline of the deleted one
+fr: Donner au document gardé les étiquettes, collections et échéance de celui supprimé
+de: Dem behaltenen Dokument die Schlagwörter, Sammlungen und Frist des gelöschten geben
+es: Dar al documento conservado las etiquetas, colecciones y vencimiento del eliminado
+it: Dare al documento conservato le etichette, le raccolte e la scadenza di quello eliminato
+
+en: Keep both
+fr: Garder les deux
+de: Beide behalten
+es: Conservar ambos
+it: Tenere entrambi
+
+en: These are not duplicates: this pair will no longer be proposed
+fr: Ce ne sont pas des doublons : cette paire ne sera plus proposée
+de: Das sind keine Duplikate: Dieses Paar wird nicht mehr vorgeschlagen
+es: No son duplicados: este par ya no se propondrá
+it: Non sono duplicati: questa coppia non sarà più proposta
+
+en: Decide later
+fr: Décider plus tard
+de: Später entscheiden
+es: Decidir más tarde
+it: Decidere più tardi
+
+en: Go to the next pair; this one will be proposed again at the next search
+fr: Passer à la paire suivante ; celle-ci sera reproposée à la prochaine recherche
+de: Zum nächsten Paar; dieses wird bei der nächsten Suche erneut vorgeschlagen
+es: Pasar al par siguiente; este se volverá a proponer en la próxima búsqueda
+it: Passare alla coppia successiva; questa sarà riproposta alla prossima ricerca
+
 # src/model.rs
 
 en: January
@@ -4246,6 +4456,54 @@ fr: {pages} page(s) redressée(s), {improved} texte(s) relu(s) dans le bon sens.
 de: {pages} Seite(n) ausgerichtet, {improved} Text(e) in der richtigen Richtung neu gelesen.
 es: {pages} página(s) enderezada(s), {improved} texto(s) releído(s) en el sentido correcto.
 it: {pages} pagina/e raddrizzata/e, {improved} testo/i riletto/i nel verso giusto.
+
+en: No duplicates found.
+fr: Aucun doublon trouvé.
+de: Keine Duplikate gefunden.
+es: No se encontraron duplicados.
+it: Nessun duplicato trovato.
+
+en: Search interrupted.
+fr: Recherche interrompue.
+de: Suche abgebrochen.
+es: Búsqueda interrumpida.
+it: Ricerca interrotta.
+
+en: The search failed: {error}
+fr: La recherche a échoué : {error}
+de: Die Suche ist fehlgeschlagen: {error}
+es: La búsqueda ha fallado: {error}
+it: La ricerca non è riuscita: {error}
+
+en: {count} documents compared: no duplicates found.
+fr: {count} documents comparés : aucun doublon trouvé.
+de: {count} Dokumente verglichen: keine Duplikate gefunden.
+es: {count} documentos comparados: no se encontraron duplicados.
+it: {count} documenti confrontati: nessun duplicato trovato.
+
+en: {count} documents compared: {pairs} pair(s) of documents look alike.
+fr: {count} documents comparés : {pairs} paire(s) de documents se ressemblent.
+de: {count} Dokumente verglichen: {pairs} Dokumentpaar(e) ähneln sich.
+es: {count} documentos comparados: {pairs} par(es) de documentos se parecen.
+it: {count} documenti confrontati: {pairs} coppia/e di documenti si somigliano.
+
+en: {count} pair(s) will be proposed again.
+fr: {count} paire(s) seront de nouveau proposées.
+de: {count} Paar(e) werden erneut vorgeschlagen.
+es: {count} par(es) se volverán a proponer.
+it: {count} coppia/e saranno di nuovo proposte.
+
+en: The document could not be deleted: {error}
+fr: Le document n'a pas pu être supprimé : {error}
+de: Das Dokument konnte nicht gelöscht werden: {error}
+es: No se pudo eliminar el documento: {error}
+it: Non è stato possibile eliminare il documento: {error}
+
+en: “{title}” deleted.
+fr: « {title} » supprimé.
+de: „{title}“ gelöscht.
+es: «{title}» eliminado.
+it: «{title}» eliminato.
 
 # src/reference.rs
 
