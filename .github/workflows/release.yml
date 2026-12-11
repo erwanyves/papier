@@ -124,6 +124,19 @@ jobs:
             echo 'FIN_NOTES'
           } >> "$GITHUB_OUTPUT"
 
+      # Texte de la Release sur GitHub : le libellé anglais de historique.txt
+      # (comme CHANGELOG.md), sinon le message du tag.
+      - name: Release notes (English, from historique.txt)
+        id: anglais
+        run: |
+          texte="$(python3 scripts/notes_releases.py historique.txt "${TAG}")"
+          if [ -z "$texte" ]; then texte="$(git for-each-ref "refs/tags/${TAG}" --format='%(contents)')"; fi
+          {
+            echo 'texte<<FIN_NOTES'
+            echo "$texte"
+            echo 'FIN_NOTES'
+          } >> "$GITHUB_OUTPUT"
+
       - uses: actions/download-artifact@v7
         with:
           path: installeurs
@@ -152,6 +165,6 @@ jobs:
         if: ${{ !inputs.completer }}
         with:
           name: Papier ${{ env.TAG }}
-          body: ${{ steps.notes.outputs.texte }}
+          body: ${{ steps.anglais.outputs.texte }}
           generate_release_notes: true
           files: installeurs/*

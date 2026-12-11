@@ -206,6 +206,62 @@ pub fn detect<'a>(texts: impl IntoIterator<Item = &'a str>, not_after: NaiveDate
     best.or(month_only)
 }
 
+/// Mots qui annoncent une échéance (texte sans accents), dans les langues de
+/// Papier : « valable jusqu'au », « date d'expiration », « échéance »,
+/// « valid until », « gültig bis », « fecha de caducidad », « scadenza »…
+const DEADLINE_WORDS: &[&str] = &[
+    // français
+    "jusqu", "expire", "expiration", "echeance", "validite", "valable", "renouveler",
+    "renouvellement", "limite", "garantie",
+    // anglais
+    "until", "till", "expires", "expiry", "exp", "valid", "due", "renewal", "renew", "warranty",
+    // allemand
+    "gultig", "bis", "ablauf", "ablaufdatum", "fallig", "falligkeit", "verlangerung",
+    // espagnol
+    "hasta", "caducidad", "caduca", "vencimiento", "vence", "validez", "renovacion", "garantia",
+    // italien
+    "scadenza", "scade", "fino", "valido", "validita", "rinnovo", "garanzia",
+];
+
+fn after_deadline_word(t: &[Token], i: usize) -> bool {
+    t[i.saturating_sub(8)..i]
+        .iter()
+        .any(|token| matches!(token, Token::Word(w) if DEADLINE_WORDS.contains(&w.as_str())))
+}
+
+/// Dernier jour du mois d'une date.
+fn end_of_month(date: NaiveDate) -> NaiveDate {
+    let (year, month) = if date.month() == 12 { (date.year() + 1, 1) } else { (date.year(), date.month() + 1) };
+    NaiveDate::from_ymd_opt(year, month, 1).and_then(|d| d.pred_opt()).unwrap_or(date)
+}
+
+/// Échéance proposée d'après le texte : la première date annoncée par un mot
+/// d'échéance (« valable jusqu'au… », « date d'expiration »…) qui tombe après
+/// `after` (aujourd'hui, ou la date du document si elle est plus tardive).
+/// Une échéance déjà passée n'est pas proposée : les vieux papiers (factures
+/// payées, garanties finies) ne réclament rien. Un mois sans jour
+/// (« valable jusqu'en mars 2027 ») donne le dernier jour du mois.
+pub fn detect_deadline<'a>(texts: impl IntoIterator<Item = &'a str>, after: NaiveDate) -> Option<NaiveDate> {
+    let mut best: Option<NaiveDate> = None;
+    for text in texts {
+        let normalized = crate::query::normalize(text);
+        let t = tokens(&normalized);
+        let mut i = 0;
+        while i < t.len() {
+            if let Some((date, full, used)) = date_at(&t, i) {
+                let date = if full { date } else { end_of_month(date) };
+                if date > after && date.year() <= 2200 && after_deadline_word(&t, i) && best.is_none_or(|current| date < current) {
+                    best = Some(date);
+                }
+                i += used;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    best
+}
+
 /// Période d'une recherche `date:…` : `2024`, `2024-03`, `2023..2024`,
 /// `2024-01..2024-06`, `..2020`, `2023..`, `2023-2024`. Bornes incluses.
 /// Chaque borne s'écrit aussi jour d'abord : `03/2024`, `12/03/2024`.
@@ -279,6 +335,26 @@ fn bound(text: &str, last: bool) -> Option<NaiveDate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn echeance_trouvee_dans_le_texte() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let found = |text: &str| detect_deadline([text], today);
+        assert_eq!(found("Carte valable jusqu'au 12/05/2031"), NaiveDate::from_ymd_opt(2031, 5, 12));
+        assert_eq!(found("Date d'expiration : 3 mars 2029"), NaiveDate::from_ymd_opt(2029, 3, 3));
+        assert_eq!(found("Valid until March 2028"), NaiveDate::from_ymd_opt(2028, 3, 31));
+        assert_eq!(found("Gültig bis 31.12.2027"), NaiveDate::from_ymd_opt(2027, 12, 31));
+        assert_eq!(found("Fecha de caducidad: 01/02/2030"), NaiveDate::from_ymd_opt(2030, 2, 1));
+        assert_eq!(found("Scadenza 15/06/2027"), NaiveDate::from_ymd_opt(2027, 6, 15));
+        // Une date sans mot d'échéance, ou déjà passée, n'est pas proposée.
+        assert_eq!(found("Facture du 12/05/2031"), None);
+        assert_eq!(found("Valable jusqu'au 12/05/2020"), None);
+        // Plusieurs échéances : la plus proche.
+        assert_eq!(
+            found("Échéance : 01/01/2028. Garantie jusqu'au 01/06/2027"),
+            NaiveDate::from_ymd_opt(2027, 6, 1)
+        );
+    }
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()

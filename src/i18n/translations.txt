@@ -7,6 +7,288 @@
 
 # src/ui.rs
 
+en: Type the first letters to filter the tags
+fr: Tapez les premières lettres pour filtrer les étiquettes
+de: Anfangsbuchstaben eingeben, um die Schlagwörter zu filtern
+es: Escribe las primeras letras para filtrar las etiquetas
+it: Digita le prime lettere per filtrare le etichette
+
+en: Type the first letters to filter the collections
+fr: Tapez les premières lettres pour filtrer les collections
+de: Anfangsbuchstaben eingeben, um die Sammlungen zu filtern
+es: Escribe las primeras letras para filtrar las colecciones
+it: Digita le prime lettere per filtrare le raccolte
+
+en: No tag starts with these letters: create it below.
+fr: Aucune étiquette ne correspond à ces lettres : créez-la ci-dessous.
+de: Kein Schlagwort passt zu diesen Buchstaben: unten anlegen.
+es: Ninguna etiqueta coincide con estas letras: créala abajo.
+it: Nessuna etichetta corrisponde a queste lettere: creala qui sotto.
+
+en: No collection starts with these letters: create it below.
+fr: Aucune collection ne correspond à ces lettres : créez-la ci-dessous.
+de: Keine Sammlung passt zu diesen Buchstaben: unten anlegen.
+es: Ninguna colección coincide con estas letras: créala abajo.
+it: Nessuna raccolta corrisponde a queste lettere: creala qui sotto.
+
+en: Filter the tags
+fr: Filtrer les étiquettes
+de: Schlagwörter filtern
+es: Filtrar las etiquetas
+it: Filtra le etichette
+
+en: Filter the collections
+fr: Filtrer les collections
+de: Sammlungen filtern
+es: Filtrar las colecciones
+it: Filtra le raccolte
+
+en: + Deadline
+fr: + Échéance
+de: + Frist
+es: + Vencimiento
+it: + Scadenza
+
+en: Add one with Actions › Deadline and reminder…
+fr: Ajoutez-en une avec Actions › Échéance et rappel…
+de: Fügen Sie eine über Aktionen › Frist und Erinnerung… hinzu.
+es: Añade uno con Acciones › Vencimiento y aviso…
+it: Aggiungine una con Azioni › Scadenza e promemoria…
+
+en: Deadline and reminder…
+fr: Échéance et rappel…
+de: Frist und Erinnerung…
+es: Vencimiento y aviso…
+it: Scadenza e promemoria…
+
+en: Deadline found in the text: {date}
+fr: Échéance trouvée dans le texte : {date}
+de: Im Text gefundene Frist: {date}
+es: Vencimiento encontrado en el texto: {date}
+it: Scadenza trovata nel testo: {date}
+
+en: Deadlines only ({count})   ×
+fr: Échéances seulement ({count})   ×
+de: Nur Fristen ({count})   ×
+es: Solo vencimientos ({count})   ×
+it: Solo scadenze ({count})   ×
+
+en: · deadlines: {count}
+fr: · échéances : {count}
+de: · Fristen: {count}
+es: · vencimientos: {count}
+it: · scadenze: {count}
+
+en: {due} deadline(s) coming up or passed, out of {total}. Click to list the documents with a deadline, the nearest first.
+fr: {due} échéance(s) proche(s) ou dépassée(s), sur {total}. Cliquer pour lister les documents qui ont une échéance, la plus proche en tête.
+de: {due} Frist(en) bald fällig oder abgelaufen, von {total}. Klicken, um die Dokumente mit Frist aufzulisten, die nächste zuerst.
+es: {due} vencimiento(s) próximo(s) o pasado(s), de {total}. Haz clic para ver los documentos con vencimiento, el más cercano primero.
+it: {due} scadenza/e vicina/e o superata/e, su {total}. Clicca per elencare i documenti con una scadenza, la più vicina per prima.
+
+en: No deadline
+fr: Aucune échéance
+de: Keine Frist
+es: Ningún vencimiento
+it: Nessuna scadenza
+
+en: today
+fr: aujourd'hui
+de: heute
+es: hoy
+it: oggi
+
+en: tomorrow
+fr: demain
+de: morgen
+es: mañana
+it: domani
+
+en: in {count} days
+fr: dans {count} jours
+de: in {count} Tagen
+es: dentro de {count} días
+it: tra {count} giorni
+
+en: yesterday
+fr: hier
+de: gestern
+es: ayer
+it: ieri
+
+en: {count} days ago
+fr: il y a {count} jours
+de: vor {count} Tagen
+es: hace {count} días
+it: {count} giorni fa
+
+en: Deadline {date}
+fr: Échéance {date}
+de: Frist {date}
+es: Vence {date}
+it: Scadenza {date}
+
+en: Click to change the deadline or its reminder.
+fr: Cliquer pour modifier l'échéance ou son rappel.
+de: Klicken, um die Frist oder ihre Erinnerung zu ändern.
+es: Haz clic para cambiar el vencimiento o su aviso.
+it: Clicca per modificare la scadenza o il suo promemoria.
+
+en: A deadline was found in the text (valid until, expiry date…). Click to check it and set a reminder.
+fr: Une échéance a été trouvée dans le texte (valable jusqu'au, date d'expiration…). Cliquer pour la vérifier et régler un rappel.
+de: Im Text wurde eine Frist gefunden (gültig bis, Ablaufdatum…). Klicken, um sie zu prüfen und eine Erinnerung einzustellen.
+es: Se encontró un vencimiento en el texto (válido hasta, fecha de caducidad…). Haz clic para comprobarlo y programar un aviso.
+it: È stata trovata una scadenza nel testo (valido fino al, data di scadenza…). Clicca per verificarla e impostare un promemoria.
+
+en: A date that matters for this document (end of warranty, renewal, expiry), with a reminder
+fr: Une date qui compte pour ce document (fin de garantie, renouvellement, expiration), avec un rappel
+de: Ein wichtiges Datum für dieses Dokument (Garantieende, Verlängerung, Ablauf), mit Erinnerung
+es: Una fecha importante para este documento (fin de garantía, renovación, caducidad), con aviso
+it: Una data importante per questo documento (fine garanzia, rinnovo, scadenza), con promemoria
+
+en: Deadlines coming up ({count})
+fr: Échéances à venir ({count})
+de: Anstehende Fristen ({count})
+es: Próximos vencimientos ({count})
+it: Scadenze in arrivo ({count})
+
+en: Hide until next launch
+fr: Masquer jusqu'au prochain lancement
+de: Bis zum nächsten Start ausblenden
+es: Ocultar hasta el próximo inicio
+it: Nascondi fino al prossimo avvio
+
+en: Show all deadlines
+fr: Voir toutes les échéances
+de: Alle Fristen anzeigen
+es: Ver todos los vencimientos
+it: Mostra tutte le scadenze
+
+en: Remind me in a week
+fr: Me le rappeler dans une semaine
+de: In einer Woche erinnern
+es: Recordármelo en una semana
+it: Ricordamelo tra una settimana
+
+en: No reminder at launch for this document for 7 days
+fr: Plus de rappel au lancement pour ce document pendant 7 jours
+de: 7 Tage lang keine Erinnerung beim Start für dieses Dokument
+es: Sin aviso al iniciar para este documento durante 7 días
+it: Nessun promemoria all'avvio per questo documento per 7 giorni
+
+en: and {count} more
+fr: et {count} autre(s)
+de: und {count} weitere
+es: y {count} más
+it: e altri {count}
+
+en: Deadline
+fr: Échéance
+de: Frist
+es: Vencimiento
+it: Scadenza
+
+en: A date that matters for this document: end of warranty, contract renewal, expiry of an ID card… Papier reminds you of it when it gets close.
+fr: Une date qui compte pour ce document : fin de garantie, renouvellement d'un contrat, expiration d'une carte d'identité… Papier vous la rappelle quand elle approche.
+de: Ein wichtiges Datum für dieses Dokument: Garantieende, Vertragsverlängerung, Ablauf eines Ausweises… Papier erinnert Sie daran, wenn es näher rückt.
+es: Una fecha importante para este documento: fin de garantía, renovación de un contrato, caducidad de un documento de identidad… Papier te avisa cuando se acerca.
+it: Una data importante per questo documento: fine garanzia, rinnovo di un contratto, scadenza di una carta d'identità… Papier te la ricorda quando si avvicina.
+
+en: Label
+fr: Libellé
+de: Bezeichnung
+es: Etiqueta
+it: Descrizione
+
+en: optional: end of warranty, to renew…
+fr: facultatif : fin de garantie, à renouveler…
+de: optional: Garantieende, zu verlängern…
+es: opcional: fin de garantía, renovar…
+it: facoltativo: fine garanzia, da rinnovare…
+
+en: Reminder
+fr: Rappel
+de: Erinnerung
+es: Aviso
+it: Promemoria
+
+en: Save the deadline
+fr: Enregistrer l'échéance
+de: Frist speichern
+es: Guardar el vencimiento
+it: Salva la scadenza
+
+en: Remove the deadline
+fr: Retirer l'échéance
+de: Frist entfernen
+es: Quitar el vencimiento
+it: Rimuovi la scadenza
+
+en: For example once the document has been renewed
+fr: Par exemple une fois le document renouvelé
+de: Zum Beispiel, wenn das Dokument erneuert wurde
+es: Por ejemplo, una vez renovado el documento
+it: Ad esempio una volta rinnovato il documento
+
+en: Not a deadline
+fr: Ce n'est pas une échéance
+de: Keine Frist
+es: No es un vencimiento
+it: Non è una scadenza
+
+en: Stop suggesting the date found in the text
+fr: Ne plus proposer la date trouvée dans le texte
+de: Das im Text gefundene Datum nicht mehr vorschlagen
+es: Dejar de proponer la fecha encontrada en el texto
+it: Non proporre più la data trovata nel testo
+
+en: 1 week before
+fr: 1 semaine avant
+de: 1 Woche vorher
+es: 1 semana antes
+it: 1 settimana prima
+
+en: 2 weeks before
+fr: 2 semaines avant
+de: 2 Wochen vorher
+es: 2 semanas antes
+it: 2 settimane prima
+
+en: 1 month before
+fr: 1 mois avant
+de: 1 Monat vorher
+es: 1 mes antes
+it: 1 mese prima
+
+en: 2 months before
+fr: 2 mois avant
+de: 2 Monate vorher
+es: 2 meses antes
+it: 2 mesi prima
+
+en: 3 months before
+fr: 3 mois avant
+de: 3 Monate vorher
+es: 3 meses antes
+it: 3 mesi prima
+
+en: 6 months before
+fr: 6 mois avant
+de: 6 Monate vorher
+es: 6 meses antes
+it: 6 mesi prima
+
+en: 1 year before
+fr: 1 an avant
+de: 1 Jahr vorher
+es: 1 año antes
+it: 1 anno prima
+
+en: {count} days before
+fr: {count} jours avant
+de: {count} Tage vorher
+es: {count} días antes
+it: {count} giorni prima
+
 en: Synchronizes first if needed, then backs up and checks the reference
 fr: Synchronise d'abord si besoin, puis sauvegarde et contrôle la référence
 de: Synchronisiert zuerst bei Bedarf, sichert und prüft dann die Referenz

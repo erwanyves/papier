@@ -559,6 +559,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     background_progress(app, ctx);
     update_banner(app, ctx);
     elsewhere_banner(app, ctx);
+    deadline_banner(app, ctx);
     // Mode lecture (plein écran) : le document occupe toute la fenêtre.
     let focus = app.fullscreen && !app.editor && !app.ocr_view;
     if !focus {
@@ -609,6 +610,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     }
     drop_choice(app, ctx);
     duplicate_choice(app, ctx);
+    deadline_editor_window(app, ctx);
     storage_progress_window(app, ctx);
     closing_window(app, ctx);
     drop_overlay(app, ctx);
@@ -854,6 +856,210 @@ fn elsewhere_banner(app: &mut Papier, ctx: &egui::Context) {
         });
     if reopen {
         app.reopen();
+    }
+}
+
+/// Bandeau des rappels : échéances proches ou dépassées dont le rappel n'a
+/// pas été repoussé. Fermé (×), il ne revient qu'au prochain lancement.
+fn deadline_banner(app: &mut Papier, ctx: &egui::Context) {
+    if app.deadline_banner_closed || app.fullscreen {
+        return;
+    }
+    let today = chrono::Local::now().date_naive();
+    let mut due: Vec<&Document> = app.documents.iter().filter(|doc| doc.deadline.should_remind(today)).collect();
+    if due.is_empty() {
+        return;
+    }
+    due.sort_by_key(|doc| doc.deadline.date);
+    let rows: Vec<(String, String, String, Color32)> = due
+        .iter()
+        .take(3)
+        .map(|doc| {
+            let date = doc.deadline.date.unwrap_or(today);
+            let label = doc.deadline.label.trim();
+            let what = if label.is_empty() { truncate(&doc.title, 40) } else { format!("{} · {}", truncate(&doc.title, 32), truncate(label, 28)) };
+            (doc.id.clone(), what, deadline_text(date, today), deadline_color(doc.deadline.state(today)))
+        })
+        .collect();
+    let more = due.len().saturating_sub(rows.len());
+    let total = due.len();
+    let mut open: Option<String> = None;
+    let mut snooze: Option<String> = None;
+    let mut show_all = false;
+    let mut close = false;
+    egui::TopBottomPanel::top("deadline_banner")
+        .frame(
+            Frame::NONE
+                .fill(colors::banner())
+                .inner_margin(Margin::symmetric(26, 8)),
+        )
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                label(ui, &t!("Deadlines coming up ({count})", count = total), 13.0, colors::text());
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if subtle(ui, "×").on_hover_text(t!("Hide until next launch")).clicked() {
+                        close = true;
+                    }
+                    if subtle(ui, t!("Show all deadlines")).clicked() {
+                        show_all = true;
+                    }
+                });
+            });
+            for (id, what, when, color) in &rows {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    label(ui, what, 12.5, colors::text());
+                    label(ui, when, 12.5, *color);
+                    if subtle(ui, t!("Open")).clicked() {
+                        open = Some(id.clone());
+                    }
+                    if subtle(ui, t!("Remind me in a week"))
+                        .on_hover_text(t!("No reminder at launch for this document for 7 days"))
+                        .clicked()
+                    {
+                        snooze = Some(id.clone());
+                    }
+                });
+            }
+            if more > 0 {
+                muted(ui, t!("and {count} more", count = more));
+            }
+        });
+    if let Some(id) = snooze {
+        let until = today + chrono::Duration::days(7);
+        app.update_deadline(&id, |deadline| deadline.snoozed_until = Some(until));
+    }
+    if let Some(id) = open {
+        app.show_document(&id);
+    }
+    if show_all {
+        app.search.clear();
+        app.date_from.clear();
+        app.date_to.clear();
+        app.tag_filter = None;
+        app.collection_filter = None;
+        app.side_tab = model::SideTab::Documents;
+        app.list_view = crate::query::ListView::Deadlines;
+    }
+    if close {
+        app.deadline_banner_closed = true;
+    }
+}
+
+/// Fenêtre « Échéance » : date, libellé et délai de rappel d'un document.
+fn deadline_editor_window(app: &mut Papier, ctx: &egui::Context) {
+    let Some(mut draft) = app.deadline_editor.clone() else {
+        return;
+    };
+    let Some(doc) = app.documents.iter().find(|d| d.id == draft.document).cloned() else {
+        app.deadline_editor = None;
+        return;
+    };
+    let mut open = true;
+    // Some(Some(date)) : enregistrer ; Some(None) : retirer l'échéance.
+    let mut action: Option<Option<chrono::NaiveDate>> = None;
+    dialog(ctx, t!("Deadline"), &mut open, |ui| {
+        muted(ui, t!("A date that matters for this document: end of warranty, contract renewal, expiry of an ID card… Papier reminds you of it when it gets close."));
+        space(ui, 12.0);
+        if let Some(found) = crate::dates::detect_deadline(
+            doc.pages.iter().map(|p| p.ocr.as_str()),
+            chrono::Local::now().date_naive(),
+        ) {
+            muted(ui, t!("Found in the text: {date}", date = naive_long_date(found)));
+            space(ui, 10.0);
+        }
+        ui.horizontal(|ui| {
+            label(ui, t!("Day"), 12.0, colors::muted());
+            ui.add(egui::DragValue::new(&mut draft.day).range(1..=31));
+            space(ui, 8.0);
+            label(ui, t!("Month"), 12.0, colors::muted());
+            egui::ComboBox::from_id_salt("echeance_mois")
+                .selected_text(model::month_name(draft.month))
+                .show_ui(ui, |ui| {
+                    for m in 1..=12 {
+                        ui.selectable_value(&mut draft.month, m, model::month_name(m));
+                    }
+                });
+            space(ui, 8.0);
+            label(ui, t!("Year"), 12.0, colors::muted());
+            ui.add(egui::DragValue::new(&mut draft.year).range(1900..=2200));
+        });
+        let valid = chrono::NaiveDate::from_ymd_opt(draft.year, draft.month, draft.day);
+        if valid.is_none() {
+            space(ui, 6.0);
+            label(ui, t!("This day does not exist in this month."), 11.0, colors::error());
+        }
+        space(ui, 12.0);
+        ui.horizontal(|ui| {
+            label(ui, t!("Label"), 12.0, colors::muted());
+            ui.add(
+                egui::TextEdit::singleline(&mut draft.label)
+                    .desired_width(260.0)
+                    .hint_text(t!("optional: end of warranty, to renew…")),
+            );
+        });
+        space(ui, 10.0);
+        ui.horizontal(|ui| {
+            label(ui, t!("Reminder"), 12.0, colors::muted());
+            egui::ComboBox::from_id_salt("echeance_rappel")
+                .selected_text(notice_text(draft.notice_days))
+                .show_ui(ui, |ui| {
+                    for days in model::NOTICE_CHOICES {
+                        ui.selectable_value(&mut draft.notice_days, days, notice_text(days));
+                    }
+                });
+        });
+        space(ui, 20.0);
+        ui.horizontal(|ui| {
+            if primary(ui, t!("Save the deadline"), valid.is_some()).clicked() {
+                action = Some(valid);
+            }
+            if doc.deadline.date.is_some() {
+                if outline(ui, t!("Remove the deadline"))
+                    .on_hover_text(t!("For example once the document has been renewed"))
+                    .clicked()
+                {
+                    action = Some(None);
+                }
+            } else if doc.deadline_proposal().is_some()
+                && outline(ui, t!("Not a deadline"))
+                    .on_hover_text(t!("Stop suggesting the date found in the text"))
+                    .clicked()
+            {
+                action = Some(None);
+            }
+        });
+    });
+    if let Some(choice) = action {
+        let label = draft.label.trim().to_string();
+        let notice = draft.notice_days;
+        app.update_deadline(&draft.document, |deadline| match choice {
+            Some(date) => {
+                deadline.date = Some(date);
+                deadline.label = label;
+                deadline.notice_days = notice;
+                deadline.snoozed_until = None;
+            }
+            None => {
+                *deadline = model::Deadline { proposal_dismissed: true, ..Default::default() };
+            }
+        });
+        open = false;
+    }
+    app.deadline_editor = if open { Some(draft) } else { None };
+}
+
+/// Délai de rappel écrit en clair.
+fn notice_text(days: u32) -> String {
+    match days {
+        7 => t!("1 week before").to_string(),
+        14 => t!("2 weeks before").to_string(),
+        30 => t!("1 month before").to_string(),
+        60 => t!("2 months before").to_string(),
+        90 => t!("3 months before").to_string(),
+        180 => t!("6 months before").to_string(),
+        365 => t!("1 year before").to_string(),
+        n => t!("{count} days before", count = n),
     }
 }
 
@@ -1205,17 +1411,20 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
     let search = app.full_search();
     let filtered: Vec<usize> = app
         .filter_cache
-        .filter(&app.documents, &search, app.tag_filter.as_deref(), app.collection_filter.as_deref(), app.unfiled_only)
+        .filter(&app.documents, &search, app.tag_filter.as_deref(), app.collection_filter.as_deref(), app.list_view)
         .to_vec();
     // Mois de chaque document de la liste : mois d'import, ou mois de la date
     // du document quand on cherche par période (la liste est alors triée par
     // cette date, voir `FilterCache::filter`).
+    let by_deadline = crate::query::sorted_by_deadline(&search, app.list_view);
     let by_document_date = crate::query::parse(&search).has_period();
     let months: Vec<String> = filtered
         .iter()
         .map(|&i| {
             let doc = &app.documents[i];
-            if by_document_date {
+            if let (true, Some(date)) = (by_deadline, doc.deadline.date) {
+                format!("{} {:02}", date.year(), date.month())
+            } else if by_document_date {
                 let date = app.filter_cache.reference_date(doc);
                 format!("{} {:02}", date.year(), date.month())
             } else {
@@ -1226,7 +1435,7 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
     // Recherche, étiquette ou collection changée : si le document affiché ne
     // fait plus partie des résultats, on affiche le premier trouvé (ou rien).
     // Un document modifié ou importé ne déclenche rien : il reste affiché.
-    let criteria = (search.clone(), app.tag_filter.clone(), app.collection_filter.clone(), app.unfiled_only);
+    let criteria = (search.clone(), app.tag_filter.clone(), app.collection_filter.clone(), app.list_view);
     if criteria != app.filter_seen {
         app.filter_seen = criteria;
         let shown = app
@@ -1314,7 +1523,7 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
         space(ui, 8.0);
     }
     let unfiled = app.documents.iter().filter(|doc| crate::query::is_unfiled(doc)).count();
-    if app.unfiled_only {
+    if app.list_view == crate::query::ListView::Unfiled {
         let fill = tint(colors::primary(), 0.16);
         let response = ui.add(
             egui::Button::new(
@@ -1327,7 +1536,27 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
             .min_size(Vec2::new(ui.available_width(), 32.0)),
         );
         if response.on_hover_text(t!("Back to all documents")).clicked() {
-            app.unfiled_only = false;
+            app.list_view = crate::query::ListView::All;
+        }
+        space(ui, 8.0);
+    }
+    let today = chrono::Local::now().date_naive();
+    let with_deadline = app.documents.iter().filter(|doc| doc.deadline.date.is_some()).count();
+    let due = app.documents.iter().filter(|doc| doc.deadline.is_due(today)).count();
+    if app.list_view == crate::query::ListView::Deadlines {
+        let fill = tint(colors::primary(), 0.16);
+        let response = ui.add(
+            egui::Button::new(
+                egui::RichText::new(t!("Deadlines only ({count})   ×", count = with_deadline))
+                    .size(12.5)
+                    .color(colors::primary_dark()),
+            )
+            .fill(fill)
+            .corner_radius(7)
+            .min_size(Vec2::new(ui.available_width(), 32.0)),
+        );
+        if response.on_hover_text(t!("Back to all documents")).clicked() {
+            app.list_view = crate::query::ListView::All;
         }
         space(ui, 8.0);
     }
@@ -1336,18 +1565,6 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
     }
     ui.horizontal(|ui| {
         label(ui, t!("MY DOCUMENTS"), 10.0, if app.arrows_on_documents { colors::primary() } else { colors::muted() });
-        if unfiled > 0 && !app.unfiled_only {
-            let text = t!("· to file: {count}", count = unfiled);
-            if ui
-                .add(egui::Button::new(egui::RichText::new(text).size(10.0).color(colors::primary_dark())).frame(false))
-                .on_hover_text(t!("Show only the documents with no tag and no collection"))
-                .clicked()
-            {
-                app.unfiled_only = true;
-                app.tag_filter = None;
-                app.collection_filter = None;
-            }
-        }
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             label(ui, filtered.len().to_string(), 10.0, colors::muted());
             if app.multi.len() > 1 {
@@ -1362,6 +1579,41 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
             }
         });
     });
+    // Vues « à classer » et « échéances » : sur leur propre ligne (elles
+    // chevauchaient le total à droite).
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        if unfiled > 0 && app.list_view != crate::query::ListView::Unfiled {
+            let text = t!("· to file: {count}", count = unfiled);
+            if ui
+                .add(egui::Button::new(egui::RichText::new(text).size(10.0).color(colors::primary_dark())).frame(false))
+                .on_hover_text(t!("Show only the documents with no tag and no collection"))
+                .clicked()
+            {
+                app.list_view = crate::query::ListView::Unfiled;
+                app.tag_filter = None;
+                app.collection_filter = None;
+            }
+        }
+        // Échéances : N = celles qui arrivent (délai de rappel atteint) ou sont dépassées.
+        if app.list_view != crate::query::ListView::Deadlines {
+            let text = t!("· deadlines: {count}", count = due);
+            let color = if due > 0 { colors::warning() } else { colors::primary_dark() };
+            if ui
+                .add(egui::Button::new(egui::RichText::new(text).size(10.0).color(color)).frame(false))
+                .on_hover_text(t!(
+                    "{due} deadline(s) coming up or passed, out of {total}. Click to list the documents with a deadline, the nearest first.",
+                    due = due,
+                    total = with_deadline
+                ))
+                .clicked()
+            {
+                app.list_view = crate::query::ListView::Deadlines;
+                app.tag_filter = None;
+                app.collection_filter = None;
+            }
+        }
+    });
     space(ui, 8.0);
     egui::ScrollArea::vertical()
         .id_salt("documents")
@@ -1372,7 +1624,11 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
                 ui.vertical_centered(|ui| {
                     label(ui, t!("Search"), 32.0, colors::muted());
                     space(ui, 8.0);
-                    if app.unfiled_only && search.trim().is_empty() {
+                    if app.list_view == crate::query::ListView::Deadlines && search.trim().is_empty() {
+                        heading(ui, t!("No deadline"), 14.0);
+                        space(ui, 5.0);
+                        muted(ui, t!("Add one with Actions › Deadline and reminder…"));
+                    } else if app.list_view == crate::query::ListView::Unfiled && search.trim().is_empty() {
                         heading(ui, t!("Everything is filed"), 14.0);
                         space(ui, 5.0);
                         muted(ui, t!("Every document has a tag or a collection."));
@@ -1445,6 +1701,62 @@ fn card_date(doc: &Document) -> String {
         Some(date) => naive_long_date(date),
         None => long_date(doc.created_at),
     }
+}
+
+/// Échéance écrite avec le temps qui reste (« 12 mai 2027 · dans 20 jours »).
+fn deadline_text(date: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
+    let days = (date - today).num_days();
+    let when = match days {
+        0 => t!("today").to_string(),
+        1 => t!("tomorrow").to_string(),
+        d if d > 1 => t!("in {count} days", count = d),
+        -1 => t!("yesterday").to_string(),
+        d => t!("{count} days ago", count = -d),
+    };
+    format!("{} · {}", naive_long_date(date), when)
+}
+
+/// Couleur d'une échéance : rouge si dépassée, orange si proche.
+fn deadline_color(state: Option<model::DeadlineState>) -> Color32 {
+    match state {
+        Some(model::DeadlineState::Passed) => colors::error(),
+        Some(model::DeadlineState::Soon) => colors::warning(),
+        _ => colors::muted(),
+    }
+}
+
+/// Fenêtre « Échéance » préremplie pour un document.
+fn deadline_draft(doc: &Document, date: chrono::NaiveDate) -> crate::DeadlineDraft {
+    crate::DeadlineDraft {
+        document: doc.id.clone(),
+        year: date.year(),
+        month: date.month(),
+        day: date.day(),
+        label: doc.deadline.label.clone(),
+        notice_days: doc.deadline.notice_days,
+    }
+}
+
+/// Échéance trouvée dans le texte du document (gardée en mémoire tant que le
+/// document ne change pas : le texte n'est pas relu à chaque image).
+fn deadline_proposal(ctx: &egui::Context, doc: &Document) -> Option<chrono::NaiveDate> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    doc.id.hash(&mut h);
+    doc.deadline.hash(&mut h);
+    doc.date_choice.hash(&mut h);
+    for page in &doc.pages {
+        page.id.hash(&mut h);
+        page.ocr.len().hash(&mut h);
+    }
+    chrono::Local::now().date_naive().hash(&mut h);
+    let id = egui::Id::new(("echeance-proposee", h.finish()));
+    if let Some(found) = ctx.data(|d| d.get_temp::<Option<chrono::NaiveDate>>(id)) {
+        return found;
+    }
+    let found = doc.deadline_proposal();
+    ctx.data_mut(|d| d.insert_temp(id, found));
+    found
 }
 
 /// `long_date` pour une date sans heure.
@@ -1538,12 +1850,20 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
             colors::text()
         },
     );
+    let by_deadline = crate::query::sorted_by_deadline(&app.full_search(), app.list_view);
+    let (date_text, date_color) = match (by_deadline, doc.deadline.date) {
+        (true, Some(date)) => {
+            let today = chrono::Local::now().date_naive();
+            (deadline_text(date, today), deadline_color(doc.deadline.state(today)))
+        }
+        _ => (card_date(doc), colors::muted()),
+    };
     ui.painter().text(
         egui::pos2(x, top + 24.0),
         Align2::LEFT_TOP,
-        card_date(doc),
+        date_text,
         FontId::proportional(10.5),
-        colors::muted(),
+        date_color,
     );
     ui.painter().text(
         egui::pos2(x, top + 45.0),
@@ -1652,7 +1972,12 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
     let mut delete = false;
     let mut merge = false;
     let draft_id = egui::Id::new("menu_nouvelle_etiquette");
-    response.context_menu(|ui| {
+    // Un clic dans le menu ne le ferme pas (sinon le champ « Nouvelle
+    // étiquette… » se fermait dès qu'on cliquait dedans) : chaque choix
+    // ferme le menu lui-même, un clic en dehors aussi.
+    egui::Popup::context_menu(response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
         ui.set_min_width(230.0);
         if many {
             ui.label(egui::RichText::new(t!("{count} documents selected", count = targets.len())).color(colors::muted()));
@@ -1858,13 +2183,14 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
     if app.collection_filter.is_some() && outline(ui, t!("All documents  ×")).clicked() {
         app.collection_filter = None;
     }
+    side_list_filter(app, ui, t!("Filter the collections"));
     let collections = app.collections.clone();
     // Compteurs : documents de la recherche et de l'étiquette choisie (la
     // collection choisie n'en limite pas le nombre, pour comparer les collections).
     let search = app.full_search();
     let in_scope = app
         .filter_cache
-        .filter(&app.documents, &search, app.tag_filter.as_deref(), None, false)
+        .filter(&app.documents, &search, app.tag_filter.as_deref(), None, crate::query::ListView::All)
         .to_vec();
     let narrowed = !search.trim().is_empty() || app.tag_filter.is_some();
     egui::ScrollArea::vertical()
@@ -1879,7 +2205,7 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
                 let selected = app.collection_filter.as_ref() == Some(&collection.id);
                 // Recherche ou étiquette active : seules les collections qui ont des
                 // documents dans ce filtre sont proposées (la collection choisie reste).
-                if narrowed && count == 0 && !selected {
+                if (narrowed && count == 0 || !name_matches(&collection.name, &app.side_list_filter)) && !selected {
                     continue;
                 }
                 let width = ui.available_width();
@@ -1910,7 +2236,7 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
                 );
                 if response.clicked() {
                     app.collection_filter = if selected { None } else { Some(collection.id.clone()) };
-                    app.unfiled_only = false;
+                    app.list_view = crate::query::ListView::All;
                     app.side_tab = SideTab::Documents;
                     app.page_index = 0;
                 }
@@ -1977,13 +2303,14 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
     if app.tag_filter.is_some() && outline(ui, t!("All tags  ×")).clicked() {
         app.tag_filter = None;
     }
+    side_list_filter(app, ui, t!("Filter the tags"));
     let tags = app.tags.clone();
     // Compteurs : documents de la recherche et de la collection choisie (l'étiquette
     // choisie n'en limite pas le nombre, pour comparer les étiquettes).
     let search = app.full_search();
     let in_scope = app
         .filter_cache
-        .filter(&app.documents, &search, None, app.collection_filter.as_deref(), false)
+        .filter(&app.documents, &search, None, app.collection_filter.as_deref(), crate::query::ListView::All)
         .to_vec();
     let narrowed = !search.trim().is_empty() || app.collection_filter.is_some();
     egui::ScrollArea::vertical()
@@ -1998,7 +2325,7 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
         let selected = app.tag_filter.as_ref() == Some(&tag.id);
         // Recherche ou collection active : seules les étiquettes qui ont des
         // documents dans ce filtre sont proposées (l'étiquette choisie reste).
-        if narrowed && count == 0 && !selected {
+        if (narrowed && count == 0 || !name_matches(&tag.name, &app.side_list_filter)) && !selected {
             continue;
         }
         let width = ui.available_width();
@@ -2048,7 +2375,7 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
         });
         if response.clicked() {
             app.tag_filter = if selected { None } else { Some(tag.id) };
-            app.unfiled_only = false;
+            app.list_view = crate::query::ListView::All;
             app.side_tab = SideTab::Documents;
         }
     }
@@ -2096,16 +2423,15 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
     // de passer sous les boutons.
     let right_id = ui.id().with("entete_boutons");
     let reserved = ui.ctx().data(|d| d.get_temp::<f32>(right_id)).unwrap_or(480.0);
-    ui.horizontal(|ui| {
+    // Aligné en haut : quand l'en-tête grandit (titre long, ligne des
+    // étiquettes repliée), il ne remonte plus hors de vue (il était centré
+    // verticalement puis coupé).
+    ui.with_layout(egui::Layout::left_to_right(Align::TOP), |ui| {
         let left_width = (ui.available_width() - reserved - 16.0).max(140.0);
-        let left_origin = ui.cursor().min;
         ui.allocate_ui_with_layout(Vec2::new(left_width, 52.0), egui::Layout::top_down(Align::LEFT), |ui| {
             ui.set_max_width(left_width);
-            let clip = ui.clip_rect().intersect(Rect::from_min_size(
-                left_origin - Vec2::new(0.0, 20.0),
-                Vec2::new(left_width, 80.0),
-            ));
-            ui.set_clip_rect(clip);
+            // Le titre tient sur une ligne (coupé par « … » au besoin).
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             // Titre sur la première ligne (19 px ≈ 10 px par lettre), date,
             // étiquettes et collections sur la seconde.
             let title_chars = (left_width / 10.5).clamp(12.0, 80.0) as usize;
@@ -2136,7 +2462,10 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 }
             }
             ui.add_space(2.0);
-            ui.horizontal(|ui| {
+            // Trop d'éléments pour une ligne : la suite passe à la ligne
+            // (avant, « + Étiquette » et « + Collection » étaient coupés).
+            ui.horizontal_wrapped(|ui| {
+                ui.style_mut().wrap_mode = None;
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.spacing_mut().button_padding.x = 3.0;
                 // Date du document : cliquer pour la corriger.
@@ -2154,11 +2483,39 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                         t!("Import date: no date found in the text.").to_string(),
                     ),
                 };
-                if subtle(ui, &date_text).on_hover_text(format!("{date_hover}\n{}", t!("Click to change the document date."))).clicked() {
+                if subtle(ui, &date_text)
+                    .on_hover_text(format!("{date_hover}\n{}\n{}", page_count(doc.pages.len()), t!("Click to change the document date.")))
+                    .clicked()
+                {
                     let date = doc.reference_date();
                     app.date_editor = Some((doc.id.clone(), date.year(), date.month(), date.day()));
                 }
-                muted(ui, format!("·  {}", page_count(doc.pages.len())));
+                // Échéance choisie : juste après la date, en couleur si elle approche.
+                let today = chrono::Local::now().date_naive();
+                if let Some(date) = doc.deadline.date {
+                    let state = doc.deadline.state(today);
+                    let text = if doc.deadline.label.trim().is_empty() {
+                        t!("Deadline {date}", date = naive_long_date(date))
+                    } else {
+                        format!("{} {}", truncate(doc.deadline.label.trim(), 22), naive_long_date(date))
+                    };
+                    let color = match state {
+                        Some(model::DeadlineState::Later) | None => colors::primary_dark(),
+                        other => deadline_color(other),
+                    };
+                    let response = ui.add(
+                        egui::Button::new(egui::RichText::new(format!("·  {text}")).size(12.0).color(color))
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(5),
+                    );
+                    if response
+                        .on_hover_text(format!("{}\n{}", deadline_text(date, today), t!("Click to change the deadline or its reminder.")))
+                        .clicked()
+                    {
+                        app.deadline_editor = Some(deadline_draft(&doc, date));
+                    }
+                }
                 for tag in doc.tags.iter().take(4) {
                     pill(ui, &tag.name, tag_color(tag), true);
                 }
@@ -2186,9 +2543,22 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 if subtle(ui, &text).on_hover_text(hover).clicked() {
                     app.collection_target = Some(doc.id.clone());
                 }
+                // Pas encore d'échéance : en ajouter une (après les étiquettes et
+                // collections, plus utilisées).
+                if doc.deadline.date.is_none()
+                    && selection <= 1
+                    && subtle(ui, t!("+ Deadline"))
+                        .on_hover_text(t!("A date that matters for this document (end of warranty, renewal, expiry), with a reminder"))
+                        .clicked()
+                {
+                    let date = doc
+                        .deadline_proposal()
+                        .unwrap_or_else(|| today.with_year(today.year() + 1).unwrap_or(today));
+                    app.deadline_editor = Some(deadline_draft(&doc, date));
+                }
             });
         });
-        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+        ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
             if outline(ui, t!("Actions"))
                 .on_hover_text(t!("More actions"))
                 .clicked()
@@ -2216,6 +2586,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
         });
     });
     tag_suggestions_band(app, ui, &doc);
+    deadline_proposal_band(app, ui, &doc);
     space(ui, 10.0);
     }
     if doc.pages.is_empty() {
@@ -3061,6 +3432,11 @@ fn ocr_view(app: &mut Papier, ui: &mut egui::Ui) {
 }
 
 fn modals(app: &mut Papier, ctx: &egui::Context) {
+    // Fenêtres de choix fermées : filtre et renommage oubliés.
+    if !app.tag_modal && app.collection_target.is_none() {
+        app.choice_filter.clear();
+        app.choice_rename = None;
+    }
     date_editor_window(app, ctx);
     if app.new_document_modal {
         let mut open = true;
@@ -3110,9 +3486,18 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                     t!("Click a tag to add or remove it.")
                 },
             );
-            space(ui, 16.0);
-            let tags = app.tags.clone();
+            space(ui, 10.0);
+            let enter = choice_filter_field(app, ui, t!("Type the first letters to filter the tags"));
+            space(ui, 8.0);
+            let tags: Vec<crate::model::Tag> = app.tags.iter().filter(|t| name_matches(&t.name, &app.choice_filter)).cloned().collect();
+            if tags.is_empty() && !app.tags.is_empty() {
+                muted(ui, t!("No tag starts with these letters: create it below."));
+            }
+            let only = (enter && tags.len() == 1).then(|| tags[0].id.clone());
             for tag in tags {
+                if choice_rename_row(app, ui, &tag.id, true) {
+                    continue;
+                }
                 let count = app
                     .documents
                     .iter()
@@ -3121,7 +3506,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 let attached = count == ids.len() && count > 0;
                 let text = format!("{}  {}", membership_mark(count, ids.len()), tag.name);
                 let color = tag_color(&tag);
-                if ui
+                let response = ui
                     .add(
                         egui::Button::new(egui::RichText::new(text).color(color).size(13.0))
                             .fill(if attached {
@@ -3131,8 +3516,12 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                             })
                             .min_size(Vec2::new(ui.available_width(), 34.0)),
                     )
-                    .clicked()
-                {
+                    .on_hover_text(t!("Double-click to rename"));
+                // Double-clic : les deux clics se compensent, puis renommage sur place.
+                if response.double_clicked() {
+                    app.choice_rename = Some((tag.id.clone(), tag.name.clone()));
+                }
+                if response.clicked() || only.as_deref() == Some(tag.id.as_str()) {
                     if many {
                         app.set_tag_on(&ids, &tag, !attached);
                     } else if let Some(doc) = app.selected_doc_mut() {
@@ -3198,6 +3587,8 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
         });
         if !open {
             app.tag_modal = false;
+            app.choice_filter.clear();
+            app.choice_rename = None;
         }
     }
     if app.scan_modal {
@@ -4043,6 +4434,22 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
         {
             if let Some(id) = app.selected.clone() {
                 app.suggest_tags(&[id], true);
+            }
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
+        if outline(ui, t!("Deadline and reminder…"))
+            .on_hover_text(t!("A date that matters for this document (end of warranty, renewal, expiry), with a reminder"))
+            .clicked()
+        {
+            if let Some(doc) = app.selected_doc() {
+                let today = chrono::Local::now().date_naive();
+                let date = doc
+                    .deadline
+                    .date
+                    .or_else(|| doc.deadline_proposal())
+                    .unwrap_or_else(|| today.with_year(today.year() + 1).unwrap_or(today));
+                app.deadline_editor = Some(deadline_draft(doc, date));
             }
             app.more_menu = false;
         }
@@ -5291,6 +5698,42 @@ fn tag_suggestions_band(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
     }
 }
 
+/// Bandeau sous l'en-tête : échéance trouvée dans le texte (« valable
+/// jusqu'au… »), à vérifier avant de l'ajouter.
+fn deadline_proposal_band(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
+    if doc.deadline.date.is_some() || selection_for(app, &doc.id).len() > 1 {
+        return;
+    }
+    let Some(found) = deadline_proposal(ui.ctx(), doc) else { return };
+    let mut add = false;
+    let mut ignore = false;
+    space(ui, 6.0);
+    Frame::new()
+        .fill(colors::primary_pale())
+        .corner_radius(9.0)
+        .inner_margin(Margin::symmetric(10, 5))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                label(ui, &t!("Deadline found in the text: {date}", date = naive_long_date(found)), 12.0, colors::muted());
+                if suggestion_pill(ui, t!("Deadline"), colors::primary())
+                    .on_hover_text(t!("A deadline was found in the text (valid until, expiry date…). Click to check it and set a reminder."))
+                    .clicked()
+                {
+                    add = true;
+                }
+                if subtle(ui, t!("Ignore")).on_hover_text(t!("Stop suggesting the date found in the text")).clicked() {
+                    ignore = true;
+                }
+            });
+        });
+    if add {
+        app.deadline_editor = Some(deadline_draft(doc, found));
+    } else if ignore {
+        app.update_deadline(&doc.id, |deadline| deadline.proposal_dismissed = true);
+    }
+}
+
 /// Liste déroulante des étiquettes (pour les règles).
 fn tag_combo(ui: &mut egui::Ui, id: &str, tags: &[crate::model::Tag], selected: &mut Option<String>) {
     let current = selected
@@ -5535,8 +5978,19 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
     } else {
         muted(ui, t!("“{title}”: click a collection to add it or remove it. Its tags do not change.", title = truncate(&doc.title, 40)));
     }
-    space(ui, 16.0);
-    for collection in app.collections.clone() {
+    space(ui, 10.0);
+    let enter = choice_filter_field(app, ui, t!("Type the first letters to filter the collections"));
+    space(ui, 8.0);
+    let collections: Vec<crate::model::Collection> =
+        app.collections.iter().filter(|c| name_matches(&c.name, &app.choice_filter)).cloned().collect();
+    if collections.is_empty() && !app.collections.is_empty() {
+        muted(ui, t!("No collection starts with these letters: create it below."));
+    }
+    let only = (enter && collections.len() == 1).then(|| collections[0].id.clone());
+    for collection in collections {
+        if choice_rename_row(app, ui, &collection.id, false) {
+            continue;
+        }
         let count = app
             .documents
             .iter()
@@ -5545,14 +5999,17 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
         let inside = count == ids.len();
         let color = collection_color(&collection);
         let text = format!("{}  {}", membership_mark(count, ids.len()), collection.name);
-        if ui
+        let response = ui
             .add(
                 egui::Button::new(egui::RichText::new(text).color(readable_on(color, colors::surface())).size(13.0))
                     .fill(if inside { color.gamma_multiply(0.12) } else { Color32::TRANSPARENT })
                     .min_size(Vec2::new(ui.available_width(), 34.0)),
             )
-            .clicked()
-        {
+            .on_hover_text(t!("Double-click to rename"));
+        if response.double_clicked() {
+            app.choice_rename = Some((collection.id.clone(), collection.name.clone()));
+        }
+        if response.clicked() || only.as_deref() == Some(collection.id.as_str()) {
             for id in &ids {
                 app.set_in_collection(id, &collection, !inside);
             }
@@ -5595,6 +6052,67 @@ fn document_collections(app: &mut Papier, ui: &mut egui::Ui) {
         app.collection_target = None;
         app.collection_management = true;
     }
+}
+
+/// Champ « Filtrer » des onglets Étiquettes et Collections : les premières
+/// lettres tapées limitent la liste.
+fn side_list_filter(app: &mut Papier, ui: &mut egui::Ui, hint: &str) {
+    ui.add(
+        egui::TextEdit::singleline(&mut app.side_list_filter)
+            .hint_text(hint)
+            .desired_width(f32::INFINITY),
+    );
+    space(ui, 8.0);
+}
+
+/// Le nom contient les lettres tapées (majuscules et accents ignorés).
+fn name_matches(name: &str, filter: &str) -> bool {
+    let filter = crate::query::normalize(filter);
+    filter.is_empty() || crate::query::normalize(name).contains(&filter)
+}
+
+/// Champ de filtre des fenêtres de choix, prêt à la saisie dès l'ouverture.
+/// Renvoie vrai quand Entrée y est pressée.
+fn choice_filter_field(app: &mut Papier, ui: &mut egui::Ui, hint: &str) -> bool {
+    let response = ui.add(
+        egui::TextEdit::singleline(&mut app.choice_filter)
+            .hint_text(hint)
+            .desired_width(f32::INFINITY),
+    );
+    if app.choice_rename.is_none() && ui.memory(|m| m.focused().is_none()) {
+        response.request_focus();
+    }
+    response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+}
+
+/// Ligne en cours de renommage (double-clic) : champ du nouveau nom, Entrée
+/// ou clic ailleurs pour enregistrer, Échap pour annuler. Renvoie vrai si la
+/// ligne `id` est en cours de renommage (elle remplace alors le bouton).
+fn choice_rename_row(app: &mut Papier, ui: &mut egui::Ui, id: &str, tag: bool) -> bool {
+    let Some((rename_id, mut draft)) = app.choice_rename.clone() else { return false };
+    if rename_id != id {
+        return false;
+    }
+    let response = ui.add(
+        egui::TextEdit::singleline(&mut draft)
+            .font(FontId::proportional(13.0))
+            .desired_width(f32::INFINITY)
+            .min_size(Vec2::new(0.0, 34.0)),
+    );
+    if response.lost_focus() {
+        app.choice_rename = None;
+        if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if tag {
+                app.rename_tag(id, &draft);
+            } else {
+                app.rename_collection(id, &draft);
+            }
+        }
+    } else {
+        response.request_focus();
+        app.choice_rename = Some((rename_id, draft));
+    }
+    true
 }
 
 fn collection_management(app: &mut Papier, ui: &mut egui::Ui) {

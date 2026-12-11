@@ -37,6 +37,8 @@ Les tests unitaires tournent toujours en français (langue par défaut sous `cfg
 
 Avant de proposer une publication, ajouter la ligne traduite de la nouvelle version en tête. `publier.bat` et « Publier Papier.exe » gardent une ligne déjà traduite pour la même version ; sinon ils écrivent les notes saisies telles quelles (affichées dans toutes les langues).
 
+Les deux outils régénèrent aussi `CHANGELOG.md` (libellés anglais, lien vers la Release, date du tag) : ne pas le modifier à la main. Le texte des Releases GitHub vient du même libellé anglais (`scripts/notes_releases.py`, workflows `release.yml` et `release-notes.yml`). Toujours fournir le champ `en:`.
+
 ## Vérifier sans Windows
 
 `cargo check` sous Linux, et `cargo check --release --target x86_64-pc-windows-gnu` (avec `gcc-mingw-w64-x86-64`) pour le code `#[cfg(windows)]`.

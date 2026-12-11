@@ -1,0 +1,149 @@
+# Changelog
+
+All versions of Papier, newest first. Installers are on the [Releases](https://github.com/erwanyves/papier/releases) page.
+
+<!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
+
+## [0.14.0](https://github.com/erwanyves/papier/releases/tag/v0.14.0) – 2026-12-11
+
+Duplicates: a file already imported (same content, even renamed or moved) is spotted before import, with its date and document: open the existing one, import only the new files, or import anyway. "To file" view: in the document list, "· to file: N" shows only the documents with no tag and no collection. Reference location: once a day, a check (sound database, no missing page) and a dated zip of the database in its "_sauvegardes" folder, 10 recent kept plus one per month for a year (Preferences › Reference location, "Back up and check now")
+
+## [0.13.0](https://github.com/erwanyves/papier/releases/tag/v0.13.0) – 2026-12-10
+
+Tag suggestions: after an import, a scan or a text recognition, Papier suggests tags above the document, from your own rules ("if the text contains EDF → Energy", window Tags › Tagging rules) and from the similar documents you have already tagged; one click adds them, nothing is added without you unless a rule is set to "Add without asking" (also Actions › Suggest tags). Document date: the most recent date of the text (not after the import) is chosen, and birth dates are set aside. The update banner shows long release notes in full
+
+## [0.12.0](https://github.com/erwanyves/papier/releases/tag/v0.12.0) – 2026-12-10
+
+Faster document list and search, even with thousands of documents; search ignores accents ("electricite" finds "électricité"); document date, found in the text and editable (click the date), and a Date field under the search (from … to …, dd/mm/yy, mm/yy or yy; also date:2024 in the bar), results sorted by document date; with a filter active, the side list only shows the tags and collections that contain its documents, with matching counts
+
+## [0.11.0](https://github.com/erwanyves/papier/releases/tag/v0.11.0) – 2026-12-10
+
+Convert a tag into a collection and a collection into a tag (Manage tags / Manage collections, or right-click in the list), with a preview before confirming
+
+## [0.10.1](https://github.com/erwanyves/papier/releases/tag/v0.10.1) – 2026-12-10
+
+Clear button (×) at the end of the search field
+
+## [0.10.0](https://github.com/erwanyves/papier/releases/tag/v0.10.0) – 2026-12-09
+
+New look inspired by the ArtCraft apps: light or dark theme following the desktop (choice in Preferences › Appearance), Inter font, new squirrel logo
+
+## [0.9.0](https://github.com/erwanyves/papier/releases/tag/v0.9.0) – 2026-12-06
+
+5-language interface (English, French, German, Spanish, Italian) following the system language, with a choice in Preferences
+
+## [0.8.2](https://github.com/erwanyves/papier/releases/tag/v0.8.2) – 2026-12-06
+
+Interface in 5 languages (English, French, German, Spanish, Italian) following the system language, with a choice in Preferences; README in English
+
+## [0.8.1](https://github.com/erwanyves/papier/releases/tag/v0.8.1) – 2026-12-06
+
+Help updated (collections, merging, search, reference copy) and version history in the window
+
+## [0.8.0](https://github.com/erwanyves/papier/releases/tag/v0.8.0) – 2026-12-06
+
+OCR section in the Preferences: Tesseract detection, download, re-reading of all documents, new version alert; watched folder removed; README updated
+
+## [0.7.2](https://github.com/erwanyves/papier/releases/tag/v0.7.2) – 2026-12-06
+
+Tooltip with the full title and the tags when hovering over a document
+
+## [0.7.1](https://github.com/erwanyves/papier/releases/tag/v0.7.1) – 2026-12-06
+
+Fixed the beep when typing at the first launch after an update
+
+## [0.7.0](https://github.com/erwanyves/papier/releases/tag/v0.7.0) – 2026-12-06
+
+Merging documents (right-click on a selection, order set by dragging), moving pages by dragging in the page column
+
+## [0.6.6](https://github.com/erwanyves/papier/releases/tag/v0.6.6) – 2026-12-06
+
+Filter checkbox in the page thumbnails: only shows the pages found by the search
+
+## [0.6.5](https://github.com/erwanyves/papier/releases/tag/v0.6.5) – 2026-12-06
+
+Synchronization: the progress shows the files to copy and those moved to the trash; new “Empty the trash of the reference location” button in the settings
+
+## [0.6.4](https://github.com/erwanyves/papier/releases/tag/v0.6.4) – 2026-12-05
+
+More compact left panel, the document list gets more room
+
+## [0.6.3](https://github.com/erwanyves/papier/releases/tag/v0.6.3) – 2026-12-05
+
+Advanced search in a floating window, the document list keeps its full height
+
+## [0.6.2](https://github.com/erwanyves/papier/releases/tag/v0.6.2) – 2026-12-04
+
+Multiple selection for collections and tags
+
+## [0.6.1](https://github.com/erwanyves/papier/releases/tag/v0.6.1) – 2026-12-04
+
+Right-click to delete documents or pages, and multiple selection (Ctrl/Shift)
+
+## [0.6.0](https://github.com/erwanyves/papier/releases/tag/v0.6.0) – 2026-12-04
+
+Document collections (right-click, tab, @collection search) and display fixes
+
+## [0.5.0](https://github.com/erwanyves/papier/releases/tag/v0.5.0) – 2026-12-04
+
+Import progress bar and keeping of the originals, with export in the native format
+
+## [0.4.2](https://github.com/erwanyves/papier/releases/tag/v0.4.2) – 2026-12-03
+
+Tab between the document and page columns
+
+## [0.4.1](https://github.com/erwanyves/papier/releases/tag/v0.4.1) – 2026-12-03
+
+Tab between columns, PDF drag and drop
+
+## [0.4.0](https://github.com/erwanyves/papier/releases/tag/v0.4.0) – 2026-12-03
+
+Keyboard navigation between documents and pages (arrows + Tab), dragging out as PDF
+
+## [0.3.6](https://github.com/erwanyves/papier/releases/tag/v0.3.6) – 2026-12-02
+
+Drag and drop as PDF out of the application
+
+## [0.3.5](https://github.com/erwanyves/papier/releases/tag/v0.3.5) – 2026-12-02
+
+Several users on the same database
+
+## [0.3.4](https://github.com/erwanyves/papier/releases/tag/v0.3.4) – 2026-12-02
+
+Reference database added
+
+## [0.3.3](https://github.com/erwanyves/papier/releases/tag/v0.3.3) – 2026-12-01
+
+Deleting a sheet in edit mode
+
+## [0.3.2](https://github.com/erwanyves/papier/releases/tag/v0.3.2) – 2026-12-01
+
+Deleting in edit mode
+
+## [0.3.1](https://github.com/erwanyves/papier/releases/tag/v0.3.1) – 2026-11-30
+
+Better readability of the tags
+
+## [0.3.0](https://github.com/erwanyves/papier/releases/tag/v0.3.0) – 2026-11-30
+
+Advanced search, tag management, opening on the mouse's screen
+
+## [0.2.0](https://github.com/erwanyves/papier/releases/tag/v0.2.0) – 2026-11-29
+
+Display of the selected keywords
+
+## [0.1.3](https://github.com/erwanyves/papier/releases/tag/v0.1.3) – 2026-11-29
+
+Search words highlighted in the page and the thumbnails
+
+## [0.1.2](https://github.com/erwanyves/papier/releases/tag/v0.1.2) – 2026-11-29
+
+First release with the Papier publishing tool
+
+## [0.1.1](https://github.com/erwanyves/papier/releases/tag/v0.1.1) – 2026-11-29
+
+First public version
+
+## [0.1.0](https://github.com/erwanyves/papier/releases/tag/v0.1.0) – 2026-11-29
+
+First version

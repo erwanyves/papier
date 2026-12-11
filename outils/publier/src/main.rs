@@ -244,6 +244,74 @@ fn with_history_entry(text: &str, version: Version, label: &str) -> String {
     out
 }
 
+/// Historique des versions en anglais, affiché sur GitHub (généré depuis historique.txt).
+const CHANGELOG_FILE: &str = "CHANGELOG.md";
+const REPO_URL: &str = "https://github.com/erwanyves/papier";
+
+/// Libellé anglais d'une ligne d'historique (« en: … »), sinon le libellé sans langue.
+fn english_label(fields: &str) -> &str {
+    let mut plain = None;
+    for field in fields.split('\t').map(str::trim).filter(|f| !f.is_empty()) {
+        match field.split_once(": ") {
+            Some(("en", text)) => return text.trim(),
+            Some((code, _)) if matches!(code, "fr" | "de" | "es" | "it") => {}
+            _ => plain = plain.or(Some(field)),
+        }
+    }
+    plain.unwrap_or("")
+}
+
+/// CHANGELOG.md : une section par version (la plus récente en tête), libellé anglais,
+/// lien vers la Release et date de publication quand elle est connue.
+fn changelog(history: &str, dates: &HashMap<String, String>) -> String {
+    let mut out = format!(
+        "# Changelog\n\nAll versions of Papier, newest first. Installers are on the [Releases]({REPO_URL}/releases) page.\n\n\
+         <!-- Generated from historique.txt by \"Publier Papier\" (or publier.bat) at each release: do not edit by hand. -->\n"
+    );
+    for line in history.lines() {
+        let Some((version, fields)) = line.split_once('\t') else { continue };
+        let version = version.trim();
+        if version.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("\n## [{version}]({REPO_URL}/releases/tag/v{version})"));
+        if let Some(date) = dates.get(version) {
+            out.push_str(&format!(" \u{2013} {date}"));
+        }
+        out.push_str(&format!("\n\n{}\n", english_label(fields)));
+    }
+    out
+}
+
+/// Date (AAAA-MM-JJ) de chaque tag de version, sans le « v ».
+fn tag_dates(root: &Path) -> HashMap<String, String> {
+    run(root, "git", &["for-each-ref", "refs/tags/v*", "--format=%(refname:short) %(creatordate:short)"])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once(' '))
+        .map(|(tag, date)| (tag.trim_start_matches('v').to_string(), date.trim().to_string()))
+        .collect()
+}
+
+/// Date du jour (UTC), AAAA-MM-JJ.
+fn today() -> String {
+    let days = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() / 86_400)
+        .unwrap_or(0) as i64;
+    // Jours depuis 1970 → date civile (algorithme de H. Hinnant).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 fn publish(root: PathBuf, version: Version, label: String, systems: Systems, tx: Sender<Message>, ctx: egui::Context) {
     let send = |m: Message| {
         let _ = tx.send(m);
@@ -285,8 +353,19 @@ fn publish(root: PathBuf, version: Version, label: String, systems: Systems, tx:
         let _ = std::fs::write(root.join("Cargo.toml"), &original);
         return send(Message::Failed(0, format!("Écriture de {HISTORY_FILE} impossible : {e}")));
     }
+    // Le même historique, en anglais, pour GitHub.
+    let changelog_path = root.join(CHANGELOG_FILE);
+    let old_changelog = std::fs::read_to_string(&changelog_path).ok();
+    let history_now = std::fs::read_to_string(&history_path).unwrap_or_default();
+    let mut dates = tag_dates(&root);
+    dates.insert(version.to_string(), today());
+    let _ = std::fs::write(&changelog_path, changelog(&history_now, &dates));
     let restore = || {
         let _ = std::fs::write(root.join("Cargo.toml"), &original);
+        match &old_changelog {
+            Some(text) => { let _ = std::fs::write(&changelog_path, text); }
+            None => { let _ = std::fs::remove_file(&changelog_path); }
+        }
         let _ = run(&root, "git", &["checkout", "--", "Cargo.lock"]);
         match &history {
             Some(text) => { let _ = std::fs::write(&history_path, text); }
@@ -1141,6 +1220,18 @@ mod tests {
         let out = with_history_entry("0.8.1\tAncien\n", Version(0, 9, 0), "  Nouveau   libellé ");
         assert_eq!(out, "0.9.0\tNouveau libellé\n0.8.1\tAncien\n");
     }
+
+    #[test]
+    fn changelog_is_in_english_with_links_and_dates() {
+        let history = "0.9.0\ten: Five languages\tfr: Cinq langues\n0.8.1\tAncien\n\n";
+        let dates = HashMap::from([("0.9.0".to_string(), "2026-12-06".to_string())]);
+        let out = changelog(history, &dates);
+        assert!(out.starts_with("# Changelog\n"));
+        assert!(out.contains("\n## [0.9.0](https://github.com/erwanyves/papier/releases/tag/v0.9.0) \u{2013} 2026-12-06\n\nFive languages\n"), "{out}");
+        assert!(out.contains("\n## [0.8.1](https://github.com/erwanyves/papier/releases/tag/v0.8.1)\n\nAncien\n"), "{out}");
+        assert!(!out.contains("Cinq"));
+        assert_eq!(today().len(), 10);
+    }
 }
 
 #[cfg(test)]
@@ -1189,6 +1280,8 @@ mod publish_tests {
         let log = run(&remote, "git", &["log", "--oneline", "main"]).unwrap();
         assert!(log.contains("Papier 0.1.2"), "{log}");
         assert!(tag_exists(&root, "v0.1.2"));
+        let shown = run(&remote, "git", &["show", "main:CHANGELOG.md"]).unwrap();
+        assert!(shown.contains("## [0.1.2]") && shown.contains("Essai"), "{shown}");
 
         // Relance sans macOS : publication.json, nouveau commit, tag déplacé avec ses notes.
         let before = run(&remote, "git", &["rev-parse", "v0.1.2^{commit}"]).unwrap();

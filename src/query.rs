@@ -16,6 +16,19 @@ use std::cell::OnceCell;
 /// langues de Papier.
 const PERIOD_PREFIXES: [&str; 4] = ["date:", "datum:", "fecha:", "data:"];
 
+/// Préfixes d'une recherche par échéance (`échéance:2027`), sans accents.
+const DEADLINE_PREFIXES: [&str; 5] = ["echeance:", "deadline:", "frist:", "vencimiento:", "scadenza:"];
+
+/// `échéance:2027` → Some(Some(période)) ; `échéance:` seul → Some(None).
+fn deadline_token(word: &str) -> Option<Option<(NaiveDate, NaiveDate)>> {
+    let folded = fold(&word.to_lowercase());
+    let rest = DEADLINE_PREFIXES.iter().find_map(|p| folded.strip_prefix(p))?;
+    if rest.is_empty() {
+        return Some(None);
+    }
+    crate::dates::parse_period(rest).map(Some)
+}
+
 fn period_token(word: &str) -> Option<(NaiveDate, NaiveDate)> {
     let lower = word.to_lowercase();
     let rest = PERIOD_PREFIXES.iter().find_map(|p| lower.strip_prefix(p))?;
@@ -29,6 +42,8 @@ pub enum Node {
     Collection(String),
     /// `date:2024`, `date:2023..2024-06` : date du document dans la période (bornes incluses).
     Period(NaiveDate, NaiveDate),
+    /// `échéance:2027` : échéance dans la période ; `échéance:` seul : une échéance.
+    Deadline(Option<(NaiveDate, NaiveDate)>),
     Not(Box<Node>),
     And(Vec<Node>),
     Or(Vec<Node>),
@@ -40,6 +55,7 @@ enum Token {
     Tag(String),
     Collection(String),
     Period(NaiveDate, NaiveDate),
+    Deadline(Option<(NaiveDate, NaiveDate)>),
     Not,
     Or,
     And,
@@ -153,6 +169,23 @@ fn tokens(input: &str) -> Vec<Token> {
             }
         } else {
             let word = read_word(&mut i);
+            if let Some(range) = deadline_token(&word) {
+                // « échéance: 2027 » (espace après les deux-points).
+                if range.is_none() {
+                    let mut j = i;
+                    while j < chars.len() && chars[j].is_whitespace() {
+                        j += 1;
+                    }
+                    let next = read_word(&mut j);
+                    if let Some(period) = crate::dates::parse_period(&next) {
+                        out.push(Token::Deadline(Some(period)));
+                        i = j;
+                        continue;
+                    }
+                }
+                out.push(Token::Deadline(range));
+                continue;
+            }
             if let Some((from, to)) = period_token(&word) {
                 out.push(Token::Period(from, to));
                 continue;
@@ -250,6 +283,10 @@ impl Parser {
                 self.pos += 1;
                 Some(Node::Period(from, to))
             }
+            Token::Deadline(range) => {
+                self.pos += 1;
+                Some(Node::Deadline(range))
+            }
             Token::Close | Token::Or | Token::And => {
                 self.pos += 1;
                 None
@@ -316,6 +353,11 @@ impl Node {
                 let date = *date.get_or_init(|| doc.reference_date());
                 *from <= date && date <= *to
             }
+            Node::Deadline(range) => match (doc.deadline.date, range) {
+                (Some(deadline), Some((from, to))) => *from <= deadline && deadline <= *to,
+                (Some(_), None) => true,
+                (None, _) => false,
+            },
             Node::Not(inner) => !inner.eval(text, doc, date),
             Node::And(parts) => parts.iter().all(|p| p.eval(text, doc, date)),
             Node::Or(parts) => parts.iter().any(|p| p.eval(text, doc, date)),
@@ -326,7 +368,7 @@ impl Node {
         match self {
             Node::Text(text) => out.extend(normalize(text).split(' ').filter(|w| !w.is_empty()).map(str::to_string)),
             Node::And(parts) | Node::Or(parts) => parts.iter().for_each(|p| p.positive_terms(out)),
-            Node::Tag(_) | Node::Collection(_) | Node::Period(..) | Node::Not(_) => {}
+            Node::Tag(_) | Node::Collection(_) | Node::Period(..) | Node::Deadline(_) | Node::Not(_) => {}
         }
     }
 }
@@ -342,6 +384,19 @@ impl Query {
             match node {
                 Node::Period(..) => true,
                 Node::Not(inner) => walk(inner),
+                Node::And(parts) | Node::Or(parts) => parts.iter().any(walk),
+                _ => false,
+            }
+        }
+        self.root.as_ref().is_some_and(walk)
+    }
+
+    /// La recherche porte sur les échéances (`échéance:…`).
+    pub fn has_deadline(&self) -> bool {
+        fn walk(node: &Node) -> bool {
+            match node {
+                Node::Deadline(_) => true,
+                Node::Not(_) => false,
                 Node::And(parts) | Node::Or(parts) => parts.iter().any(walk),
                 _ => false,
             }
@@ -454,6 +509,22 @@ pub struct FilterCache {
     results: Vec<(u64, Vec<usize>)>,
 }
 
+/// Documents montrés dans la liste, en plus de la recherche et des filtres.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ListView {
+    #[default]
+    All,
+    /// « À classer » : ni étiquette ni collection.
+    Unfiled,
+    /// « Échéances » : documents qui ont une échéance, de la plus proche à la plus lointaine.
+    Deadlines,
+}
+
+/// La liste est triée par échéance (vue « Échéances » ou recherche `échéance:`).
+pub fn sorted_by_deadline(search: &str, view: ListView) -> bool {
+    view == ListView::Deadlines || parse(search).has_deadline()
+}
+
 /// Document « à classer » : ni étiquette ni collection.
 pub fn is_unfiled(doc: &Document) -> bool {
     doc.tags.is_empty() && doc.collections.is_empty()
@@ -470,6 +541,7 @@ fn signature(doc: &Document) -> u64 {
     doc.id.hash(&mut h);
     doc.title.hash(&mut h);
     doc.date_choice.hash(&mut h);
+    doc.deadline.hash(&mut h);
     doc.created_at.hash(&mut h);
     for tag in &doc.tags {
         tag.id.hash(&mut h);
@@ -504,7 +576,7 @@ impl FilterCache {
         search: &str,
         tag: Option<&str>,
         collection: Option<&str>,
-        unfiled: bool,
+        view: ListView,
     ) -> &[usize] {
         use std::hash::{Hash, Hasher};
         let signatures: Vec<u64> = docs.iter().map(signature).collect();
@@ -512,7 +584,7 @@ impl FilterCache {
         search.hash(&mut h);
         tag.hash(&mut h);
         collection.hash(&mut h);
-        unfiled.hash(&mut h);
+        view.hash(&mut h);
         signatures.hash(&mut h);
         let key = h.finish();
         if let Some(found) = self.results.iter().position(|(k, _)| *k == key) {
@@ -525,7 +597,11 @@ impl FilterCache {
         let mut seen = std::collections::HashSet::new();
         for (i, (doc, &sig)) in docs.iter().zip(&signatures).enumerate() {
             seen.insert(doc.id.as_str());
-            let keep = (!unfiled || is_unfiled(doc))
+            let keep = match view {
+                    ListView::All => true,
+                    ListView::Unfiled => is_unfiled(doc),
+                    ListView::Deadlines => doc.deadline.date.is_some(),
+                }
                 && tag.is_none_or(|id| doc.tags.iter().any(|t| t.id == id))
                 && collection.is_none_or(|id| doc.collections.iter().any(|c| c.id == id))
                 && (query.is_empty() || {
@@ -542,7 +618,10 @@ impl FilterCache {
         self.texts.retain(|id, _| seen.contains(id.as_str()));
         // Recherche par période : du document le plus récent au plus ancien,
         // d'après la date du document (celle que l'on filtre et qu'affiche la carte).
-        if query.has_period() {
+        if view == ListView::Deadlines || query.has_deadline() {
+            // Échéances : de la plus proche (ou la plus dépassée) à la plus lointaine.
+            result.sort_by_key(|&i| docs[i].deadline.date.unwrap_or(NaiveDate::MAX));
+        } else if query.has_period() {
             let mut dated: Vec<(NaiveDate, usize)> = result.iter().map(|&i| (self.reference_date(&docs[i]), i)).collect();
             dated.sort_by(|a, b| b.0.cmp(&a.0));
             result = dated.into_iter().map(|(_, i)| i).collect();
@@ -651,22 +730,22 @@ mod tests {
     fn le_cache_du_filtre_suit_les_changements() {
         let mut docs = vec![doc("facture eau", &["maison"]), doc("contrat emploi", &[])];
         let mut cache = FilterCache::default();
-        assert_eq!(cache.filter(&docs, "facture", None, None, false), &[0]);
-        assert_eq!(cache.filter(&docs, "facture", None, None, false), &[0], "même résultat sans recalcul");
-        assert_eq!(cache.filter(&docs, "", Some("maison"), None, false), &[0]);
-        assert_eq!(cache.filter(&docs, "", None, None, false), &[0, 1]);
+        assert_eq!(cache.filter(&docs, "facture", None, None, ListView::All), &[0]);
+        assert_eq!(cache.filter(&docs, "facture", None, None, ListView::All), &[0], "même résultat sans recalcul");
+        assert_eq!(cache.filter(&docs, "", Some("maison"), None, ListView::All), &[0]);
+        assert_eq!(cache.filter(&docs, "", None, None, ListView::All), &[0, 1]);
         // « À classer » : seulement le document sans étiquette ni collection.
-        assert_eq!(cache.filter(&docs, "", None, None, true), &[1]);
-        assert_eq!(cache.filter(&docs, "facture", None, None, true), &[] as &[usize]);
+        assert_eq!(cache.filter(&docs, "", None, None, ListView::Unfiled), &[1]);
+        assert_eq!(cache.filter(&docs, "facture", None, None, ListView::Unfiled), &[] as &[usize]);
         // Texte relu par l'OCR : le cache doit le voir.
         docs[1].pages[0].ocr = "facture électricité".into();
-        assert_eq!(cache.filter(&docs, "facture", None, None, false), &[0, 1]);
+        assert_eq!(cache.filter(&docs, "facture", None, None, ListView::All), &[0, 1]);
         // Titre modifié.
         docs[0].title = "Relevé".into();
-        assert_eq!(cache.filter(&docs, "relevé", None, None, false), &[0]);
+        assert_eq!(cache.filter(&docs, "relevé", None, None, ListView::All), &[0]);
         // Document supprimé.
         docs.remove(0);
-        assert_eq!(cache.filter(&docs, "facture", None, None, false), &[0]);
+        assert_eq!(cache.filter(&docs, "facture", None, None, ListView::All), &[0]);
     }
 
     #[test]
@@ -721,8 +800,23 @@ mod tests {
             docs.push(d);
         }
         let mut cache = FilterCache::default();
-        assert_eq!(cache.filter(&docs, "date:23..24", None, None, false), &[1, 2, 0]);
-        assert_eq!(cache.filter(&docs, "date: 2024", None, None, false), &[1, 2]);
-        assert_eq!(cache.filter(&docs, "du", None, None, false), &[0, 1, 2], "sans période : ordre d'import");
+        assert_eq!(cache.filter(&docs, "date:23..24", None, None, ListView::All), &[1, 2, 0]);
+        assert_eq!(cache.filter(&docs, "date: 2024", None, None, ListView::All), &[1, 2]);
+        assert_eq!(cache.filter(&docs, "du", None, None, ListView::All), &[0, 1, 2], "sans période : ordre d'import");
+    }
+
+    #[test]
+    fn recherche_et_vue_par_echeance() {
+        let mut docs = vec![doc("passeport", &[]), doc("garantie lave-linge", &[]), doc("facture", &[])];
+        docs[0].deadline.date = NaiveDate::from_ymd_opt(2031, 5, 12);
+        docs[1].deadline.date = NaiveDate::from_ymd_opt(2027, 6, 1);
+        let mut cache = FilterCache::default();
+        assert_eq!(cache.filter(&docs, "", None, None, ListView::Deadlines), &[1, 0]);
+        assert_eq!(cache.filter(&docs, "échéance:2027", None, None, ListView::All), &[1]);
+        assert_eq!(cache.filter(&docs, "echeance: 2031", None, None, ListView::All), &[0]);
+        assert_eq!(cache.filter(&docs, "échéance:", None, None, ListView::All), &[1, 0]);
+        assert_eq!(cache.filter(&docs, "deadline:2027..2031 passeport", None, None, ListView::All), &[0]);
+        assert!(sorted_by_deadline("Scadenza:2027", ListView::All));
+        assert!(!sorted_by_deadline("date:2027", ListView::All));
     }
 }

@@ -72,6 +72,18 @@ impl Store {
         if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='document_date'", [], |row| row.get::<_, usize>(0))? == 0 {
             conn.execute("ALTER TABLE documents ADD COLUMN document_date TEXT NOT NULL DEFAULT ''", [])?;
         }
+        // Échéance ('' = aucune, 'none' = proposition écartée, AAAA-MM-JJ),
+        // libellé, délai de rappel en jours et rappel repoussé jusqu'au.
+        for (column, definition) in [
+            ("deadline", "TEXT NOT NULL DEFAULT ''"),
+            ("deadline_label", "TEXT NOT NULL DEFAULT ''"),
+            ("deadline_notice", "INTEGER NOT NULL DEFAULT 30"),
+            ("deadline_snooze", "TEXT NOT NULL DEFAULT ''"),
+        ] {
+            if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name=?1", [column], |row| row.get::<_, usize>(0))? == 0 {
+                conn.execute(&format!("ALTER TABLE documents ADD COLUMN {column} {definition}"), [])?;
+            }
+        }
         // Identité de la base et compteur de modifications (lieu de référence).
         crate::reference::prepare_database(&conn)?;
         // Vues de lecture pour les applications externes.
@@ -88,7 +100,7 @@ impl Store {
     /// document) : le chargement reste rapide quand la base grossit.
     pub fn documents(&self) -> Result<Vec<Document>> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT id,title,created_at,modified_at,source_pdf,document_date FROM documents ORDER BY created_at DESC",
+            "SELECT id,title,created_at,modified_at,source_pdf,document_date,deadline,deadline_label,deadline_notice,deadline_snooze FROM documents ORDER BY created_at DESC",
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
@@ -98,11 +110,17 @@ impl Store {
                 row.get::<_, String>(3)?,
                 row.get::<_, String>(4)?,
                 row.get::<_, String>(5)?,
+                crate::model::Deadline::from_columns(
+                    &row.get::<_, String>(6)?,
+                    &row.get::<_, String>(7)?,
+                    row.get::<_, i64>(8)?,
+                    &row.get::<_, String>(9)?,
+                ),
             ))
         })?;
         let mut documents = Vec::new();
         for row in rows {
-            let (id, title, created, modified, source_pdf, document_date) = row?;
+            let (id, title, created, modified, source_pdf, document_date, deadline) = row?;
             let created_at = DateTime::parse_from_rfc3339(&created)
                 .map(|d| d.with_timezone(&Utc))
                 .unwrap_or_else(|_| Utc::now());
@@ -119,6 +137,7 @@ impl Store {
                 source_pdf: Some(source_pdf).filter(|value| !value.is_empty()),
                 collections: Vec::new(),
                 date_choice: crate::model::DateChoice::from_column(&document_date),
+                deadline,
             });
         }
         let index: std::collections::HashMap<String, usize> =
@@ -205,8 +224,9 @@ impl Store {
             String::new()
         };
         self.conn.execute(
-            "INSERT INTO documents(id,title,created_at,modified_at,auto_title,source_pdf,document_date) VALUES(?1,?2,?3,?4,?5,?6,?7)
-            ON CONFLICT(id) DO UPDATE SET title=excluded.title, modified_at=excluded.modified_at, auto_title=excluded.auto_title, source_pdf=excluded.source_pdf, document_date=excluded.document_date",
+            "INSERT INTO documents(id,title,created_at,modified_at,auto_title,source_pdf,document_date,deadline,deadline_label,deadline_notice,deadline_snooze) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+            ON CONFLICT(id) DO UPDATE SET title=excluded.title, modified_at=excluded.modified_at, auto_title=excluded.auto_title, source_pdf=excluded.source_pdf, document_date=excluded.document_date,
+                deadline=excluded.deadline, deadline_label=excluded.deadline_label, deadline_notice=excluded.deadline_notice, deadline_snooze=excluded.deadline_snooze",
             params![
                 doc.id,
                 doc.title,
@@ -215,6 +235,10 @@ impl Store {
                 auto_title,
                 doc.source_pdf.as_deref().unwrap_or(""),
                 doc.date_choice.to_column(),
+                doc.deadline.date_column(),
+                doc.deadline.label,
+                doc.deadline.notice_days,
+                doc.deadline.snoozed_until.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default(),
             ],
         )?;
         for (i, page) in doc.pages.iter().enumerate() {
@@ -1308,5 +1332,23 @@ mod merge_tests {
         store.save_document(&doc).unwrap();
         let reopened = Store::open(folder.path().to_path_buf()).unwrap();
         assert_eq!(reopened.documents().unwrap()[0].date_choice, DateChoice::Without);
+    }
+
+    #[test]
+    fn l_echeance_est_gardee() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path().to_path_buf()).unwrap();
+        let mut doc = store.new_document("Passeport").unwrap();
+        assert_eq!(store.documents().unwrap()[0].deadline, crate::model::Deadline::default());
+        doc.deadline.date = chrono::NaiveDate::from_ymd_opt(2030, 5, 12);
+        doc.deadline.label = "à renouveler".into();
+        doc.deadline.notice_days = 90;
+        doc.deadline.snoozed_until = chrono::NaiveDate::from_ymd_opt(2030, 3, 1);
+        store.save_document(&doc).unwrap();
+        let reopened = Store::open(folder.path().to_path_buf()).unwrap();
+        assert_eq!(reopened.documents().unwrap()[0].deadline, doc.deadline);
+        doc.deadline = crate::model::Deadline { proposal_dismissed: true, ..Default::default() };
+        store.save_document(&doc).unwrap();
+        assert_eq!(store.documents().unwrap()[0].deadline, doc.deadline);
     }
 }

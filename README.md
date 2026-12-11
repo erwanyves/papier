@@ -4,6 +4,8 @@ Desktop application for filing scanned documents (Windows, macOS, Linux). Built 
 
 The interface is available in English, French, German, Spanish and Italian (see [Languages](#languages)).
 
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+
 ## Install
 
 Download the installer for your system from the repository's **Releases** page:
@@ -60,6 +62,8 @@ publier.bat 0.2.0 "What changes"
 ```
 
 The script sets the version in `Cargo.toml`, adds the line to `historique.txt`, runs the tests, then pushes the code and the tag. If `historique.txt` already holds a translated line for that version, it is kept as is. GitHub Actions builds the signed installers for the three systems and publishes the Release with `latest.json`.
+
+`CHANGELOG.md` is generated from `historique.txt` (English labels) at each publication, by `publier.bat` and by “Publier Papier”: do not edit it by hand. The Release text on GitHub is the same English label; the `Release notes` workflow copies the labels into the notes of the Releases already published whenever `historique.txt` changes on `main`.
 
 ## Updates
 

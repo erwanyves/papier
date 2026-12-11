@@ -39,7 +39,7 @@ echo https://github.com/erwanyves/papier/actions
 start "" https://github.com/erwanyves/papier/actions
 goto fin
 :annuler
-git checkout -- Cargo.toml Cargo.lock historique.txt 2>nul
+git checkout -- Cargo.toml Cargo.lock historique.txt CHANGELOG.md 2>nul
 :echec
 echo.
 echo *** ECHEC : rien n'a ete publie. ***

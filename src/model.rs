@@ -21,6 +21,97 @@ pub struct Document {
     /// Date du document : lue dans le texte, sauf si elle a été choisie à la main.
     #[serde(default)]
     pub date_choice: DateChoice,
+    /// Échéance (fin de garantie, renouvellement…) et son rappel.
+    #[serde(default)]
+    pub deadline: Deadline,
+}
+
+/// Délai de rappel par défaut avant une échéance, en jours.
+pub const DEFAULT_NOTICE_DAYS: u32 = 30;
+
+/// Délais de rappel proposés, en jours.
+pub const NOTICE_CHOICES: [u32; 7] = [7, 14, 30, 60, 90, 180, 365];
+
+/// Échéance d'un document : date qui compte (fin de garantie, expiration
+/// d'une pièce d'identité, renouvellement d'un contrat…) et son rappel.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Deadline {
+    /// Date de l'échéance (aucune : pas d'échéance).
+    pub date: Option<chrono::NaiveDate>,
+    /// Libellé facultatif (« fin de garantie », « à renouveler »).
+    pub label: String,
+    /// Le rappel commence ce nombre de jours avant l'échéance.
+    pub notice_days: u32,
+    /// Rappel repoussé : pas de bandeau au lancement avant cette date.
+    pub snoozed_until: Option<chrono::NaiveDate>,
+    /// L'échéance trouvée dans le texte a été écartée : ne plus la proposer.
+    pub proposal_dismissed: bool,
+}
+
+impl Default for Deadline {
+    fn default() -> Self {
+        Self { date: None, label: String::new(), notice_days: DEFAULT_NOTICE_DAYS, snoozed_until: None, proposal_dismissed: false }
+    }
+}
+
+/// Où en est une échéance par rapport à aujourd'hui.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeadlineState {
+    /// Plus tard que le délai de rappel.
+    Later,
+    /// Dans le délai de rappel (ou le jour même).
+    Soon,
+    /// Dépassée.
+    Passed,
+}
+
+impl Deadline {
+    /// Valeur de la colonne `documents.deadline` : '' (aucune), 'none'
+    /// (proposition écartée) ou 'AAAA-MM-JJ'.
+    pub fn date_column(&self) -> String {
+        match self.date {
+            Some(date) => date.format("%Y-%m-%d").to_string(),
+            None if self.proposal_dismissed => "none".into(),
+            None => String::new(),
+        }
+    }
+
+    pub fn from_columns(date: &str, label: &str, notice_days: i64, snoozed: &str) -> Self {
+        let parse = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+        Self {
+            date: parse(date),
+            label: label.to_string(),
+            notice_days: u32::try_from(notice_days).unwrap_or(DEFAULT_NOTICE_DAYS),
+            snoozed_until: parse(snoozed),
+            proposal_dismissed: date == "none",
+        }
+    }
+
+    /// Premier jour du rappel.
+    pub fn reminder_start(&self) -> Option<chrono::NaiveDate> {
+        self.date.map(|date| date - chrono::Duration::days(i64::from(self.notice_days)))
+    }
+
+    pub fn state(&self, today: chrono::NaiveDate) -> Option<DeadlineState> {
+        let date = self.date?;
+        Some(if date < today {
+            DeadlineState::Passed
+        } else if self.reminder_start().is_some_and(|start| start <= today) {
+            DeadlineState::Soon
+        } else {
+            DeadlineState::Later
+        })
+    }
+
+    /// Le rappel est en cours (échéance proche ou dépassée).
+    pub fn is_due(&self, today: chrono::NaiveDate) -> bool {
+        matches!(self.state(today), Some(DeadlineState::Soon | DeadlineState::Passed))
+    }
+
+    /// À signaler au lancement : rappel en cours et pas repoussé.
+    pub fn should_remind(&self, today: chrono::NaiveDate) -> bool {
+        self.is_due(today) && self.snoozed_until.is_none_or(|until| until <= today)
+    }
 }
 
 /// Date d'un document (celle du papier, pas celle de l'import).
@@ -94,7 +185,19 @@ impl Document {
             source_pdf: None,
             collections: Vec::new(),
             date_choice: DateChoice::Auto,
+            deadline: Deadline::default(),
         }
+    }
+
+    /// Échéance trouvée dans le texte, à proposer : seulement si le document
+    /// n'en a pas et que la proposition n'a pas été écartée.
+    pub fn deadline_proposal(&self) -> Option<chrono::NaiveDate> {
+        if self.deadline.date.is_some() || self.deadline.proposal_dismissed {
+            return None;
+        }
+        let today = Local::now().date_naive();
+        let after = self.document_date().map_or(today, |date| date.max(today));
+        crate::dates::detect_deadline(self.pages.iter().map(|p| p.ocr.as_str()), after)
     }
 
     /// Date du document : choisie à la main, ou trouvée dans le texte.

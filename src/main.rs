@@ -11,6 +11,17 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use store::Store;
 use papier::t;
+/// Fenêtre « Échéance » en cours de saisie.
+#[derive(Clone)]
+pub struct DeadlineDraft {
+    pub document: String,
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub label: String,
+    pub notice_days: u32,
+}
+
 /// Import en attente : certains fichiers sont déjà dans la base.
 pub struct DuplicateChoice {
     pub files: Vec<PathBuf>,
@@ -211,7 +222,7 @@ pub struct Papier {
     /// Fenêtre « Date du document » : document, année, mois, jour.
     pub date_editor: Option<(String, i32, u32, u32)>,
     /// Recherche et filtres déjà pris en compte pour le document affiché.
-    pub filter_seen: (String, Option<String>, Option<String>, bool),
+    pub filter_seen: (String, Option<String>, Option<String>, papier::query::ListView),
     /// Document dont on choisit les collections (clic droit ou fiche).
     pub collection_target: Option<String>,
     pub collection_management: bool,
@@ -310,8 +321,18 @@ pub struct Papier {
     /// Fichiers à importer dont certains sont déjà dans la base : en attente
     /// du choix « importer quand même », « seulement les nouveaux », « annuler ».
     pub duplicate_choice: Option<DuplicateChoice>,
-    /// Liste limitée aux documents « à classer » (sans étiquette ni collection).
-    pub unfiled_only: bool,
+    /// Liste limitée aux documents « à classer » ou aux échéances.
+    pub list_view: papier::query::ListView,
+    /// Fenêtre « Échéance » : document, date (jour, mois, année), libellé, délai.
+    pub deadline_editor: Option<DeadlineDraft>,
+    /// Bandeau des rappels d'échéance fermé pour cette session.
+    pub deadline_banner_closed: bool,
+    /// Fenêtres de choix des étiquettes / collections : premières lettres tapées.
+    pub choice_filter: String,
+    /// Étiquette ou collection renommée sur place (double-clic) : identifiant, nouveau nom.
+    pub choice_rename: Option<(String, String)>,
+    /// Onglets Étiquettes / Collections du panneau de gauche : filtre tapé.
+    pub side_list_filter: String,
     /// Déplacement de la base : destination à confirmer, progression, erreur.
     pub storage_move_target: Option<PathBuf>,
     pub storage_switch_target: Option<PathBuf>,
@@ -631,7 +652,12 @@ impl Papier {
             backup_active: reference_settings.sauvegarde.active,
             backup_keep: reference_settings.sauvegarde.garder,
             duplicate_choice: None,
-            unfiled_only: false,
+            list_view: papier::query::ListView::All,
+            deadline_editor: None,
+            deadline_banner_closed: false,
+            choice_filter: String::new(),
+            choice_rename: None,
+            side_list_filter: String::new(),
             storage_move_target: None,
             storage_switch_target: None,
             storage_progress: None,
@@ -1543,6 +1569,59 @@ impl Papier {
     pub fn invalidate(&mut self, id: &str) {
         self.textures.retain(|key, _| !key.starts_with(id));
     }
+    /// Renomme une étiquette (même nom qu'une autre : les deux sont fusionnées).
+    pub fn rename_tag(&mut self, id: &str, name: &str) {
+        let Some(tag) = self.tags.iter().find(|t| t.id == id).cloned() else { return };
+        let name = name.trim();
+        if name.is_empty() || name == tag.name {
+            return;
+        }
+        let merging = self.tags.iter().any(|t| t.id != id && t.name.to_lowercase() == name.to_lowercase());
+        match self.store.update_tag(id, name, &tag.color) {
+            Ok(_) => {
+                self.notify(
+                    if merging {
+                        t!("Tag merged with the existing “{name}”.", name = name)
+                    } else {
+                        t!("Tag “{name}” changed.", name = name)
+                    },
+                    false,
+                );
+                self.reload_tags();
+            }
+            Err(error) => self.notify(t!("Could not change: {error}", error = error), true),
+        }
+    }
+
+    /// Renomme une collection (un nom déjà pris est refusé).
+    pub fn rename_collection(&mut self, id: &str, name: &str) {
+        let Some(collection) = self.collections.iter().find(|c| c.id == id).cloned() else { return };
+        let name = name.trim();
+        if name.is_empty() || name == collection.name {
+            return;
+        }
+        match self.store.update_collection(id, name, &collection.color) {
+            Ok(()) => {
+                self.notify(t!("Collection “{name}” changed.", name = name), false);
+                self.reload_collections();
+            }
+            Err(error) => self.notify(t!("Could not change: {error}", error = error), true),
+        }
+    }
+
+    /// Change l'échéance d'un document et l'enregistre.
+    pub fn update_deadline(&mut self, id: &str, change: impl FnOnce(&mut model::Deadline)) {
+        let Some(doc) = self.documents.iter_mut().find(|d| d.id == id) else {
+            return;
+        };
+        change(&mut doc.deadline);
+        doc.modified_at = chrono::Utc::now();
+        let result = self.store.save_document(doc).map_err(|e| e.to_string());
+        if let Err(e) = result {
+            self.notify(e, true);
+        }
+    }
+
     pub fn persist_selected(&mut self) {
         if let Some(doc) = self.selected_doc() {
             let result = self.store.save_document(doc).map_err(|e| e.to_string());
@@ -1633,7 +1712,7 @@ impl Papier {
                 &self.full_search(),
                 self.tag_filter.as_deref(),
                 self.collection_filter.as_deref(),
-                self.unfiled_only,
+                self.list_view,
             )
             .iter()
             .any(|&i| self.documents[i].id == id);
@@ -1643,7 +1722,7 @@ impl Papier {
             self.date_to.clear();
             self.tag_filter = None;
             self.collection_filter = None;
-            self.unfiled_only = false;
+            self.list_view = papier::query::ListView::All;
         }
         self.side_tab = SideTab::Documents;
         self.selected = Some(id.to_string());
