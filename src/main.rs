@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{dates, duplicates, i18n, model, office, ocr_reread, orientation, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{dates, duplicates, retention, i18n, model, office, ocr_reread, orientation, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -28,6 +28,21 @@ pub struct DuplicateChoice {
     /// Ajout de pages au document affiché (sinon : nouveaux documents).
     pub append: bool,
     pub duplicates: Vec<papier::fingerprint::Duplicate>,
+}
+
+/// Fenêtre « Peut être jeté » : document affiché et bilan. Rien n'est
+/// supprimé sans confirmation, document par document.
+#[derive(Default)]
+pub struct DiscardReview {
+    pub modal: bool,
+    /// Document affiché (sinon le premier de la liste).
+    pub selected: Option<String>,
+    /// Page affichée.
+    pub page: usize,
+    /// La suppression du document affiché attend la confirmation.
+    pub confirm: bool,
+    pub deleted: usize,
+    pub kept: usize,
 }
 
 /// Recherche des doublons dans toute la base : avancement, paires trouvées
@@ -348,6 +363,14 @@ pub struct Papier {
     pub orientation_rereading: Option<(usize, usize)>,
     /// Fenêtre « Doublons » (recherche dans toute la base).
     pub duplicates: DuplicateSearch,
+    /// Fenêtre « Peut être jeté » (durées de conservation dépassées).
+    pub discard: DiscardReview,
+    /// Documents dont la durée de conservation est dépassée (calcul en cache).
+    pub discard_cache: papier::retention::CandidateCache,
+    /// Durée de conservation de l'étiquette en cours de modification.
+    pub tag_edit_retention: papier::retention::Retention,
+    /// Durées habituelles décochées dans « Gérer les étiquettes » (id d'étiquette).
+    pub usual_retention_unchecked: HashSet<String>,
     egui_context: egui::Context,
     watch_commands: Sender<watch_import::WatchCommand>,
     watch_events: Receiver<watch_import::WatchEvent>,
@@ -689,6 +712,10 @@ impl Papier {
             orientation_cancel: None,
             orientation_rereading: None,
             duplicates: DuplicateSearch::default(),
+            discard: DiscardReview::default(),
+            discard_cache: Default::default(),
+            tag_edit_retention: Default::default(),
+            usual_retention_unchecked: HashSet::new(),
             egui_context: cc.egui_ctx.clone(),
             watch_commands,
             watch_events,
@@ -1382,6 +1409,111 @@ impl Papier {
         self.duplicates.pages = [0, 0];
         self.duplicates.confirm = None;
         self.notify(t!("“{title}” deleted.", title = gone.title), false);
+    }
+
+    /// Documents dont la durée de conservation est dépassée aujourd'hui.
+    pub fn discard_candidates(&mut self) -> Vec<papier::retention::Candidate> {
+        let today = chrono::Local::now().date_naive();
+        self.discard_cache.get(&self.documents, today).to_vec()
+    }
+
+    /// Nombre de documents qui peuvent être jetés (lien sous MES DOCUMENTS).
+    pub fn discard_count(&mut self) -> usize {
+        let today = chrono::Local::now().date_naive();
+        self.discard_cache.get(&self.documents, today).len()
+    }
+
+    pub fn open_discard_review(&mut self) {
+        self.discard = DiscardReview { modal: true, ..Default::default() };
+    }
+
+    /// Document suivant de la liste « Peut être jeté » après `id` (ou le précédent
+    /// s'il était le dernier), pour garder la place après une décision.
+    fn discard_neighbour(&mut self, id: &str) -> Option<String> {
+        let list = self.discard_candidates();
+        let index = list.iter().position(|c| c.id == id)?;
+        list.get(index + 1).or_else(|| index.checked_sub(1).and_then(|i| list.get(i))).map(|c| c.id.clone())
+    }
+
+    /// Supprime un document dont la durée est dépassée, après confirmation.
+    pub fn delete_expired(&mut self, id: &str) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let Some(gone) = self.documents.iter().find(|doc| doc.id == id).cloned() else { return };
+        let next = self.discard_neighbour(id);
+        if let Err(error) = self.store.delete_document(&gone) {
+            self.notify(t!("The document could not be deleted: {error}", error = error), true);
+            return;
+        }
+        for page in &gone.pages {
+            self.invalidate(&page.id);
+        }
+        self.documents.retain(|doc| doc.id != id);
+        self.multi.retain(|other| other != id);
+        if self.selected.as_deref() == Some(id) {
+            self.selected = self.documents.first().map(|doc| doc.id.clone());
+            self.page_index = 0;
+        }
+        self.discard.deleted += 1;
+        self.discard.selected = next;
+        self.discard.page = 0;
+        self.discard.confirm = false;
+        self.notify(t!("“{title}” deleted.", title = gone.title), false);
+    }
+
+    /// « Le garder » : ce document ne sera plus proposé (`keep`), ou l'inverse.
+    pub fn keep_expired(&mut self, id: &str, keep: bool) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let next = if keep { self.discard_neighbour(id) } else { None };
+        if let Err(error) = self.store.set_retention_keep(id, keep) {
+            self.notify(error.to_string(), true);
+            return;
+        }
+        if let Some(doc) = self.documents.iter_mut().find(|doc| doc.id == id) {
+            doc.retention_keep = keep;
+        }
+        if keep {
+            self.discard.kept += 1;
+            self.discard.selected = next;
+            self.discard.page = 0;
+            self.discard.confirm = false;
+        }
+    }
+
+    /// Documents gardés à la main : de nouveau proposés.
+    pub fn forget_retention_keeps(&mut self) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        match self.store.forget_retention_keeps() {
+            Ok(count) => {
+                for doc in &mut self.documents {
+                    doc.retention_keep = false;
+                }
+                self.notify(t!("{count} document(s) will be proposed again.", count = count), false);
+            }
+            Err(error) => self.notify(error.to_string(), true),
+        }
+    }
+
+    /// Durée de conservation d'une étiquette (et de ses documents affichés).
+    pub fn set_tag_retention(&mut self, id: &str, retention: papier::retention::Retention) -> bool {
+        if let Err(error) = self.store.set_tag_retention(id, &retention) {
+            self.notify(t!("Could not change: {error}", error = error), true);
+            return false;
+        }
+        for tag in self.tags.iter_mut().filter(|t| t.id == id) {
+            tag.retention = retention;
+        }
+        for doc in &mut self.documents {
+            for tag in doc.tags.iter_mut().filter(|t| t.id == id) {
+                tag.retention = retention;
+            }
+        }
+        true
     }
 
     pub fn cancel_orientation_check(&mut self) {

@@ -5608,3 +5608,288 @@ fr: La numérisation Windows n'a pas abouti : {details}
 de: Der Windows-Scan ist fehlgeschlagen: {details}
 es: El escaneo de Windows no se completó: {details}
 it: La scansione di Windows non è riuscita: {details}
+
+# src/retention.rs
+en: 1 year
+fr: 1 an
+de: 1 Jahr
+es: 1 año
+it: 1 anno
+
+en: {count} years
+fr: {count} ans
+de: {count} Jahre
+es: {count} años
+it: {count} anni
+
+en: {count} months
+fr: {count} mois
+de: {count} Monate
+es: {count} meses
+it: {count} mesi
+
+en: keep forever
+fr: garder pour toujours
+de: für immer aufbewahren
+es: conservar para siempre
+it: conservare per sempre
+
+en: keep until the deadline
+fr: garder jusqu'à l'échéance
+de: bis zur Frist aufbewahren
+es: conservar hasta el vencimiento
+it: conservare fino alla scadenza
+
+en: keep {duration} after the deadline
+fr: garder {duration} après l'échéance
+de: {duration} nach der Frist aufbewahren
+es: conservar {duration} después del vencimiento
+it: conservare {duration} dopo la scadenza
+
+en: keep {duration}
+fr: garder {duration}
+de: {duration} aufbewahren
+es: conservar {duration}
+it: conservare {duration}
+
+# src/main.rs (0.20.0)
+en: {count} document(s) will be proposed again.
+fr: {count} document(s) seront de nouveau proposé(s).
+de: {count} Dokument(e) werden wieder vorgeschlagen.
+es: {count} documento(s) se propondrán de nuevo.
+it: {count} documento/i saranno di nuovo proposti.
+
+# src/ui.rs (0.20.0, durées de conservation)
+en: · to discard: {count}
+fr: · à jeter : {count}
+de: · zu entsorgen: {count}
+es: · para desechar: {count}
+it: · da scartare: {count}
+
+en: Documents kept longer than the retention period of their tags. Click to review them one by one.
+fr: Documents gardés plus longtemps que la durée de conservation de leurs étiquettes. Cliquer pour les passer en revue un par un.
+de: Dokumente, die länger als die Aufbewahrungsdauer ihrer Etiketten aufbewahrt werden. Klicken, um sie einzeln durchzugehen.
+es: Documentos conservados más tiempo que el plazo de conservación de sus etiquetas. Haz clic para revisarlos uno a uno.
+it: Documenti conservati più a lungo della durata di conservazione delle loro etichette. Clic per esaminarli uno alla volta.
+
+en: Kept by choice: never proposed in “Can be discarded”.
+fr: Gardé par choix : jamais proposé dans « Peut être jeté ».
+de: Bewusst behalten: nie unter „Kann entsorgt werden“ vorgeschlagen.
+es: Conservado a propósito: nunca se propone en «Se puede desechar».
+it: Conservato per scelta: mai proposto in «Si può scartare».
+
+en: To keep until {date} ({tag}: {rule}).
+fr: À garder jusqu'au {date} ({tag} : {rule}).
+de: Aufbewahren bis {date} ({tag}: {rule}).
+es: Conservar hasta el {date} ({tag}: {rule}).
+it: Da conservare fino al {date} ({tag}: {rule}).
+
+en: forever
+fr: toujours
+de: für immer
+es: para siempre
+it: per sempre
+
+en: until the deadline
+fr: jusqu'à l'échéance
+de: bis zur Frist
+es: hasta el vencimiento
+it: fino alla scadenza
+
+en: RETENTION PERIOD
+fr: DURÉE DE CONSERVATION
+de: AUFBEWAHRUNGSDAUER
+es: PLAZO DE CONSERVACIÓN
+it: DURATA DI CONSERVAZIONE
+
+en: Keep
+fr: Garder
+de: Aufbewahren:
+es: Conservar
+it: Conservare
+
+en: after
+fr: après
+de: nach
+es: después de
+it: dopo
+
+en: the deadline
+fr: l'échéance
+de: der Frist
+es: el vencimiento
+it: la scadenza
+
+en: the document date
+fr: la date du document
+de: dem Dokumentdatum
+es: la fecha del documento
+it: la data del documento
+
+en: Documents with this tag are kept forever.
+fr: Les documents qui portent cette étiquette sont gardés pour toujours.
+de: Dokumente mit diesem Etikett werden für immer aufbewahrt.
+es: Los documentos con esta etiqueta se conservan para siempre.
+it: I documenti con questa etichetta sono conservati per sempre.
+
+en: Proposed in “Can be discarded” once their deadline has passed. Documents with no deadline are kept.
+fr: Proposés dans « Peut être jeté » une fois leur échéance passée. Les documents sans échéance sont gardés.
+de: Unter „Kann entsorgt werden“ vorgeschlagen, sobald ihre Frist abgelaufen ist. Dokumente ohne Frist werden behalten.
+es: Se proponen en «Se puede desechar» cuando su vencimiento ha pasado. Los documentos sin vencimiento se conservan.
+it: Proposti in «Si può scartare» una volta passata la scadenza. I documenti senza scadenza sono conservati.
+
+en: Proposed in “Can be discarded” {duration} after their deadline. Documents with no deadline are kept.
+fr: Proposés dans « Peut être jeté » {duration} après leur échéance. Les documents sans échéance sont gardés.
+de: Unter „Kann entsorgt werden“ {duration} nach ihrer Frist vorgeschlagen. Dokumente ohne Frist werden behalten.
+es: Se proponen en «Se puede desechar» {duration} después de su vencimiento. Los documentos sin vencimiento se conservan.
+it: Proposti in «Si può scartare» {duration} dopo la scadenza. I documenti senza scadenza sono conservati.
+
+en: Proposed in “Can be discarded” {duration} after their date (the import date if no date was found).
+fr: Proposés dans « Peut être jeté » {duration} après leur date (la date d'import si aucune date n'a été trouvée).
+de: Unter „Kann entsorgt werden“ {duration} nach ihrem Datum vorgeschlagen (Importdatum, wenn kein Datum gefunden wurde).
+es: Se proponen en «Se puede desechar» {duration} después de su fecha (la de importación si no se encontró ninguna).
+it: Proposti in «Si può scartare» {duration} dopo la loro data (quella di importazione se non è stata trovata alcuna data).
+
+en: Usual period: {rule}.
+fr: Durée habituelle : {rule}.
+de: Übliche Dauer: {rule}.
+es: Plazo habitual: {rule}.
+it: Durata abituale: {rule}.
+
+en: Use it
+fr: L'utiliser
+de: Übernehmen
+es: Usarlo
+it: Usarla
+
+en: USUAL RETENTION PERIODS
+fr: DURÉES DE CONSERVATION HABITUELLES
+de: ÜBLICHE AUFBEWAHRUNGSDAUERN
+es: PLAZOS DE CONSERVACIÓN HABITUALES
+it: DURATE DI CONSERVAZIONE ABITUALI
+
+en: Common periods for these tags. Check those you want; you can change them afterwards with Edit.
+fr: Durées courantes pour ces étiquettes. Cochez celles que vous voulez ; elles restent modifiables avec Modifier.
+de: Übliche Dauern für diese Etiketten. Wählen Sie die gewünschten aus; mit Bearbeiten lassen sie sich später ändern.
+es: Plazos habituales para estas etiquetas. Marca los que quieras; se pueden cambiar después con Editar.
+it: Durate abituali per queste etichette. Spunta quelle che vuoi; restano modificabili con Modifica.
+
+en: Unchecked tags keep their documents forever (no longer proposed).
+fr: Les étiquettes non cochées gardent leurs documents pour toujours (plus proposées).
+de: Nicht ausgewählte Etiketten behalten ihre Dokumente für immer (nicht mehr vorgeschlagen).
+es: Las etiquetas no marcadas conservan sus documentos para siempre (ya no se proponen).
+it: Le etichette non spuntate conservano i loro documenti per sempre (non più proposte).
+
+en: Apply
+fr: Appliquer
+de: Anwenden
+es: Aplicar
+it: Applica
+
+en: Retention period set for {count} tag(s).
+fr: Durée de conservation réglée pour {count} étiquette(s).
+de: Aufbewahrungsdauer für {count} Etikett(en) festgelegt.
+es: Plazo de conservación fijado para {count} etiqueta(s).
+it: Durata di conservazione impostata per {count} etichetta/e.
+
+en: A tag with no retention period keeps its documents forever.
+fr: Une étiquette sans durée de conservation garde ses documents pour toujours.
+de: Ein Etikett ohne Aufbewahrungsdauer behält seine Dokumente für immer.
+es: Una etiqueta sin plazo de conservación conserva sus documentos para siempre.
+it: Un'etichetta senza durata di conservazione conserva i suoi documenti per sempre.
+
+en: Can be discarded…
+fr: Peut être jeté…
+de: Kann entsorgt werden…
+es: Se puede desechar…
+it: Si può scartare…
+
+en: Can be discarded
+fr: Peut être jeté
+de: Kann entsorgt werden
+es: Se puede desechar
+it: Si può scartare
+
+en: Done so far: {deleted} deleted, {kept} kept.
+fr: Fait jusqu'ici : {deleted} supprimé(s), {kept} gardé(s).
+de: Bisher erledigt: {deleted} gelöscht, {kept} behalten.
+es: Hecho hasta ahora: {deleted} eliminado(s), {kept} conservado(s).
+it: Fatto finora: {deleted} eliminato/i, {kept} conservato/i.
+
+en: No tag has a retention period yet. Set one in Manage tags, with Edit.
+fr: Aucune étiquette n'a encore de durée de conservation. Réglez-la dans Gérer les étiquettes, avec Modifier.
+de: Noch kein Etikett hat eine Aufbewahrungsdauer. Legen Sie sie unter Etiketten verwalten mit Bearbeiten fest.
+es: Ninguna etiqueta tiene todavía plazo de conservación. Fíjalo en Gestionar las etiquetas, con Editar.
+it: Nessuna etichetta ha ancora una durata di conservazione. Impostala in Gestisci le etichette, con Modifica.
+
+en: No document has passed the retention period of its tags.
+fr: Aucun document n'a dépassé la durée de conservation de ses étiquettes.
+de: Kein Dokument hat die Aufbewahrungsdauer seiner Etiketten überschritten.
+es: Ningún documento ha superado el plazo de conservación de sus etiquetas.
+it: Nessun documento ha superato la durata di conservazione delle sue etichette.
+
+en: {count} document(s) have passed the retention period of their tags. Nothing is deleted without your agreement, one document at a time.
+fr: {count} document(s) ont dépassé la durée de conservation de leurs étiquettes. Rien n'est supprimé sans votre accord, document par document.
+de: {count} Dokument(e) haben die Aufbewahrungsdauer ihrer Etiketten überschritten. Nichts wird ohne Ihre Zustimmung gelöscht, Dokument für Dokument.
+es: {count} documento(s) han superado el plazo de conservación de sus etiquetas. No se elimina nada sin tu acuerdo, documento por documento.
+it: {count} documento/i hanno superato la durata di conservazione delle loro etichette. Nulla viene eliminato senza il tuo consenso, un documento alla volta.
+
+en: limit passed on {date}
+fr: limite dépassée le {date}
+de: Frist abgelaufen am {date}
+es: límite superado el {date}
+it: limite superato il {date}
+
+en: {tag}: {rule} → until {date}
+fr: {tag} : {rule} → jusqu'au {date}
+de: {tag}: {rule} → bis {date}
+es: {tag}: {rule} → hasta el {date}
+it: {tag}: {rule} → fino al {date}
+
+en: Delete this document? Its pages and original files are deleted.
+fr: Supprimer ce document ? Ses pages et ses fichiers d'origine sont supprimés.
+de: Dieses Dokument löschen? Seine Seiten und Originaldateien werden gelöscht.
+es: ¿Eliminar este documento? Se eliminan sus páginas y sus archivos originales.
+it: Eliminare questo documento? Le sue pagine e i file originali vengono eliminati.
+
+en: Delete this document…
+fr: Supprimer ce document…
+de: Dieses Dokument löschen…
+es: Eliminar este documento…
+it: Elimina questo documento…
+
+en: Keep it
+fr: Le garder
+de: Behalten
+es: Conservarlo
+it: Conservarlo
+
+en: This document will no longer be proposed, even if the retention period changes
+fr: Ce document ne sera plus proposé, même si la durée de conservation change
+de: Dieses Dokument wird nicht mehr vorgeschlagen, auch wenn sich die Aufbewahrungsdauer ändert
+es: Este documento ya no se propondrá, aunque cambie el plazo de conservación
+it: Questo documento non sarà più proposto, anche se la durata di conservazione cambia
+
+en: Manage tags…
+fr: Gérer les étiquettes…
+de: Etiketten verwalten…
+es: Gestionar las etiquetas…
+it: Gestisci le etichette…
+
+en: The retention periods are set in Manage tags
+fr: Les durées de conservation se règlent dans Gérer les étiquettes
+de: Die Aufbewahrungsdauern werden unter Etiketten verwalten festgelegt
+es: Los plazos de conservación se fijan en Gestionar las etiquetas
+it: Le durate di conservazione si impostano in Gestisci le etichette
+
+en: Propose again ({count})
+fr: Reproposer ({count})
+de: Wieder vorschlagen ({count})
+es: Proponer de nuevo ({count})
+it: Riproporre ({count})
+
+en: The documents you chose to keep will be proposed again
+fr: Les documents que vous avez choisi de garder seront de nouveau proposés
+de: Die Dokumente, die Sie behalten wollten, werden wieder vorgeschlagen
+es: Los documentos que decidiste conservar se propondrán de nuevo
+it: I documenti che hai scelto di conservare saranno di nuovo proposti

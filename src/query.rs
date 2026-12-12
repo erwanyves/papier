@@ -29,6 +29,14 @@ fn deadline_token(word: &str) -> Option<Option<(NaiveDate, NaiveDate)>> {
     crate::dates::parse_period(rest).map(Some)
 }
 
+/// Mots de la recherche « peut être jeté » (`à-jeter:`), sans accents.
+const DISCARD_WORDS: [&str; 6] = ["a-jeter:", "jeter:", "discard:", "wegwerfen:", "desechar:", "scartare:"];
+
+fn discard_token(word: &str) -> bool {
+    let folded = fold(&word.to_lowercase());
+    DISCARD_WORDS.contains(&folded.as_str())
+}
+
 fn period_token(word: &str) -> Option<(NaiveDate, NaiveDate)> {
     let lower = word.to_lowercase();
     let rest = PERIOD_PREFIXES.iter().find_map(|p| lower.strip_prefix(p))?;
@@ -44,6 +52,8 @@ pub enum Node {
     Period(NaiveDate, NaiveDate),
     /// `échéance:2027` : échéance dans la période ; `échéance:` seul : une échéance.
     Deadline(Option<(NaiveDate, NaiveDate)>),
+    /// `à-jeter:` : durée de conservation dépassée (voir `retention`).
+    Discard,
     Not(Box<Node>),
     And(Vec<Node>),
     Or(Vec<Node>),
@@ -56,6 +66,7 @@ enum Token {
     Collection(String),
     Period(NaiveDate, NaiveDate),
     Deadline(Option<(NaiveDate, NaiveDate)>),
+    Discard,
     Not,
     Or,
     And,
@@ -169,6 +180,10 @@ fn tokens(input: &str) -> Vec<Token> {
             }
         } else {
             let word = read_word(&mut i);
+            if discard_token(&word) {
+                out.push(Token::Discard);
+                continue;
+            }
             if let Some(range) = deadline_token(&word) {
                 // « échéance: 2027 » (espace après les deux-points).
                 if range.is_none() {
@@ -287,6 +302,10 @@ impl Parser {
                 self.pos += 1;
                 Some(Node::Deadline(range))
             }
+            Token::Discard => {
+                self.pos += 1;
+                Some(Node::Discard)
+            }
             Token::Close | Token::Or | Token::And => {
                 self.pos += 1;
                 None
@@ -358,6 +377,10 @@ impl Node {
                 (Some(_), None) => true,
                 (None, _) => false,
             },
+            Node::Discard => {
+                let today = chrono::Local::now().date_naive();
+                crate::retention::discardable(doc, today, || *date.get_or_init(|| doc.reference_date())).is_some()
+            }
             Node::Not(inner) => !inner.eval(text, doc, date),
             Node::And(parts) => parts.iter().all(|p| p.eval(text, doc, date)),
             Node::Or(parts) => parts.iter().any(|p| p.eval(text, doc, date)),
@@ -368,7 +391,7 @@ impl Node {
         match self {
             Node::Text(text) => out.extend(normalize(text).split(' ').filter(|w| !w.is_empty()).map(str::to_string)),
             Node::And(parts) | Node::Or(parts) => parts.iter().for_each(|p| p.positive_terms(out)),
-            Node::Tag(_) | Node::Collection(_) | Node::Period(..) | Node::Deadline(_) | Node::Not(_) => {}
+            Node::Tag(_) | Node::Collection(_) | Node::Period(..) | Node::Deadline(_) | Node::Discard | Node::Not(_) => {}
         }
     }
 }
@@ -548,9 +571,11 @@ fn signature(doc: &Document) -> u64 {
     doc.date_choice.hash(&mut h);
     doc.deadline.hash(&mut h);
     doc.created_at.hash(&mut h);
+    doc.retention_keep.hash(&mut h);
     for tag in &doc.tags {
         tag.id.hash(&mut h);
         tag.name.hash(&mut h);
+        tag.retention.hash(&mut h);
     }
     for collection in &doc.collections {
         collection.id.hash(&mut h);
@@ -655,7 +680,7 @@ mod tests {
             width: 1,
             height: 1,
         });
-        doc.tags = tags.iter().map(|n| Tag { id: n.to_string(), name: n.to_string(), color: "#000".into() }).collect();
+        doc.tags = tags.iter().map(|n| Tag { id: n.to_string(), name: n.to_string(), color: "#000".into(), retention: Default::default() }).collect();
         doc
     }
 
@@ -812,6 +837,17 @@ mod tests {
         assert_eq!(cache.filter(&docs, "date:23..24", None, None, ListView::All), &[1, 2, 0]);
         assert_eq!(cache.filter(&docs, "date: 2024", None, None, ListView::All), &[1, 2]);
         assert_eq!(cache.filter(&docs, "du", None, None, ListView::All), &[0, 1, 2], "sans période : ordre d'import");
+    }
+
+    #[test]
+    fn recherche_a_jeter() {
+        let mut docs = vec![doc("Avis d'impôt 14/09/2015", &["Impôts"]), doc("Avis d'impôt", &["Diplômes"])];
+        docs[0].tags[0].retention = crate::retention::Retention::new(36, false);
+        let mut cache = FilterCache::default();
+        assert_eq!(cache.filter(&docs, "à-jeter:", None, None, ListView::All), &[0]);
+        assert_eq!(cache.filter(&docs, "-discard:", None, None, ListView::All), &[1]);
+        docs[0].retention_keep = true;
+        assert!(cache.filter(&docs, "jeter:", None, None, ListView::All).is_empty());
     }
 
     #[test]

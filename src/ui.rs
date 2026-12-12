@@ -624,6 +624,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     ocr_reread_window(app, ctx);
     orientation_window(app, ctx);
     duplicates_window(app, ctx);
+    discard_window(app, ctx);
     tesseract_ready_window(app, ctx);
     if !focus {
         advanced_search_window(app, ctx);
@@ -1633,6 +1634,18 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
                 app.collection_filter = None;
             }
         }
+        // Peut être jeté : seulement s'il y en a.
+        let discard = app.discard_count();
+        if discard > 0 {
+            let text = t!("· to discard: {count}", count = discard);
+            if ui
+                .add(egui::Button::new(egui::RichText::new(text).size(10.0).color(colors::warning())).frame(false))
+                .on_hover_text(t!("Documents kept longer than the retention period of their tags. Click to review them one by one."))
+                .clicked()
+            {
+                app.open_discard_review();
+            }
+        }
     });
     space(ui, 8.0);
     egui::ScrollArea::vertical()
@@ -2503,8 +2516,9 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                         t!("Import date: no date found in the text.").to_string(),
                     ),
                 };
+                let keep_hover = retention_hover(&doc);
                 if subtle(ui, &date_text)
-                    .on_hover_text(format!("{date_hover}\n{}\n{}", page_count(doc.pages.len()), t!("Click to change the document date.")))
+                    .on_hover_text(format!("{date_hover}\n{}{keep_hover}\n{}", page_count(doc.pages.len()), t!("Click to change the document date.")))
                     .clicked()
                 {
                     let date = doc.reference_date();
@@ -6388,6 +6402,7 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
     }
     space(ui, 18.0);
     line(ui);
+    usual_retentions(app, ui);
     space(ui, 14.0);
     label(ui, t!("EXISTING TAGS"), 10.0, colors::muted());
     space(ui, 6.0);
@@ -6407,7 +6422,9 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
             let field = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
             space(ui, 6.0);
             color_picker(ui, color);
-            space(ui, 8.0);
+            space(ui, 12.0);
+            retention_editor(ui, &mut app.tag_edit_retention, &tag.name);
+            space(ui, 10.0);
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let mut save = enter;
             let mut cancel = false;
@@ -6419,7 +6436,12 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
                 if let Some((id, name, color)) = app.tag_edit.take() {
                     let merging = app.tags.iter().any(|t| t.id != id && t.name.eq_ignore_ascii_case(name.trim()));
                     match app.store.update_tag(&id, &name, &color) {
-                        Ok(_) => {
+                        Ok(kept) => {
+                            let mut retention = app.tag_edit_retention;
+                            retention.chosen = true;
+                            if let Err(error) = app.store.set_tag_retention(&kept, &retention) {
+                                app.notify(t!("Could not change: {error}", error = error), true);
+                            }
                             app.notify(
                                 if merging {
                                     t!("Tag merged with the existing “{name}”.", name = name.trim())
@@ -6471,6 +6493,7 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
                     }
                     if subtle(ui, t!("Edit")).clicked() {
                         app.tag_edit = Some((tag.id.clone(), tag.name.clone(), tag.color.clone()));
+                        app.tag_edit_retention = tag.retention;
                         app.tag_delete = None;
                         app.tag_convert = None;
                     }
@@ -6485,13 +6508,27 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
                     }
                 });
             });
+            // Durée de conservation, sous le nom (elle chevauchait les boutons).
+            if !tag.retention.is_forever() {
+                ui.horizontal(|ui| {
+                    ui.add_space(18.0);
+                    label(ui, tag.retention.describe(), 11.5, colors::muted());
+                });
+            }
         }
         space(ui, 6.0);
         line(ui);
     }
     space(ui, 14.0);
     muted(ui, t!("Deleting a tag deletes no document. Giving a tag the name of another one merges them."));
+    space(ui, 4.0);
+    muted(ui, t!("A tag with no retention period keeps its documents forever."));
     space(ui, 10.0);
+    if subtle(ui, t!("Can be discarded…")).clicked() {
+        app.tag_management = false;
+        app.tag_edit = None;
+        app.open_discard_review();
+    }
     if subtle(ui, t!("Tagging rules…")).clicked() {
         app.rules_window = true;
     }
@@ -7283,4 +7320,413 @@ fn merge_dialog(app: &mut Papier, ctx: &egui::Context) {
     } else {
         app.merge_order = order;
     }
+}
+
+/// Ligne ajoutée à l'info-bulle de la date : jusqu'à quand le document est gardé.
+fn retention_hover(doc: &Document) -> String {
+    if doc.retention_keep {
+        return format!("\n{}", t!("Kept by choice: never proposed in “Can be discarded”."));
+    }
+    match crate::retention::expiry(doc, || doc.reference_date()) {
+        Some(expiry) => format!(
+            "\n{}",
+            t!("To keep until {date} ({tag}: {rule}).", date = naive_long_date(expiry.date), tag = expiry.tag.name, rule = expiry.tag.retention.describe())
+        ),
+        None => String::new(),
+    }
+}
+
+/// Texte d'une durée dans la liste de choix.
+fn retention_choice_text(months: Option<u32>) -> String {
+    match months {
+        None => t!("forever").to_string(),
+        Some(0) => t!("until the deadline").to_string(),
+        Some(months) => crate::retention::duration(months),
+    }
+}
+
+/// Réglage de la durée de conservation d'une étiquette (Gérer les étiquettes › Modifier).
+fn retention_editor(ui: &mut egui::Ui, retention: &mut crate::retention::Retention, name: &str) {
+    use crate::retention::{Retention, CHOICES};
+    label(ui, t!("RETENTION PERIOD"), 10.0, colors::muted());
+    space(ui, 6.0);
+    ui.horizontal(|ui| {
+        label(ui, t!("Keep"), 13.0, colors::text());
+        let mut months = retention.months;
+        egui::ComboBox::from_id_salt("conservation_duree")
+            .selected_text(retention_choice_text(months))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut months, None, retention_choice_text(None));
+                ui.separator();
+                for choice in CHOICES {
+                    if choice == 0 {
+                        ui.separator();
+                    }
+                    ui.selectable_value(&mut months, Some(choice), retention_choice_text(Some(choice)));
+                }
+            });
+        if months != retention.months {
+            *retention = match months {
+                None => Retention::ALWAYS,
+                Some(0) => Retention::new(0, true),
+                Some(m) => Retention::new(m, retention.after_deadline && retention.months != Some(0)),
+            };
+        }
+        if let Some(m) = retention.months.filter(|m| *m > 0) {
+            label(ui, t!("after"), 13.0, colors::text());
+            let mut after = retention.after_deadline;
+            let text = |after: bool| if after { t!("the deadline") } else { t!("the document date") };
+            egui::ComboBox::from_id_salt("conservation_depart")
+                .selected_text(text(after))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut after, false, text(false));
+                    ui.selectable_value(&mut after, true, text(true));
+                });
+            if after != retention.after_deadline {
+                *retention = Retention::new(m, after);
+            }
+        }
+    });
+    space(ui, 6.0);
+    let explanation = match (retention.months, retention.after_deadline) {
+        (None, _) => t!("Documents with this tag are kept forever.").to_string(),
+        (Some(0), _) => t!("Proposed in “Can be discarded” once their deadline has passed. Documents with no deadline are kept.").to_string(),
+        (Some(m), true) => t!(
+            "Proposed in “Can be discarded” {duration} after their deadline. Documents with no deadline are kept.",
+            duration = crate::retention::duration(m)
+        ),
+        (Some(m), false) => t!(
+            "Proposed in “Can be discarded” {duration} after their date (the import date if no date was found).",
+            duration = crate::retention::duration(m)
+        ),
+    };
+    muted(ui, explanation);
+    if let Some(usual) = crate::retention::usual(name).filter(|u| u.months != retention.months || u.after_deadline != retention.after_deadline) {
+        ui.horizontal(|ui| {
+            muted(ui, t!("Usual period: {rule}.", rule = usual.describe()));
+            if subtle(ui, t!("Use it")).clicked() {
+                *retention = usual;
+            }
+        });
+    }
+}
+
+/// Durées habituelles proposées pour les étiquettes qui n'en ont pas encore :
+/// cochées par défaut, modifiables ensuite avec « Modifier ».
+fn usual_retentions(app: &mut Papier, ui: &mut egui::Ui) {
+    let proposals: Vec<(model::Tag, crate::retention::Retention)> = app
+        .tags
+        .iter()
+        .filter_map(|tag| crate::retention::usual_for(tag).map(|r| (tag.clone(), r)))
+        .collect();
+    if proposals.is_empty() {
+        return;
+    }
+    space(ui, 14.0);
+    label(ui, t!("USUAL RETENTION PERIODS"), 10.0, colors::muted());
+    space(ui, 4.0);
+    muted(ui, t!("Common periods for these tags. Check those you want; you can change them afterwards with Edit."));
+    space(ui, 6.0);
+    for (tag, retention) in &proposals {
+        let mut checked = !app.usual_retention_unchecked.contains(&tag.id);
+        ui.horizontal(|ui| {
+            if ui.checkbox(&mut checked, egui::RichText::new(&tag.name).size(13.0)).changed() {
+                if checked {
+                    app.usual_retention_unchecked.remove(&tag.id);
+                } else {
+                    app.usual_retention_unchecked.insert(tag.id.clone());
+                }
+            }
+            label(ui, format!("→ {}", retention.describe()), 12.5, colors::muted());
+        });
+    }
+    space(ui, 6.0);
+    muted(ui, t!("Unchecked tags keep their documents forever (no longer proposed)."));
+    space(ui, 8.0);
+    if primary(ui, t!("Apply"), true).clicked() {
+        let mut applied = 0;
+        for (tag, retention) in proposals {
+            let chosen = if app.usual_retention_unchecked.contains(&tag.id) {
+                crate::retention::Retention::ALWAYS
+            } else {
+                applied += 1;
+                retention
+            };
+            if !app.set_tag_retention(&tag.id, chosen) {
+                return;
+            }
+        }
+        app.usual_retention_unchecked.clear();
+        app.notify(t!("Retention period set for {count} tag(s).", count = applied), false);
+    }
+    space(ui, 14.0);
+    line(ui);
+}
+
+/// Fenêtre « Peut être jeté » : documents dont la durée de conservation est
+/// dépassée ; liste à gauche, décision à droite, un document à la fois.
+fn discard_window(app: &mut Papier, ctx: &egui::Context) {
+    if !app.discard.modal {
+        return;
+    }
+    let mut open = true;
+    let mut action: Option<DiscardUi> = None;
+    let candidates = app.discard_candidates();
+    let selected = app
+        .discard
+        .selected
+        .clone()
+        .filter(|id| candidates.iter().any(|c| &c.id == id))
+        .or_else(|| candidates.first().map(|c| c.id.clone()));
+    let current = selected.as_ref().and_then(|id| {
+        let candidate = candidates.iter().find(|c| &c.id == id)?.clone();
+        let doc = app.documents.iter().find(|d| &d.id == id)?.clone();
+        Some((candidate, doc))
+    });
+    let kept_count = app.documents.iter().filter(|d| d.retention_keep).count();
+    let any_period = app.tags.iter().any(|t| !t.retention.is_forever());
+    let width = ctx.input(|input| input.viewport().inner_rect.unwrap_or(input.screen_rect()).width());
+    let width = (width - 64.0).clamp(560.0, 1060.0);
+    let body = |ui: &mut egui::Ui| {
+        if app.discard.deleted + app.discard.kept > 0 {
+            muted(ui, t!(
+                "Done so far: {deleted} deleted, {kept} kept.",
+                deleted = app.discard.deleted,
+                kept = app.discard.kept
+            ));
+            space(ui, 6.0);
+        }
+        let Some((candidate, doc)) = &current else {
+            if !any_period {
+                muted(ui, t!("No tag has a retention period yet. Set one in Manage tags, with Edit."));
+            } else {
+                label(ui, t!("No document has passed the retention period of its tags."), 13.0, colors::text());
+            }
+            return;
+        };
+        muted(ui, t!(
+            "{count} document(s) have passed the retention period of their tags. Nothing is deleted without your agreement, one document at a time.",
+            count = candidates.len()
+        ));
+        space(ui, 14.0);
+        let list_width = 330.0_f32.min(ui.available_width() * 0.4);
+        let height = (ui.available_height() - 8.0).clamp(300.0, 600.0);
+        let ctx = ui.ctx().clone();
+        ui.horizontal_top(|ui| {
+            // Liste, groupée par étiquette.
+            ui.allocate_ui_with_layout(Vec2::new(list_width, height), egui::Layout::top_down(Align::LEFT), |ui| {
+                ui.set_width(list_width);
+                Frame::NONE
+                    .fill(colors::sunken())
+                    .stroke(Stroke::new(1.0_f32, colors::border()))
+                    .corner_radius(10)
+                    .inner_margin(Margin::same(6))
+                    .show(ui, |ui| {
+                        ui.set_width(list_width - 14.0);
+                        egui::ScrollArea::vertical().id_salt("a_jeter").max_height(height - 14.0).auto_shrink([false, false]).show(ui, |ui| {
+                            let mut group: Option<String> = None;
+                            for item in &candidates {
+                                if group.as_deref() != Some(item.expiry.tag.id.as_str()) {
+                                    group = Some(item.expiry.tag.id.clone());
+                                    space(ui, 6.0);
+                                    label(
+                                        ui,
+                                        format!("{} · {}", item.expiry.tag.name.to_uppercase(), item.expiry.tag.retention.describe().to_uppercase()),
+                                        9.5,
+                                        colors::muted(),
+                                    );
+                                    space(ui, 2.0);
+                                }
+                                let Some(row_doc) = app.documents.iter().find(|d| d.id == item.id) else { continue };
+                                let chosen = item.id == doc.id;
+                                let row = Frame::NONE
+                                    .fill(if chosen { colors::primary_pale() } else { Color32::TRANSPARENT })
+                                    .corner_radius(7)
+                                    .inner_margin(Margin::symmetric(8, 5))
+                                    .show(ui, |ui| {
+                                        ui.set_width(list_width - 46.0);
+                                        ui.add(egui::Label::new(egui::RichText::new(&row_doc.title).size(12.5).color(colors::text())).truncate().selectable(false));
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(t!("limit passed on {date}", date = naive_long_date(item.expiry.date)))
+                                                    .size(11.0)
+                                                    .color(colors::warning()),
+                                            )
+                                            .truncate()
+                                            .selectable(false),
+                                        );
+                                    })
+                                    .response;
+                                let response = ui
+                                    .interact(row.rect, ui.id().with(("a_jeter", &item.id)), Sense::click())
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(&row_doc.title);
+                                if response.clicked() && !chosen {
+                                    action = Some(DiscardUi::Select(item.id.clone()));
+                                }
+                            }
+                        });
+                    });
+            });
+            ui.add_space(16.0);
+            // Document choisi.
+            ui.vertical(|ui| {
+                let column = ui.available_width();
+                ui.add(egui::Label::new(egui::RichText::new(&doc.title).font(strong_font(15.0)).color(colors::text())).truncate())
+                    .on_hover_text(&doc.title);
+                space(ui, 3.0);
+                muted(ui, format!(
+                    "{} · {} · {}",
+                    card_date(doc),
+                    page_count(doc.pages.len()),
+                    t!("Imported on {date}", date = long_date(doc.created_at))
+                ));
+                space(ui, 6.0);
+                ui.horizontal_wrapped(|ui| {
+                    pill(
+                        ui,
+                        &t!(
+                            "{tag}: {rule} → until {date}",
+                            tag = candidate.expiry.tag.name,
+                            rule = candidate.expiry.tag.retention.describe(),
+                            date = naive_long_date(candidate.expiry.date)
+                        ),
+                        tag_color(&candidate.expiry.tag),
+                        true,
+                    );
+                    for tag in doc.tags.iter().filter(|t| t.id != candidate.expiry.tag.id) {
+                        pill(ui, &tag.name, tag_color(tag), true);
+                    }
+                });
+                space(ui, 10.0);
+                if app.discard.confirm {
+                    label(ui, t!("Delete this document? Its pages and original files are deleted."), 12.5, colors::error());
+                    space(ui, 6.0);
+                    ui.horizontal(|ui| {
+                        let delete = egui::Button::new(egui::RichText::new(t!("Delete")).color(Color32::WHITE).size(13.0))
+                            .fill(colors::error())
+                            .corner_radius(7)
+                            .min_size(Vec2::new(96.0, 36.0));
+                        if ui.add(delete).clicked() {
+                            action = Some(DiscardUi::Delete(doc.id.clone()));
+                        }
+                        if outline(ui, t!("Cancel")).clicked() {
+                            action = Some(DiscardUi::Confirm(false));
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        if outline(ui, t!("Delete this document…")).clicked() {
+                            action = Some(DiscardUi::Confirm(true));
+                        }
+                        if outline(ui, t!("Keep it"))
+                            .on_hover_text(t!("This document will no longer be proposed, even if the retention period changes"))
+                            .clicked()
+                        {
+                            action = Some(DiscardUi::Keep(doc.id.clone()));
+                        }
+                        if outline(ui, t!("Open")).clicked() {
+                            action = Some(DiscardUi::Open(doc.id.clone()));
+                        }
+                        if candidates.len() > 1 {
+                            let index = candidates.iter().position(|c| c.id == doc.id).unwrap_or(0);
+                            if subtle(ui, t!("‹ Previous")).clicked() {
+                                let i = (index + candidates.len() - 1) % candidates.len();
+                                action = Some(DiscardUi::Select(candidates[i].id.clone()));
+                            }
+                            if subtle(ui, t!("Next ›")).clicked() {
+                                let i = (index + 1) % candidates.len();
+                                action = Some(DiscardUi::Select(candidates[i].id.clone()));
+                            }
+                        }
+                    });
+                }
+                space(ui, 10.0);
+                let page = app.discard.page.min(doc.pages.len().saturating_sub(1));
+                let area = Vec2::new(column, (ui.available_height() - 40.0).clamp(220.0, 460.0));
+                let (rect, response) = ui.allocate_exact_size(area, Sense::click());
+                ui.painter().rect_filled(rect, 6.0, colors::sunken());
+                match page_texture(app, doc, page, &ctx, 700) {
+                    Some(texture) => {
+                        let image = fit_rect(rect.shrink(6.0), &texture);
+                        egui::Image::new(&texture).fit_to_exact_size(image.size()).paint_at(ui, image);
+                    }
+                    None if doc.pages.is_empty() => {
+                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, t!("No page"), FontId::proportional(12.0), colors::muted());
+                    }
+                    None => {
+                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "…", FontId::proportional(16.0), colors::muted());
+                    }
+                }
+                if response.on_hover_text(t!("Open this document")).clicked() {
+                    action = Some(DiscardUi::Open(doc.id.clone()));
+                }
+                if doc.pages.len() > 1 {
+                    space(ui, 4.0);
+                    ui.horizontal(|ui| {
+                        if subtle(ui, "‹").clicked() && page > 0 {
+                            action = Some(DiscardUi::Page(page - 1));
+                        }
+                        muted(ui, t!("page {number} of {count}", number = page + 1, count = doc.pages.len()));
+                        if subtle(ui, "›").clicked() && page + 1 < doc.pages.len() {
+                            action = Some(DiscardUi::Page(page + 1));
+                        }
+                    });
+                }
+            });
+        });
+    };
+    let mut footer_action: Option<DiscardUi> = None;
+    dialog_sized(ctx, t!("Can be discarded"), &mut open, width, body, |ui| {
+        if outline(ui, t!("Manage tags…")).on_hover_text(t!("The retention periods are set in Manage tags")).clicked() {
+            footer_action = Some(DiscardUi::Tags);
+        }
+        if kept_count > 0
+            && outline(ui, &t!("Propose again ({count})", count = kept_count))
+                .on_hover_text(t!("The documents you chose to keep will be proposed again"))
+                .clicked()
+        {
+            footer_action = Some(DiscardUi::Forget);
+        }
+    });
+    match action.or(footer_action) {
+        Some(DiscardUi::Select(id)) => {
+            app.discard.selected = Some(id);
+            app.discard.page = 0;
+            app.discard.confirm = false;
+        }
+        Some(DiscardUi::Page(page)) => app.discard.page = page,
+        Some(DiscardUi::Confirm(on)) => {
+            app.discard.confirm = on;
+            if on {
+                app.discard.selected = selected.clone();
+            }
+        }
+        Some(DiscardUi::Delete(id)) => app.delete_expired(&id),
+        Some(DiscardUi::Keep(id)) => app.keep_expired(&id, true),
+        Some(DiscardUi::Open(id)) => {
+            app.show_document(&id);
+            app.discard.modal = false;
+        }
+        Some(DiscardUi::Tags) => {
+            app.discard.modal = false;
+            app.tag_management = true;
+        }
+        Some(DiscardUi::Forget) => app.forget_retention_keeps(),
+        None => {}
+    }
+    if !open {
+        app.discard.modal = false;
+    }
+}
+
+enum DiscardUi {
+    Select(String),
+    Page(usize),
+    Confirm(bool),
+    Delete(String),
+    Keep(String),
+    Open(String),
+    Tags,
+    Forget,
 }

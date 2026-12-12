@@ -24,6 +24,9 @@ pub struct Document {
     /// Échéance (fin de garantie, renouvellement…) et son rappel.
     #[serde(default)]
     pub deadline: Deadline,
+    /// « Le garder » dans « Peut être jeté » : ne plus le proposer.
+    #[serde(default)]
+    pub retention_keep: bool,
 }
 
 /// Délai de rappel par défaut avant une échéance, en jours.
@@ -161,6 +164,9 @@ pub struct Tag {
     pub id: String,
     pub name: String,
     pub color: String,
+    /// Durée de conservation des documents qui portent cette étiquette.
+    #[serde(default)]
+    pub retention: crate::retention::Retention,
 }
 
 /// Collection : groupe de documents choisi à la main, indépendant des
@@ -186,6 +192,7 @@ impl Document {
             collections: Vec::new(),
             date_choice: DateChoice::Auto,
             deadline: Deadline::default(),
+            retention_keep: false,
         }
     }
 

@@ -87,10 +87,16 @@ impl Store {
             ("deadline_label", "TEXT NOT NULL DEFAULT ''"),
             ("deadline_notice", "INTEGER NOT NULL DEFAULT 30"),
             ("deadline_snooze", "TEXT NOT NULL DEFAULT ''"),
+            // « Le garder » dans « Peut être jeté » : ne plus le proposer.
+            ("retention_keep", "INTEGER NOT NULL DEFAULT 0"),
         ] {
             if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name=?1", [column], |row| row.get::<_, usize>(0))? == 0 {
                 conn.execute(&format!("ALTER TABLE documents ADD COLUMN {column} {definition}"), [])?;
             }
+        }
+        // Durée de conservation d'une étiquette ('' = pour toujours, voir `retention`).
+        if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('tags') WHERE name='retention'", [], |row| row.get::<_, usize>(0))? == 0 {
+            conn.execute("ALTER TABLE tags ADD COLUMN retention TEXT NOT NULL DEFAULT ''", [])?;
         }
         // Identité de la base et compteur de modifications (lieu de référence).
         crate::reference::prepare_database(&conn)?;
@@ -108,7 +114,7 @@ impl Store {
     /// document) : le chargement reste rapide quand la base grossit.
     pub fn documents(&self) -> Result<Vec<Document>> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT id,title,created_at,modified_at,source_pdf,document_date,deadline,deadline_label,deadline_notice,deadline_snooze FROM documents ORDER BY created_at DESC",
+            "SELECT id,title,created_at,modified_at,source_pdf,document_date,deadline,deadline_label,deadline_notice,deadline_snooze,retention_keep FROM documents ORDER BY created_at DESC",
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
@@ -124,11 +130,12 @@ impl Store {
                     row.get::<_, i64>(8)?,
                     &row.get::<_, String>(9)?,
                 ),
+                row.get::<_, i64>(10)? != 0,
             ))
         })?;
         let mut documents = Vec::new();
         for row in rows {
-            let (id, title, created, modified, source_pdf, document_date, deadline) = row?;
+            let (id, title, created, modified, source_pdf, document_date, deadline, retention_keep) = row?;
             let created_at = DateTime::parse_from_rfc3339(&created)
                 .map(|d| d.with_timezone(&Utc))
                 .unwrap_or_else(|_| Utc::now());
@@ -146,6 +153,7 @@ impl Store {
                 collections: Vec::new(),
                 date_choice: crate::model::DateChoice::from_column(&document_date),
                 deadline,
+                retention_keep,
             });
         }
         let index: std::collections::HashMap<String, usize> =
@@ -177,10 +185,15 @@ impl Store {
         }
 
         let mut tags = self.conn.prepare_cached(
-            "SELECT d.document_id,t.id,t.name,t.color FROM tags t JOIN document_tags d ON d.tag_id=t.id ORDER BY t.name COLLATE NOCASE",
+            "SELECT d.document_id,t.id,t.name,t.color,t.retention FROM tags t JOIN document_tags d ON d.tag_id=t.id ORDER BY t.name COLLATE NOCASE",
         )?;
         let tag_rows = tags.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, Tag { id: row.get(1)?, name: row.get(2)?, color: row.get(3)? }))
+            Ok((row.get::<_, String>(0)?, Tag {
+                id: row.get(1)?,
+                name: row.get(2)?,
+                color: row.get(3)?,
+                retention: crate::retention::Retention::from_column(&row.get::<_, String>(4)?),
+            }))
         })?;
         for row in tag_rows {
             let (document_id, tag) = row?;
@@ -207,12 +220,13 @@ impl Store {
     pub fn all_tags(&self) -> Result<Vec<Tag>> {
         let mut statement = self
             .conn
-            .prepare("SELECT id,name,color FROM tags ORDER BY name COLLATE NOCASE")?;
+            .prepare("SELECT id,name,color,retention FROM tags ORDER BY name COLLATE NOCASE")?;
         let rows = statement.query_map([], |row| {
             Ok(Tag {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 color: row.get(2)?,
+                retention: crate::retention::Retention::from_column(&row.get::<_, String>(3)?),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -601,13 +615,14 @@ impl Store {
         let existing: Option<Tag> = self
             .conn
             .query_row(
-                "SELECT id,name,color FROM tags WHERE name=? COLLATE NOCASE",
+                "SELECT id,name,color,retention FROM tags WHERE name=? COLLATE NOCASE",
                 [name],
                 |row| {
                     Ok(Tag {
                         id: row.get(0)?,
                         name: row.get(1)?,
                         color: row.get(2)?,
+                        retention: crate::retention::Retention::from_column(&row.get::<_, String>(3)?),
                     })
                 },
             )
@@ -619,6 +634,7 @@ impl Store {
             id: uuid::Uuid::new_v4().to_string(),
             name: name.trim().to_string(),
             color: color.to_string(),
+            retention: Default::default(),
         };
         self.conn.execute(
             "INSERT INTO tags(id,name,color) VALUES(?,?,?)",
@@ -944,6 +960,23 @@ impl Store {
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(pairs)
+    }
+
+    /// Durée de conservation d'une étiquette.
+    pub fn set_tag_retention(&self, id: &str, retention: &crate::retention::Retention) -> Result<()> {
+        self.conn.execute("UPDATE tags SET retention=?1 WHERE id=?2", params![retention.to_column(), id])?;
+        Ok(())
+    }
+
+    /// « Le garder » (`keep`) dans « Peut être jeté », ou le reproposer.
+    pub fn set_retention_keep(&self, id: &str, keep: bool) -> Result<()> {
+        self.conn.execute("UPDATE documents SET retention_keep=?1 WHERE id=?2", params![keep as i64, id])?;
+        Ok(())
+    }
+
+    /// Documents gardés à la main : de nouveau proposés s'ils ont dépassé leur durée.
+    pub fn forget_retention_keeps(&self) -> Result<usize> {
+        Ok(self.conn.execute("UPDATE documents SET retention_keep=0 WHERE retention_keep<>0", [])?)
     }
 
     /// Paires écartées dans la recherche des doublons (« ne plus proposer »).
@@ -1283,6 +1316,7 @@ mod tests {
             id: "t1".into(),
             name: "Maison".into(),
             color: "4C8B78".into(),
+            retention: Default::default(),
         };
         document.tags.push(tag.clone());
         let store = Store::open(folder.path().to_path_buf()).unwrap();

@@ -232,7 +232,7 @@ mod tests {
     use crate::model::Page;
 
     fn tag(id: &str) -> Tag {
-        Tag { id: id.into(), name: id.into(), color: "6B7C93".into() }
+        Tag { id: id.into(), name: id.into(), color: "6B7C93".into(), retention: Default::default() }
     }
 
     fn doc(id: &str, text: &str, tags: &[&str]) -> Document {
