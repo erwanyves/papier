@@ -1,4 +1,8 @@
-# Papier
+<p align="center">
+  <img src="assets/papier-512.png" alt="Papier" width="200">
+</p>
+
+<h1 align="center">Papier</h1>
 
 Desktop application for filing scanned documents (Windows, macOS, Linux). Built with Rust, eframe/egui and SQLite: documents, images and recognized text stay on the computer.
 
@@ -103,6 +107,8 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 - OCR in French, English or both: Tesseract when it is installed (detected and checked in Preferences), otherwise Windows OCR.
 - Re-reading of the text of Paperwork documents, of the displayed document or of the whole database: page-by-page progress, cancel without loss, and replacement only if the new text holds more alphanumeric characters.
 - Images too large for `OcrEngine.MaxImageDimension` are reduced in a temporary copy; the saved pages and the Paperwork originals stay intact.
+- Pages upside down or on their side are detected (Tesseract) and straightened before the text is recognized, when scanning and importing. For pages already in the database: Actions › Straighten the pages, or Preferences › OCR › Check the direction of all pages, with a before/after preview.
+- A file already imported (same content, even renamed or moved) is spotted before import: open the existing document, import only the new files, or import anyway.
 
 ### Keep the originals
 
@@ -116,12 +122,27 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 - Multiple selection of documents (Ctrl+click, Shift+click, Esc to cancel) to add tags or a collection, delete, or merge.
 - Merge documents: right-click a selection → “Merge the N documents…”. The order is set by dragging in the confirmation window; the first document keeps its title and date and receives the pages of the others, their originals, and all their tags and collections.
 - Tooltip when hovering a document: full title and tags.
+- Tag suggestions after an import, a scan or a text recognition: from your own rules (“if the text contains EDF → Energy”, Tags › Tagging rules) and from similar documents already tagged. One click adds them; nothing is added without you unless a rule is set to “Add without asking”.
+- “To file” view: “· to file: N” under MY DOCUMENTS shows the documents with no tag and no collection.
+- Conversion of a tag into a collection and back, with a preview.
+
+### Dates, deadlines and retention
+
+- Document date: the date written on the document is found in the text and can be changed by clicking it; it is used to sort the list and by the date search.
+- Deadlines and reminders: a document can have a deadline (end of warranty, renewal, ID card expiry) with a label and a reminder delay; Papier suggests the one written in the text. “· deadlines: N” lists them, nearest first, and a banner at launch shows those coming up.
+- Retention periods per tag (Manage tags › Edit), e.g. “Taxes: keep 3 years” or “Insurance: keep 2 years after the deadline”, with usual periods proposed for common tags. “· to discard: N” opens the documents past their period, to review one by one (delete after confirmation, keep, or open). Nothing is ever deleted automatically.
+
+### Duplicates
+
+- Preferences › Duplicates looks through the whole database for documents that are probably the same paper (scanned twice, or received as a PDF then scanned), comparing text, numbers, date, page count and the look of the first page. Each pair is shown side by side: delete one after confirmation, keep both, or decide later.
 
 ### Search
 
-- Multi-word search in titles, tags and recognized texts. In the bar: words combined with AND, `OR` (or `OU`), `"exact phrase"`, `#tag`, `@collection`, `-exclude` and parentheses.
+- Search in titles, tags and recognized texts, fast even with thousands of documents, ignoring accents (“electricite” finds “électricité”). In the bar: words combined with AND, `OR` (or `OU`), `"exact phrase"`, `#tag`, `@collection`, `-exclude`, parentheses, `date:2024`, `deadline:2027` and `discard:`.
+- Date field under the search (from … to …; dd/mm/yy, mm/yy or yy). With a search active, the side lists only show the tags and collections that contain the documents found, with their counts.
 - Found words are highlighted in the page and the thumbnails.
-- “Advanced search…” opens a floating window (all tags or at least one, keywords with AND or OR, words to exclude); the document list keeps its full height.
+- “Advanced search…” opens a window the height of Papier's window: click a tag to keep only the documents that have it, click its × to leave them out; words work the same way; a collection, date shortcuts (this year, last year, last 12 months), and choices that would find no document are greyed out. The button shows the number of documents found.
+- Saved searches: “☆ Save…” under the search, or “Save the search…” in the advanced search, keeps the words, tags, collection and dates under a name. The “Searches” tab lists them with their number of documents: one click applies a search, right-click to export, modify, rename, replace or delete it. New documents that match appear in it.
 - “Filter” checkbox above the page thumbnails: shows only the pages found by the search.
 
 ### Pages and export
@@ -129,7 +150,8 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 - Rotation, non-destructive cropping, page deletion (also by right-click) and title editing.
 - Move pages by dragging them vertically in the pages column.
 - Dragging a page or a document out of Papier (to the Explorer, an email…) drops it as a PDF.
-- PDF export, with invisible, selectable OCR text in the PDFs produced.
+- PDF export, with invisible, selectable OCR text in the PDFs produced (accents kept).
+- Export several documents at once, for a notary or an insurer: a selection, a collection or a saved search (right-click › Export…) becomes a single PDF with a bookmark per document, a zip with one PDF per document, or a zip of the original files, with an optional table of contents.
 
 ### Keyboard
 
@@ -140,6 +162,7 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 - A master copy of the database can be placed on a NAS or an external drive (Preferences). Papier always works on the local database and synchronizes as soon as the reference is reachable; the progress shows the files to copy and those moved to the reference's trash (`_corbeille`), which can be emptied from Preferences.
 - Two PCs can share the same reference, one at a time: a marker shows which computer has Papier open. When opening on another computer, Papier offers “Open read-only”, “Open anyway” or “Quit”; a banner then offers to “Reopen normally”.
 - If the reference is more recent, Papier retrieves it when opening (the previous local database is kept aside). When closing, the latest changes are sent, with a “Close without waiting” button.
+- Once a day, Papier checks the reference (sound database, no missing page) and makes a dated zip of the database in its `_sauvegardes` folder: the 10 most recent are kept, plus one per month for a year (Preferences › Reference location, “Back up and check now”).
 
 ### Miscellaneous
 
