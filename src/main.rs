@@ -129,6 +129,9 @@ enum Event {
     },
     Scanners(Result<Vec<ScanDevice>, String>),
     Exported(Result<PathBuf, String>),
+    /// Export de plusieurs documents : avancement, puis résultat.
+    BundleProgress(usize, usize),
+    Bundled(Result<(papier::bundle::Report, PathBuf), String>),
     ExportedNative(Result<(usize, PathBuf), String>),
     Paperwork(paperwork_import::Event),
     OcrReread(ocr_reread::Event),
@@ -199,6 +202,32 @@ pub enum Closing {
     Done,
 }
 
+/// Fenêtre « Enregistrer la recherche » (ou « Renommer ») : recherche
+/// existante renommée, ou nouvelle (None), et nom saisi.
+#[derive(Clone, Default)]
+pub struct SearchDraft {
+    pub id: Option<String>,
+    pub name: String,
+}
+
+/// Fenêtre « Exporter » pour plusieurs documents (sélection, collection,
+/// recherche enregistrée).
+#[derive(Clone)]
+pub struct BundleExport {
+    /// Nom de l'ensemble : titre de la fenêtre, du sommaire et du fichier.
+    pub name: String,
+    /// Documents, dans l'ordre de la liste.
+    pub ids: Vec<String>,
+    pub format: papier::bundle::Format,
+    pub order: papier::bundle::Order,
+    pub summary: bool,
+    pub searchable: bool,
+    /// Export en cours : (faits, total).
+    pub progress: Option<(usize, usize)>,
+    /// Export terminé : fichier écrit, ou erreur.
+    pub result: Option<Result<(papier::bundle::Report, PathBuf), String>>,
+}
+
 /// État du formulaire « Recherche avancée ».
 #[derive(Clone, Default)]
 pub struct AdvancedSearch {
@@ -213,6 +242,8 @@ pub struct AdvancedSearch {
     pub word_input: String,
     /// Nombre de documents trouvés, gardé tant que la recherche ne change pas : (clé, nombre).
     pub count: Option<(u64, usize)>,
+    /// Recherche enregistrée en cours de modification (son id).
+    pub editing: Option<String>,
 }
 
 pub struct Papier {
@@ -371,6 +402,18 @@ pub struct Papier {
     pub tag_edit_retention: papier::retention::Retention,
     /// Durées habituelles décochées dans « Gérer les étiquettes » (id d'étiquette).
     pub usual_retention_unchecked: HashSet<String>,
+    /// « Mes recherches » : recherches enregistrées.
+    pub saved_searches: Vec<model::SavedSearch>,
+    /// Dernière recherche enregistrée appliquée (cliquée) : c'est elle qui est
+    /// mise en évidence, même si une autre a exactement les mêmes critères.
+    pub applied_search: Option<String>,
+    /// Fenêtre « Enregistrer la recherche » / « Renommer ».
+    pub search_draft: Option<SearchDraft>,
+    /// Fenêtre « Exporter » pour plusieurs documents.
+    pub bundle: Option<BundleExport>,
+    /// Nombre de documents de chaque recherche enregistrée : (clé, nombres).
+    saved_counts: Option<(u64, Vec<usize>)>,
+    bundle_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     egui_context: egui::Context,
     watch_commands: Sender<watch_import::WatchCommand>,
     watch_events: Receiver<watch_import::WatchEvent>,
@@ -563,6 +606,7 @@ impl Papier {
         let tags = store.all_tags().unwrap_or_default();
         let collections = store.all_collections().unwrap_or_default();
         let tag_rules = store.tag_rules().unwrap_or_default();
+        let saved_searches = store.saved_searches().unwrap_or_default();
         {
             // Vignettes de pages supprimées : ménage discret en arrière-plan.
             let ids: HashSet<String> = documents
@@ -716,6 +760,12 @@ impl Papier {
             discard_cache: Default::default(),
             tag_edit_retention: Default::default(),
             usual_retention_unchecked: HashSet::new(),
+            saved_searches,
+            applied_search: None,
+            search_draft: None,
+            bundle: None,
+            saved_counts: None,
+            bundle_cancel: None,
             egui_context: cc.egui_ctx.clone(),
             watch_commands,
             watch_events,
@@ -1887,6 +1937,391 @@ impl Papier {
 
     pub fn reload_tag_rules(&mut self) {
         self.tag_rules = self.store.tag_rules().unwrap_or_default();
+        self.saved_searches = self.store.saved_searches().unwrap_or_default();
+    }
+
+    // -----------------------------------------------------------------------
+    // Recherches enregistrées
+    // -----------------------------------------------------------------------
+
+    /// Critères en cours (barre, dates, étiquette, collection, vue), sans nom.
+    pub fn current_criteria(&self) -> model::SavedSearch {
+        model::SavedSearch {
+            id: String::new(),
+            name: String::new(),
+            search: self.search.trim().to_string(),
+            date_from: self.date_from.trim().to_string(),
+            date_to: self.date_to.trim().to_string(),
+            tag_id: self.tag_filter.clone(),
+            collection_id: self.collection_filter.clone(),
+            view: match self.list_view {
+                papier::query::ListView::All => String::new(),
+                papier::query::ListView::Unfiled => "unfiled".into(),
+                papier::query::ListView::Deadlines => "deadlines".into(),
+            },
+        }
+    }
+
+    /// Une recherche, une date, une étiquette, une collection ou une vue est active.
+    pub fn has_criteria(&self) -> bool {
+        self.current_criteria() != model::SavedSearch::default()
+    }
+
+    /// Mêmes critères (le nom et l'identifiant ne comptent pas).
+    pub fn same_criteria(a: &model::SavedSearch, b: &model::SavedSearch) -> bool {
+        a.search == b.search
+            && a.date_from == b.date_from
+            && a.date_to == b.date_to
+            && a.tag_id == b.tag_id
+            && a.collection_id == b.collection_id
+            && a.view == b.view
+    }
+
+    /// Recherche enregistrée qui correspond aux critères en cours.
+    pub fn active_saved_search(&self) -> Option<String> {
+        let current = self.current_criteria();
+        // Une étiquette ou une collection supprimée depuis est ignorée, comme
+        // quand on applique la recherche (sinon elle ne serait jamais en évidence).
+        let matching = |s: &&model::SavedSearch| {
+            let mut effective = (*s).clone();
+            effective.tag_id = effective.tag_id.filter(|id| self.tags.iter().any(|t| &t.id == id));
+            effective.collection_id = effective.collection_id.filter(|id| self.collections.iter().any(|c| &c.id == id));
+            Self::same_criteria(&effective, &current)
+        };
+        self.applied_search
+            .as_ref()
+            .and_then(|id| self.saved_searches.iter().filter(matching).find(|s| &s.id == id))
+            .or_else(|| self.saved_searches.iter().find(matching))
+            .map(|s| s.id.clone())
+    }
+
+    /// Applique une recherche enregistrée (une étiquette ou une collection
+    /// supprimée depuis est ignorée).
+    pub fn apply_saved_search(&mut self, saved: &model::SavedSearch) {
+        self.search = saved.search.clone();
+        self.date_from = saved.date_from.clone();
+        self.date_to = saved.date_to.clone();
+        self.tag_filter = saved.tag_id.clone().filter(|id| self.tags.iter().any(|t| &t.id == id));
+        self.collection_filter = saved.collection_id.clone().filter(|id| self.collections.iter().any(|c| &c.id == id));
+        self.list_view = match saved.view.as_str() {
+            "unfiled" => papier::query::ListView::Unfiled,
+            "deadlines" => papier::query::ListView::Deadlines,
+            _ => papier::query::ListView::All,
+        };
+        self.side_tab = model::SideTab::Documents;
+        self.page_index = 0;
+        self.applied_search = Some(saved.id.clone());
+    }
+
+    /// Revient à tous les documents (aucun critère).
+    pub fn clear_criteria(&mut self) {
+        self.search.clear();
+        self.date_from.clear();
+        self.date_to.clear();
+        self.tag_filter = None;
+        self.collection_filter = None;
+        self.list_view = papier::query::ListView::All;
+        self.page_index = 0;
+        self.applied_search = None;
+    }
+
+    /// Recherche enregistrée appliquée puis changée (critères différents) :
+    /// on peut la mettre à jour.
+    pub fn modified_saved_search(&self) -> Option<model::SavedSearch> {
+        if !self.has_criteria() || self.active_saved_search().is_some() {
+            return None;
+        }
+        let id = self.applied_search.as_ref()?;
+        self.saved_searches.iter().find(|s| &s.id == id).cloned()
+    }
+
+    /// Ouvre une recherche enregistrée dans la recherche avancée pour la
+    /// modifier. Une recherche écrite avec OU ou des parenthèses ne peut pas
+    /// y être montrée : elle est seulement appliquée, à modifier dans la barre.
+    pub fn edit_saved_search(&mut self, saved: &model::SavedSearch) {
+        self.apply_saved_search(saved);
+        match papier::query::decompose(&saved.search) {
+            Some((tags, words)) => {
+                let tags = tags
+                    .into_iter()
+                    .map(|(name, ex)| {
+                        let folded = papier::query::tag_key(&name);
+                        let real = self.tags.iter().find(|t| papier::query::tag_key(&t.name) == folded).map(|t| t.name.clone());
+                        (real.unwrap_or(name), ex)
+                    })
+                    .collect();
+                self.advanced = AdvancedSearch { open: true, tags, words, editing: Some(saved.id.clone()), ..AdvancedSearch::default() };
+            }
+            None => self.notify(
+                t!("This search uses OR or parentheses: change it in the search bar, then click Update above the list."),
+                false,
+            ),
+        }
+    }
+
+    /// Critères en cours en une ligne : « facture · 2024 – 2025 · #Impôts · @Maison ».
+    pub fn criteria_summary(&self) -> String {
+        let criteria = self.current_criteria();
+        let mut parts: Vec<String> = Vec::new();
+        if !criteria.search.is_empty() {
+            parts.push(criteria.search.clone());
+        }
+        if !criteria.date_from.is_empty() || !criteria.date_to.is_empty() {
+            parts.push(format!("{} – {}", criteria.date_from, criteria.date_to).trim_matches([' ', '–']).to_string());
+        }
+        if let Some(tag) = criteria.tag_id.as_ref().and_then(|id| self.tags.iter().find(|t| &t.id == id)) {
+            parts.push(format!("#{}", tag.name));
+        }
+        if let Some(c) = criteria.collection_id.as_ref().and_then(|id| self.collections.iter().find(|c| &c.id == id)) {
+            parts.push(format!("@{}", c.name));
+        }
+        match self.list_view {
+            papier::query::ListView::Unfiled => parts.push(t!("To file").to_string()),
+            papier::query::ListView::Deadlines => parts.push(t!("Deadlines").to_string()),
+            papier::query::ListView::All => {}
+        }
+        parts.join("  ·  ")
+    }
+
+    /// Nom proposé pour la recherche en cours : « #impôts 2024-2025 », « Santé »…
+    pub fn suggested_search_name(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(tag) = self.tag_filter.as_ref().and_then(|id| self.tags.iter().find(|t| &t.id == id)) {
+            parts.push(tag.name.clone());
+        }
+        if let Some(c) = self.collection_filter.as_ref().and_then(|id| self.collections.iter().find(|c| &c.id == id)) {
+            parts.push(c.name.clone());
+        }
+        let words = self.search.trim();
+        if !words.is_empty() {
+            parts.push(words.chars().take(40).collect());
+        }
+        match (self.date_from.trim(), self.date_to.trim()) {
+            ("", "") => {}
+            (from, "") => parts.push(from.to_string()),
+            ("", to) => parts.push(to.to_string()),
+            (from, to) if from == to => parts.push(from.to_string()),
+            (from, to) => parts.push(format!("{from}-{to}")),
+        }
+        match self.list_view {
+            papier::query::ListView::Unfiled => parts.push(t!("To file").to_string()),
+            papier::query::ListView::Deadlines => parts.push(t!("Deadlines").to_string()),
+            papier::query::ListView::All => {}
+        }
+        let name = parts.join(" ");
+        let mut name = name.trim().to_string();
+        if let Some(first) = name.chars().next() {
+            if first.is_lowercase() {
+                name = first.to_uppercase().chain(name.chars().skip(1)).collect();
+            }
+        }
+        name
+    }
+
+    /// Enregistre la recherche en cours sous `name`.
+    pub fn save_current_search(&mut self, name: &str) -> bool {
+        if self.refuse_in_read_only() {
+            return false;
+        }
+        let mut saved = self.current_criteria();
+        saved.id = uuid::Uuid::new_v4().to_string();
+        saved.name = name.trim().to_string();
+        let done = self.store_saved_search(&saved, t!("Search saved: {name}", name = saved.name));
+        if done {
+            self.applied_search = Some(saved.id);
+        }
+        done
+    }
+
+    /// Renomme une recherche enregistrée.
+    pub fn rename_saved_search(&mut self, id: &str, name: &str) -> bool {
+        if self.refuse_in_read_only() {
+            return false;
+        }
+        let Some(mut saved) = self.saved_searches.iter().find(|s| s.id == id).cloned() else {
+            return false;
+        };
+        saved.name = name.trim().to_string();
+        self.store_saved_search(&saved, t!("Search renamed: {name}", name = saved.name))
+    }
+
+    /// Remplace les critères d'une recherche enregistrée par ceux en cours.
+    pub fn replace_saved_search(&mut self, id: &str) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let Some(old) = self.saved_searches.iter().find(|s| s.id == id).cloned() else {
+            return;
+        };
+        let mut saved = self.current_criteria();
+        saved.id = old.id;
+        saved.name = old.name;
+        if self.store_saved_search(&saved, t!("Search updated: {name}", name = saved.name)) {
+            self.applied_search = Some(saved.id);
+        }
+    }
+
+    fn store_saved_search(&mut self, saved: &model::SavedSearch, message: String) -> bool {
+        match self.store.save_search(saved) {
+            Ok(()) => {
+                self.saved_searches = self.store.saved_searches().unwrap_or_default();
+                self.notify(message, false);
+                true
+            }
+            Err(error) => {
+                self.notify(t!("Search not saved: {error}", error = error), true);
+                false
+            }
+        }
+    }
+
+    /// Supprime une recherche enregistrée (jamais les documents).
+    pub fn delete_saved_search(&mut self, id: &str) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let name = self.saved_searches.iter().find(|s| s.id == id).map(|s| s.name.clone()).unwrap_or_default();
+        match self.store.delete_saved_search(id) {
+            Ok(()) => self.notify(t!("Search deleted: {name}. No document was deleted.", name = name), false),
+            Err(error) => self.notify(t!("Could not delete: {error}", error = error), true),
+        }
+        self.saved_searches = self.store.saved_searches().unwrap_or_default();
+    }
+
+    /// Documents trouvés par une recherche enregistrée, dans l'ordre de la liste.
+    pub fn saved_search_documents(&mut self, saved: &model::SavedSearch) -> Vec<String> {
+        let search = match papier::query::period_text(&saved.date_from, &saved.date_to) {
+            Some(period) if saved.search.trim().is_empty() => period,
+            Some(period) => format!("({}) {period}", saved.search),
+            None => saved.search.clone(),
+        };
+        let view = match saved.view.as_str() {
+            "unfiled" => papier::query::ListView::Unfiled,
+            "deadlines" => papier::query::ListView::Deadlines,
+            _ => papier::query::ListView::All,
+        };
+        let tag = saved.tag_id.clone().filter(|id| self.tags.iter().any(|t| &t.id == id));
+        let collection = saved.collection_id.clone().filter(|id| self.collections.iter().any(|c| &c.id == id));
+        // Le cache garde plusieurs résultats : la liste affichée n'est pas recalculée.
+        self.filter_cache
+            .filter(&self.documents, &search, tag.as_deref(), collection.as_deref(), view)
+            .iter()
+            .map(|&i| self.documents[i].id.clone())
+            .collect()
+    }
+
+    /// Nombre de documents de chaque recherche enregistrée (onglet
+    /// « Recherches »), recalculé seulement quand les documents, les
+    /// étiquettes, les collections ou les recherches changent.
+    pub fn saved_search_counts(&mut self) -> Vec<usize> {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.documents.len().hash(&mut h);
+        for doc in &self.documents {
+            doc.id.hash(&mut h);
+            doc.modified_at.hash(&mut h);
+            doc.tags.len().hash(&mut h);
+            doc.collections.len().hash(&mut h);
+        }
+        self.tags.len().hash(&mut h);
+        self.collections.len().hash(&mut h);
+        format!("{:?}", self.saved_searches).hash(&mut h);
+        chrono::Local::now().date_naive().hash(&mut h);
+        let key = h.finish();
+        if let Some((cached, counts)) = &self.saved_counts {
+            if *cached == key {
+                return counts.clone();
+            }
+        }
+        let searches = self.saved_searches.clone();
+        let counts: Vec<usize> = searches.iter().map(|s| self.saved_search_documents(s).len()).collect();
+        self.saved_counts = Some((key, counts.clone()));
+        counts
+    }
+
+    // -----------------------------------------------------------------------
+    // Export de plusieurs documents
+    // -----------------------------------------------------------------------
+
+    /// Ouvre la fenêtre « Exporter » pour ces documents.
+    pub fn open_bundle_export(&mut self, name: impl Into<String>, ids: Vec<String>) {
+        if ids.is_empty() {
+            self.notify(t!("No document to export."), true);
+            return;
+        }
+        let previous = self.bundle.take();
+        self.bundle = Some(BundleExport {
+            name: name.into(),
+            ids,
+            format: previous.as_ref().map(|b| b.format).unwrap_or_default(),
+            order: previous.as_ref().map(|b| b.order).unwrap_or_default(),
+            summary: previous.as_ref().map(|b| b.summary).unwrap_or(true),
+            // Texte reconnu toujours ajouté (invisible) : on peut chercher dans le PDF.
+            searchable: true,
+            progress: None,
+            result: None,
+        });
+    }
+
+    /// Demande où écrire, puis exporte en arrière-plan.
+    pub fn run_bundle_export(&mut self) {
+        let Some(bundle) = self.bundle.clone() else {
+            return;
+        };
+        let docs: Vec<Document> = bundle
+            .ids
+            .iter()
+            .filter_map(|id| self.documents.iter().find(|d| &d.id == id).cloned())
+            .collect();
+        let docs = papier::bundle::ordered(docs, bundle.order);
+        let file_name = papier::bundle::suggested_name(&bundle.name, bundle.format);
+        let dialog = rfd::FileDialog::new().set_file_name(&file_name);
+        let dialog = match bundle.format {
+            papier::bundle::Format::SinglePdf => dialog.add_filter(t!("PDF document"), &["pdf"]),
+            _ => dialog.add_filter(t!("Zip archive"), &["zip"]),
+        };
+        let Some(path) = dialog.save_file() else {
+            return;
+        };
+        let options = papier::bundle::Options {
+            format: bundle.format,
+            order: bundle.order,
+            summary: bundle.summary,
+            searchable: bundle.searchable,
+            name: bundle.name.clone(),
+        };
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.bundle_cancel = Some(cancel.clone());
+        if let Some(b) = &mut self.bundle {
+            b.progress = Some((0, docs.len()));
+            b.result = None;
+        }
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let ctx = self.egui_context.clone();
+        std::thread::spawn(move || {
+            let progress_tx = tx.clone();
+            let progress_ctx = ctx.clone();
+            let result = papier::bundle::export(
+                &root,
+                &docs,
+                &options,
+                &path,
+                &move |done, total| {
+                    let _ = progress_tx.send(Event::BundleProgress(done, total));
+                    progress_ctx.request_repaint();
+                },
+                &cancel,
+            );
+            let _ = tx.send(Event::Bundled(result.map(|report| (report, path)).map_err(|e| e.to_string())));
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn cancel_bundle_export(&mut self) {
+        if let Some(cancel) = &self.bundle_cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     /// Enregistre une règle (nouvelle ou modifiée).
@@ -3463,6 +3898,24 @@ impl Papier {
                         Ok((1, path)) => self.notify(t!("Original file saved: {file}", file = path.display()), false),
                         Ok((count, path)) => self.notify(t!("{count} original files copied to {folder}", count = count, folder = path.display()), false),
                         Err(e) => self.notify(e, true),
+                    }
+                }
+                Event::BundleProgress(done, total) => {
+                    if let Some(bundle) = &mut self.bundle {
+                        bundle.progress = Some((done, total));
+                    }
+                }
+                Event::Bundled(result) => {
+                    self.bundle_cancel = None;
+                    match &mut self.bundle {
+                        Some(bundle) => {
+                            bundle.progress = None;
+                            bundle.result = Some(result);
+                        }
+                        None => match result {
+                            Ok((_, path)) => self.notify(t!("Export finished: {file}", file = path.display()), false),
+                            Err(error) => self.notify(error, true),
+                        },
                     }
                 }
                 Event::Exported(result) => {

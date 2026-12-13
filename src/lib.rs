@@ -1,3 +1,4 @@
+pub mod bundle;
 pub mod dates;
 pub mod drag_out;
 pub mod duplicates;

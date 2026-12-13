@@ -68,7 +68,12 @@ impl Store {
                 FOREIGN KEY(second) REFERENCES documents(id) ON DELETE CASCADE);
             DROP TABLE IF EXISTS image_hashes;
             CREATE TABLE IF NOT EXISTS image_signatures(
-                page_id TEXT PRIMARY KEY, stamp TEXT NOT NULL, signature BLOB NOT NULL);",
+                page_id TEXT PRIMARY KEY, stamp TEXT NOT NULL, signature BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS saved_searches(
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, search TEXT NOT NULL DEFAULT '',
+                date_from TEXT NOT NULL DEFAULT '', date_to TEXT NOT NULL DEFAULT '',
+                tag_id TEXT NOT NULL DEFAULT '', collection_id TEXT NOT NULL DEFAULT '',
+                view TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0);",
         )?;
         if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='auto_title'", [], |row| row.get::<_, usize>(0))? == 0 {
             conn.execute("ALTER TABLE documents ADD COLUMN auto_title TEXT NOT NULL DEFAULT ''", [])?;
@@ -689,6 +694,58 @@ impl Store {
         Ok(())
     }
 
+    /// Recherches enregistrées, dans l'ordre de création.
+    pub fn saved_searches(&self) -> Result<Vec<crate::model::SavedSearch>> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT id,name,search,date_from,date_to,tag_id,collection_id,view FROM saved_searches ORDER BY position, rowid",
+        )?;
+        let some = |text: String| if text.is_empty() { None } else { Some(text) };
+        let searches = statement
+            .query_map([], |row| {
+                Ok(crate::model::SavedSearch {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    search: row.get(2)?,
+                    date_from: row.get(3)?,
+                    date_to: row.get(4)?,
+                    tag_id: some(row.get(5)?),
+                    collection_id: some(row.get(6)?),
+                    view: row.get(7)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(searches)
+    }
+
+    /// Crée ou met à jour une recherche enregistrée (même identifiant).
+    pub fn save_search(&self, saved: &crate::model::SavedSearch) -> Result<()> {
+        let name = saved.name.trim();
+        if name.is_empty() {
+            anyhow::bail!(crate::t!("The name is empty."));
+        }
+        let tag = saved.tag_id.clone().unwrap_or_default();
+        let collection = saved.collection_id.clone().unwrap_or_default();
+        let values = params![saved.id, name, saved.search, saved.date_from, saved.date_to, tag, collection, saved.view];
+        let updated = self.conn.execute(
+            "UPDATE saved_searches SET name=?2, search=?3, date_from=?4, date_to=?5,
+             tag_id=?6, collection_id=?7, view=?8 WHERE id=?1",
+            values,
+        )?;
+        if updated == 0 {
+            self.conn.execute(
+                "INSERT INTO saved_searches(id,name,search,date_from,date_to,tag_id,collection_id,view,position)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,(SELECT COALESCE(MAX(position),0)+1 FROM saved_searches))",
+                values,
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn delete_saved_search(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM saved_searches WHERE id=?", [id])?;
+        Ok(())
+    }
+
     pub fn all_collections(&self) -> Result<Vec<Collection>> {
         let mut statement = self
             .conn
@@ -1044,6 +1101,35 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn saved_searches_are_kept_renamed_and_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = super::Store::open(dir.path().to_path_buf()).unwrap();
+        let mut saved = crate::model::SavedSearch {
+            id: "r1".into(),
+            name: " Impôts 2024 ".into(),
+            search: "#impôts".into(),
+            date_from: "2024".into(),
+            date_to: "2025".into(),
+            tag_id: None,
+            collection_id: Some("c1".into()),
+            view: String::new(),
+        };
+        store.save_search(&saved).unwrap();
+        let listed = store.saved_searches().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "Impôts 2024");
+        assert_eq!(listed[0].collection_id.as_deref(), Some("c1"));
+        assert_eq!(listed[0].tag_id, None);
+        saved.name = "Impôts".into();
+        store.save_search(&saved).unwrap();
+        assert_eq!(store.saved_searches().unwrap()[0].name, "Impôts");
+        saved.name = "  ".into();
+        assert!(store.save_search(&saved).is_err());
+        store.delete_saved_search("r1").unwrap();
+        assert!(store.saved_searches().unwrap().is_empty());
+    }
 
     #[test]
     fn collections_are_independent_of_tags_and_readable_from_outside() {

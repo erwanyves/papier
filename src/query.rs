@@ -494,6 +494,31 @@ pub fn form_terms(input: &str) -> Vec<(String, bool)> {
     out
 }
 
+/// Inverse de [`compose`] : la recherche de la barre en étiquettes et mots
+/// (avec, sans), pour la reprendre dans la recherche avancée. `None` si elle
+/// utilise ce que la fenêtre ne sait pas montrer (OU, parenthèses, collection,
+/// période, échéance…).
+pub fn decompose(input: &str) -> Option<(Vec<(String, bool)>, Vec<(String, bool)>)> {
+    let mut tags = Vec::new();
+    let mut words = Vec::new();
+    let mut excluded = false;
+    for token in tokens(input) {
+        match token {
+            Token::Not => {
+                excluded = !excluded;
+                continue;
+            }
+            Token::And => continue,
+            Token::Tag(name) => tags.push((name, excluded)),
+            Token::Text(text) if text.contains(' ') => words.push((format!("\"{text}\""), excluded)),
+            Token::Text(text) => words.push((text, excluded)),
+            _ => return None,
+        }
+        excluded = false;
+    }
+    Some((tags, words))
+}
+
 /// Période du champ « Date » (« du 2023 au 2024-06 ») écrite comme dans la barre.
 /// « Du » seul : cette période-là ; « Au » seul : jusqu'à cette date ;
 /// `None` si les deux champs sont vides ou la période illisible.
@@ -559,7 +584,7 @@ pub fn is_unfiled(doc: &Document) -> bool {
 }
 
 /// Nombre de résultats différents gardés par `FilterCache`.
-const KEPT_RESULTS: usize = 4;
+const KEPT_RESULTS: usize = 12;
 
 /// Empreinte de ce que la recherche lit dans un document. Pour l'OCR, la
 /// longueur et l'adresse du texte suffisent (pas de lecture du texte entier).
@@ -863,5 +888,28 @@ mod tests {
         assert_eq!(cache.filter(&docs, "deadline:2027..2031 passeport", None, None, ListView::All), &[0]);
         assert!(sorted_by_deadline("Scadenza:2027", ListView::All));
         assert!(!sorted_by_deadline("date:2027", ListView::All));
+    }
+}
+
+#[cfg(test)]
+mod decompose_tests {
+    use super::*;
+
+    #[test]
+    fn composed_searches_come_back() {
+        let tags = vec![("Impôts".to_string(), false), ("Voiture neuve".to_string(), true)];
+        let words = vec![("facture".to_string(), false), ("\"bon de commande\"".to_string(), false), ("devis".to_string(), true)];
+        let text = compose(&tags, &words);
+        let (t, w) = decompose(&text).unwrap();
+        assert_eq!(t, vec![("Impôts".to_string(), false), ("Voiture neuve".to_string(), true)]);
+        assert_eq!(w, words);
+    }
+
+    #[test]
+    fn or_and_collections_are_refused() {
+        assert!(decompose("facture OR devis").is_none());
+        assert!(decompose("(a b)").is_none());
+        assert!(decompose("@Maison facture").is_none());
+        assert_eq!(decompose("").unwrap(), (vec![], vec![]));
     }
 }

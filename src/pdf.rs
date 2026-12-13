@@ -14,6 +14,45 @@ fn escape(text: &str) -> String {
         .replace(')', "\\)")
 }
 
+/// Texte de la couche OCR en WinAnsi (police déclarée en /WinAnsiEncoding) :
+/// les accents restent cherchables dans le PDF ; les caractères absents de
+/// cet encodage deviennent « ? ». Parenthèses et barres obliques échappées.
+fn win_ansi(text: &str) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(text.len());
+    for c in text.chars() {
+        let byte = match c {
+            '\\' | '(' | ')' => {
+                bytes.push(b'\\');
+                c as u8
+            }
+            c if (c as u32) < 0x20 => b' ',
+            c if (c as u32) < 0x7f => c as u8,
+            c if (0xa0..=0xff).contains(&(c as u32)) => c as u32 as u8,
+            '€' => 0x80,
+            '‚' => 0x82,
+            '„' => 0x84,
+            '…' => 0x85,
+            'Š' => 0x8a,
+            'Œ' => 0x8c,
+            'Ž' => 0x8e,
+            '‘' => 0x91,
+            '’' => 0x92,
+            '“' => 0x93,
+            '”' => 0x94,
+            '•' => 0x95,
+            '–' => 0x96,
+            '—' => 0x97,
+            'š' => 0x9a,
+            'œ' => 0x9c,
+            'ž' => 0x9e,
+            'Ÿ' => 0x9f,
+            _ => b'?',
+        };
+        bytes.push(byte);
+    }
+    bytes
+}
+
 fn text(img: &mut RgbImage, x: i32, y: i32, value: &str, scale: u32, color: Rgb<u8>) {
     let mut cursor = x;
     for ch in value.chars() {
@@ -168,11 +207,35 @@ pub fn write_pdf(
     title: &str,
     ocr: Option<&[&str]>,
 ) -> Result<()> {
+    write_pdf_with_outline(path, pages, title, ocr, &[])
+}
+
+/// Texte PDF en UTF-16BE (signets : accents et caractères hors ASCII).
+fn utf16_text(text: &str) -> String {
+    let mut hex = String::from("<FEFF");
+    for unit in text.encode_utf16() {
+        hex.push_str(&format!("{unit:04X}"));
+    }
+    hex.push('>');
+    hex
+}
+
+/// Comme `write_pdf`, avec des signets : (titre, index de la première page).
+/// Le lecteur PDF les affiche dans son panneau latéral.
+pub fn write_pdf_with_outline(
+    path: &std::path::Path,
+    pages: &[PageSpec],
+    title: &str,
+    ocr: Option<&[&str]>,
+    outline: &[(String, usize)],
+) -> Result<()> {
     if pages.is_empty() {
         bail!(crate::t!("Add at least one page before exporting."));
     }
     let count = pages.len();
-    let objects = 4 + count * 4;
+    let outline: Vec<&(String, usize)> = outline.iter().filter(|(_, page)| *page < count).collect();
+    let outline_root = 5 + count * 4;
+    let objects = 4 + count * 4 + if outline.is_empty() { 0 } else { 1 + outline.len() };
     let mut output = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets = vec![0usize; objects + 1];
     let write_obj = |index: usize, bytes: &[u8], output: &mut Vec<u8>, offsets: &mut [usize]| {
@@ -181,12 +244,12 @@ pub fn write_pdf(
         output.extend_from_slice(bytes);
         output.extend_from_slice(b"\nendobj\n");
     };
-    write_obj(
-        1,
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        &mut output,
-        &mut offsets,
-    );
+    let catalog = if outline.is_empty() {
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string()
+    } else {
+        format!("<< /Type /Catalog /Pages 2 0 R /Outlines {outline_root} 0 R /PageMode /UseOutlines >>")
+    };
+    write_obj(1, catalog.as_bytes(), &mut output, &mut offsets);
     let kids = (0..count)
         .map(|i| format!("{} 0 R", 5 + i * 4))
         .collect::<Vec<_>>()
@@ -222,25 +285,20 @@ pub fn write_pdf(
         let mut stream = format!(
             "q\n{:.3} 0 0 {:.3} {:.3} {:.3} cm\n/Im{} Do\nQ\n",
             page.draw_width, page.draw_height, page.x, page.y, i
-        );
+        )
+        .into_bytes();
         if let Some(text) = ocr.and_then(|lines| lines.get(i)) {
-            stream.push_str("BT\n/F1 9 Tf\n3 Tr\n");
+            stream.extend_from_slice(b"BT\n/F1 9 Tf\n3 Tr\n");
             for line in text.lines().filter(|line| !line.trim().is_empty()).take(65) {
-                stream.push_str(&format!(
-                    "1 0 0 1 40 30 Tm ({}) Tj\n",
-                    escape(
-                        &line
-                            .chars()
-                            .map(|c| if c.is_ascii() { c } else { '?' })
-                            .collect::<String>()
-                    )
-                ));
+                stream.extend_from_slice(b"1 0 0 1 40 30 Tm (");
+                stream.extend_from_slice(&win_ansi(line));
+                stream.extend_from_slice(b") Tj\n");
             }
-            stream.push_str("ET\n");
+            stream.extend_from_slice(b"ET\n");
         }
         write_obj(
             base + 2,
-            object(stream.as_bytes()).as_slice(),
+            object(&stream).as_slice(),
             &mut output,
             &mut offsets,
         );
@@ -250,6 +308,32 @@ pub fn write_pdf(
             &mut output,
             &mut offsets,
         );
+    }
+    if !outline.is_empty() {
+        let first = outline_root + 1;
+        let last = outline_root + outline.len();
+        write_obj(
+            outline_root,
+            format!("<< /Type /Outlines /First {first} 0 R /Last {last} 0 R /Count {} >>", outline.len()).as_bytes(),
+            &mut output,
+            &mut offsets,
+        );
+        for (index, (label, page)) in outline.iter().enumerate() {
+            let number = first + index;
+            let mut item = format!(
+                "<< /Title {} /Parent {outline_root} 0 R /Dest [{} 0 R /Fit]",
+                utf16_text(label),
+                5 + page * 4
+            );
+            if index > 0 {
+                item.push_str(&format!(" /Prev {} 0 R", number - 1));
+            }
+            if number < last {
+                item.push_str(&format!(" /Next {} 0 R", number + 1));
+            }
+            item.push_str(" >>");
+            write_obj(number, item.as_bytes(), &mut output, &mut offsets);
+        }
     }
     let start = output.len();
     output.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects + 1).as_bytes());
@@ -268,4 +352,13 @@ pub fn write_pdf(
         .write_all(&output)
         .context(crate::t!("Could not write the PDF"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod win_ansi_tests {
+    #[test]
+    fn ocr_layer_keeps_accents() {
+        assert_eq!(super::win_ansi("Échéance (3€)"), b"\xc9ch\xe9ance \\(3\x80\\)".to_vec());
+        assert_eq!(super::win_ansi("œuvre 漢"), b"\x9cuvre ?".to_vec());
+    }
 }

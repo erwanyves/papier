@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.21.0](https://github.com/erwanyves/papier/releases/tag/v0.21.0) – 2026-12-13
+
+Saved searches and multi-document export: a “Save…” link under the search, or “Save the search…” in the advanced search, keeps the current words, tags, collection and dates under a name; saved searches are listed in a new “Searches” tab with their number of documents (one click to apply, a second to go back to all documents; right-click to modify, rename, replace or delete — documents are never deleted). The advanced search gains a Collection choice, greys out the choices that would find no document and uses the full height of the window. A selection, a collection or a saved search can be exported (right-click › Export…) as a single PDF with a bookmark per document, a zip with one PDF per document, or a zip of the original files; optional table of contents, order by document date or list order. The hidden OCR text of exported PDFs now keeps accents.
+
 ## [0.20.0](https://github.com/erwanyves/papier/releases/tag/v0.20.0) – 2026-12-12
 
 Retention periods: each tag can have a retention period (Manage tags › Edit), e.g. “Taxes: keep 3 years” or “Insurance: keep 2 years after the deadline”, counted from the document date (the import date if none). Usual periods are proposed for common tags (taxes, bank, energy, phone, rent, health, insurance, warranty) and remain editable. A “to discard” link under MY DOCUMENTS opens “Can be discarded”: the documents past their period, grouped by tag, reviewed one by one (delete after confirmation, keep, or open). With several tags the longest period wins; nothing is ever deleted automatically. Search: discard:.

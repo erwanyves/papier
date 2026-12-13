@@ -270,7 +270,7 @@ fn side_tab(ui: &mut egui::Ui, text: &str, selected: bool, width: f32) -> egui::
         .wrap_mode(egui::TextWrapMode::Truncate)
         .fill(if selected { colors::primary_pale() } else { Color32::TRANSPARENT })
         .corner_radius(7);
-    ui.add_sized(Vec2::new(width, 38.0), button)
+    ui.add_sized(Vec2::new(width, 30.0), button)
 }
 pub fn primary(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
     ui.add_enabled(
@@ -620,6 +620,8 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
         });
     modals(app, ctx);
     more_menu(app, ctx);
+    search_draft_window(app, ctx);
+    bundle_window(app, ctx);
     tag_rules_window(app, ctx);
     ocr_reread_window(app, ctx);
     orientation_window(app, ctx);
@@ -1332,6 +1334,11 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     }
     if response.changed() {
         app.page_index = 0;
+        // L'onglet « Recherches » ne montre pas les documents : on y revient
+        // pour voir ce que la recherche trouve.
+        if app.side_tab == SideTab::Searches {
+            app.side_tab = SideTab::Documents;
+        }
     }
     if !app.search.is_empty() && clear_search_button(ui, response.rect).clicked() {
         app.search.clear();
@@ -1344,7 +1351,27 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     space(ui, 6.0);
     date_filter(app, ui, "sidebar");
     space(ui, 2.0);
-    advanced_search(app, ui);
+    ui.horizontal(|ui| {
+        advanced_search(app, ui);
+        // « Enregistrer… » : critères actifs qui ne sont pas déjà une recherche enregistrée.
+        if app.has_criteria() && app.active_saved_search().is_none() {
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                let response = ui
+                    .add(
+                        egui::Button::new(egui::RichText::new(t!("Save…")).size(12.0).color(colors::primary_dark()))
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(5),
+                    )
+                    .on_hover_text(t!("Save this search under a name, to find it again in one click"));
+                // Étoile dessinée (pas de glyphe : absente d'Inter).
+                draw_star(ui.painter(), response.rect.left_center() - Vec2::new(4.0, 0.0), 5.5, None, colors::primary_dark());
+                if response.clicked() {
+                    app.search_draft = Some(crate::SearchDraft { id: None, name: app.suggested_search_name() });
+                }
+            });
+        }
+    });
     // Le bouton « Scanner » de l'en-tête du document suffit quand un document
     // est ouvert ; ce bouton ne reste que s'il n'y a aucun document affiché.
     if app.selected_doc().is_none() {
@@ -1357,23 +1384,31 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
         }
     }
     space(ui, 10.0);
-    // Trois onglets de même largeur, qui tiennent dans le panneau (sinon le
-    // panneau s'élargit et laisse une bande noire à côté de lui).
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        ui.spacing_mut().button_padding.x = 2.0;
-        let width = ((ui.available_width() - 8.0) / 3.0).floor().max(40.0);
-        if side_tab(ui, t!("Documents"), app.side_tab == SideTab::Documents, width).clicked() {
-            app.side_tab = SideTab::Documents;
-            app.tag_filter = None;
+    // Quatre onglets en deux rangées de deux : les noms restent lisibles dans
+    // toutes les langues, et tiennent dans le panneau (sinon le panneau
+    // s'élargit et laisse une bande noire à côté de lui).
+    let tabs = [
+        [(SideTab::Documents, t!("Documents")), (SideTab::Tags, t!("Tags"))],
+        [(SideTab::Collections, t!("Collections")), (SideTab::Searches, t!("Searches"))],
+    ];
+    for (row, pair) in tabs.into_iter().enumerate() {
+        if row > 0 {
+            space(ui, 4.0);
         }
-        if side_tab(ui, t!("Tags"), app.side_tab == SideTab::Tags, width).clicked() {
-            app.side_tab = SideTab::Tags;
-        }
-        if side_tab(ui, t!("Collections"), app.side_tab == SideTab::Collections, width).clicked() {
-            app.side_tab = SideTab::Collections;
-        }
-    });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().button_padding.x = 2.0;
+            let width = ((ui.available_width() - 4.0) / 2.0).floor().max(40.0);
+            for (tab, name) in pair {
+                if side_tab(ui, name, app.side_tab == tab, width).clicked() {
+                    app.side_tab = tab;
+                    if tab == SideTab::Documents {
+                        app.tag_filter = None;
+                    }
+                }
+            }
+        });
+    }
     space(ui, 12.0);
     line(ui);
     space(ui, 12.0);
@@ -1389,6 +1424,7 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
                 SideTab::Documents => document_list(app, ui),
                 SideTab::Tags => tag_list(app, ui),
                 SideTab::Collections => collection_list(app, ui),
+                SideTab::Searches => saved_search_list(app, ui),
             }
         },
     );
@@ -1522,7 +1558,18 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
             }
         }
     }
-    if let Some(active) = app
+    // Recherche enregistrée appliquée : son nom, « Modifier… » et × pour
+    // revenir à tout. Changée depuis : « Mettre à jour » la garde à jour.
+    let shown = app
+        .active_saved_search()
+        .and_then(|id| app.saved_searches.iter().find(|s| s.id == id))
+        .cloned()
+        .map(|s| (s, false))
+        .or_else(|| app.modified_saved_search().map(|s| (s, true)));
+    if let Some((saved, changed)) = shown {
+        saved_search_banner(app, ui, &saved, changed);
+        space(ui, 8.0);
+    } else if let Some(active) = app
         .collection_filter
         .as_ref()
         .and_then(|id| app.collections.iter().find(|c| &c.id == id))
@@ -2004,6 +2051,7 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
     let mut open_dialog = false;
     let mut delete = false;
     let mut merge = false;
+    let mut export_many = false;
     let draft_id = egui::Id::new("menu_nouvelle_etiquette");
     // Un clic dans le menu ne le ferme pas (sinon le champ « Nouvelle
     // étiquette… » se fermait dès qu'on cliquait dedans) : chaque choix
@@ -2121,6 +2169,10 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
             ui.close();
         }
         ui.separator();
+        if many && ui.button(t!("Export the {count} documents…", count = targets.len())).clicked() {
+            export_many = true;
+            ui.close();
+        }
         if many && ui.button(t!("Merge the {count} documents…", count = targets.len())).clicked() {
             merge = true;
             ui.close();
@@ -2176,6 +2228,11 @@ fn document_context_menu(app: &mut Papier, response: &egui::Response, doc: &Docu
     if open_dialog {
         // Sur une sélection, « Créer et ajouter » ajoute tous les documents choisis.
         app.collection_target = Some(doc.id.clone());
+    }
+    if export_many {
+        // Dans l'ordre de la liste affichée.
+        let ids: Vec<String> = app.documents.iter().filter(|d| app.multi.contains(&d.id)).map(|d| d.id.clone()).collect();
+        app.open_bundle_export(t!("{count} documents", count = ids.len()), ids);
     }
     if merge {
         // L'ordre de sélection (Ctrl+clic) donne l'ordre des pages.
@@ -2274,6 +2331,21 @@ fn collection_list(app: &mut Papier, ui: &mut egui::Ui) {
                     app.page_index = 0;
                 }
                 response.context_menu(|ui| {
+                    let all = app.documents.iter().filter(|d| d.collections.iter().any(|c| c.id == collection.id)).count();
+                    if ui
+                        .add_enabled(all > 0, egui::Button::new(t!("Export the collection ({count})…", count = all)))
+                        .clicked()
+                    {
+                        let ids = app
+                            .documents
+                            .iter()
+                            .filter(|d| d.collections.iter().any(|c| c.id == collection.id))
+                            .map(|d| d.id.clone())
+                            .collect();
+                        app.open_bundle_export(collection.name.clone(), ids);
+                        ui.close();
+                    }
+                    ui.separator();
                     if ui.button(t!("Convert into a tag…")).clicked() {
                         app.collection_management = true;
                         app.collection_convert = Some(collection.id.clone());
@@ -4055,7 +4127,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 ),
                 (
                     t!("2. Find"),
-                    t!("OCR makes the text of your pages searchable. Combine words, #tag, @collection, OR and -exclude, or open the advanced search."),
+                    t!("OCR makes the text of your pages searchable. Combine words, #tag, @collection, OR and -exclude, or open the advanced search. Save a search to find it again in one click."),
                 ),
                 (
                     t!("3. File"),
@@ -4063,7 +4135,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 ),
                 (
                     t!("4. Share"),
-                    t!("Export as PDF or in the original format, or drag a document or a page out of Papier to drop it as a PDF."),
+                    t!("Export as PDF or in the original format, or drag a document or a page out of Papier to drop it as a PDF. A selection, a collection or a saved search can be exported in a single PDF or a zip (right-click)."),
                 ),
             ] {
                 heading(ui, title, 14.0);
@@ -5694,7 +5766,7 @@ fn date_filter(app: &mut Papier, ui: &mut egui::Ui, place: &str) -> bool {
         ui.spacing_mut().item_spacing.x = 4.0;
         label(ui, t!("Date"), 12.0, if empty { colors::muted() } else { colors::primary() })
             .on_hover_text(t!("Document date, from … to …: 15/03/24, 03/24 or 24 (a 4-digit year works too). With only the first box, that period alone; with only the second, everything until then."));
-        let clear = if empty { 0.0 } else { 24.0 };
+        let clear = if empty { 0.0 } else { 40.0 };
         let half = ((ui.available_width() - clear - 4.0) / 2.0).floor();
         let field = |ui: &mut egui::Ui, value: &mut String, hint: &str, salt: &str| {
             let blank = value.trim().is_empty();
@@ -5721,6 +5793,9 @@ fn date_filter(app: &mut Papier, ui: &mut egui::Ui, place: &str) -> bool {
         }
         if from.changed() || to.changed() {
             app.page_index = 0;
+            if app.side_tab == SideTab::Searches {
+                app.side_tab = SideTab::Documents;
+            }
         }
         if !empty && subtle(ui, "×").on_hover_text(t!("All dates")).clicked() {
             app.date_from.clear();
@@ -5736,7 +5811,25 @@ fn date_filter(app: &mut Papier, ui: &mut egui::Ui, place: &str) -> bool {
 fn advanced_search(app: &mut Papier, ui: &mut egui::Ui) {
     let text = if app.advanced.open { t!("Close the advanced search") } else { t!("Advanced search…") };
     if subtle(ui, text).clicked() {
-        app.advanced.open = !app.advanced.open;
+        if app.advanced.open {
+            app.advanced.open = false;
+            app.advanced.editing = None;
+        } else {
+            open_advanced_search(app);
+        }
+    }
+}
+
+/// Ouvre la recherche avancée. Si une recherche enregistrée est appliquée et
+/// que la fenêtre sait la montrer, elle s'y ouvre pour être modifiée.
+fn open_advanced_search(app: &mut Papier) {
+    let saved = app
+        .active_saved_search()
+        .and_then(|id| app.saved_searches.iter().find(|s| s.id == id))
+        .cloned();
+    match saved {
+        Some(saved) if crate::query::decompose(&saved.search).is_some() => app.edit_saved_search(&saved),
+        _ => app.advanced.open = true,
     }
 }
 
@@ -5836,6 +5929,7 @@ fn search_chip(
     count: Option<usize>,
     state: Option<bool>,
     side: ChipSide,
+    enabled: bool,
 ) -> (egui::Response, egui::Response) {
     let with = state == Some(false);
     let without = state == Some(true);
@@ -5867,9 +5961,11 @@ fn search_chip(
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let side_rect = egui::Rect::from_min_max(egui::pos2(rect.right() - side_width, rect.top()), rect.max);
     let main_rect = egui::Rect::from_min_max(rect.min, egui::pos2(side_rect.left(), rect.bottom()));
-    let main = ui.interact(main_rect, id.with("nom"), Sense::click());
-    let side_response = ui.interact(side_rect, id.with("bouton"), Sense::click());
-    let hovered = main.hovered() || side_response.hovered();
+    // Puce grisée : visible (avec son nombre) mais pas cliquable.
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let main = ui.interact(main_rect, id.with("nom"), sense);
+    let side_response = ui.interact(side_rect, id.with("bouton"), sense);
+    let hovered = enabled && (main.hovered() || side_response.hovered());
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -5882,7 +5978,11 @@ fn search_chip(
     } else {
         (colors::control(), colors::control_edge())
     };
-    let painter = ui.painter();
+    let mut painter = ui.painter().clone();
+    if !enabled {
+        painter.multiply_opacity(0.4);
+    }
+    let painter = &painter;
     painter.rect(rect, 13.0, fill, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
     let mid = rect.center().y;
     let mut x = rect.left() + 9.0;
@@ -6032,8 +6132,18 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
     let screen = ctx.input(|input| input.viewport().inner_rect.unwrap_or(input.screen_rect()));
     let left = if app.sidebar_open { 294.0 + 14.0 } else { 16.0 };
     let width = 400.0_f32.min((screen.width() - left - 16.0).max(260.0));
+    let max_height = (screen.height() - 64.0 - 16.0).max(240.0);
     let mut open = true;
+    let mut save = false;
     let mut launch = false;
+    let mut update = false;
+    // Recherche enregistrée en cours de modification.
+    let editing = app
+        .advanced
+        .editing
+        .as_ref()
+        .and_then(|id| app.saved_searches.iter().find(|s| &s.id == id))
+        .cloned();
     egui::Window::new(t!("Advanced search"))
         .id(egui::Id::new("fenetre_recherche_avancee"))
         .collapsible(false)
@@ -6054,8 +6164,33 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 .corner_radius(12)
                 .inner_margin(Margin::same(14)),
         )
+        .max_height(max_height)
+        .min_height(max_height)
         .show(ctx, |ui| {
+            // Écran bas : le contenu défile au lieu de dépasser de l'écran.
+            // Toute la hauteur de la fenêtre de Papier : la liste des
+            // étiquettes profite de la place ; le contenu défile s'il le faut.
+            // Les boutons restent en bas, hors du défilement.
+            let scroll_height = (max_height - 60.0 - 120.0).max(120.0);
+            let words = egui::ScrollArea::vertical()
+                .id_salt("recherche_avancee_defilement")
+                .max_height(scroll_height)
+                .min_scrolled_height(scroll_height)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
             ui.set_width(width - 28.0);
+            ui.set_max_width(width - 28.0);
+            if let Some(saved) = &editing {
+                Frame::new()
+                    .fill(tint(colors::primary(), 0.16))
+                    .corner_radius(7)
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        label(ui, &t!("Changing the saved search “{name}”", name = truncate(&saved.name, 30)), 12.5, colors::primary_dark());
+                    });
+                space(ui, 10.0);
+            }
             let section = |ui: &mut egui::Ui, title: &str, hint: &str| {
                 ui.horizontal(|ui| {
                     label(ui, title, 10.0, colors::muted());
@@ -6080,9 +6215,28 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 );
                 space(ui, 6.0);
             }
+            // Critères en cours dans la fenêtre (mots tapés compris) : les choix
+            // qui ne laisseraient aucun document sont grisés.
+            let mut current_words = app.advanced.words.clone();
+            for term in crate::query::form_terms(&app.advanced.word_input) {
+                if !current_words.iter().any(|(w, _)| w == &term.0) {
+                    current_words.push(term);
+                }
+            }
+            let composed = crate::query::compose(&app.advanced.tags, &current_words);
+            let with_period = |query: &str, from: &str, to: &str| match crate::query::period_text(from, to) {
+                Some(period) if query.is_empty() => period,
+                Some(period) => format!("{query} {period}"),
+                None => query.to_string(),
+            };
+            let base_search = with_period(&composed, &app.date_from, &app.date_to);
+            let base: Vec<usize> = app
+                .filter_cache
+                .filter(&app.documents, &base_search, app.tag_filter.as_deref(), app.collection_filter.as_deref(), app.list_view)
+                .to_vec();
             let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-            for doc in &app.documents {
-                for tag in &doc.tags {
+            for &i in &base {
+                for tag in &app.documents[i].tags {
                     *counts.entry(tag.id.as_str()).or_default() += 1;
                 }
             }
@@ -6104,7 +6258,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
             let mut tag_click: Option<(String, Option<bool>)> = None;
             egui::ScrollArea::vertical()
                 .id_salt("recherche_avancee_etiquettes")
-                .max_height(170.0)
+                .max_height((max_height - 600.0).max(140.0))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -6112,15 +6266,21 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                         for (tag, state) in &shown {
                             let color = readable_on(tag_color(tag), colors::control());
                             let side = if *state == Some(true) { ChipSide::Undo } else { ChipSide::Cross };
+                            let count = counts.get(tag.id.as_str()).copied().unwrap_or(0);
+                            // Étiquette absente des documents trouvés : la choisir ne
+                            // laisserait rien (avec) ou ne changerait rien (sans).
+                            let usable = state.is_some() || count > 0;
                             let (main, side_click) = search_chip(
                                 ui,
                                 egui::Id::new(("puce_etiquette", &tag.id)),
                                 &tag.name,
                                 Some(color),
-                                Some(counts.get(tag.id.as_str()).copied().unwrap_or(0)),
+                                Some(count),
                                 *state,
                                 side,
+                                usable,
                             );
+                            let main = if usable { main } else { main.on_hover_text(t!("No document found with the other criteria")) };
                             let side_click = side_click
                                 .on_hover_text(if *state == Some(true) { t!("Back to neutral") } else { t!("Without this tag") });
                             let new_state = if main.clicked() {
@@ -6155,6 +6315,52 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
             let names: Vec<String> = app.tags.iter().map(|t| t.name.clone()).collect();
             app.advanced.tags.retain(|(n, _)| names.contains(n));
 
+            // — Collection —
+            space(ui, 14.0);
+            section(ui, t!("COLLECTION"), "");
+            space(ui, 4.0);
+            if app.collections.is_empty() {
+                muted(ui, t!("No collection yet."));
+            } else {
+                let current = app
+                    .collection_filter
+                    .as_ref()
+                    .and_then(|id| app.collections.iter().find(|c| &c.id == id))
+                    .map(|c| c.name.clone())
+                    .unwrap_or_else(|| t!("All collections").to_string());
+                let mut chosen = app.collection_filter.clone();
+                // Nombre de documents trouvés dans chaque collection (sans tenir
+                // compte de la collection choisie) : les collections vides sont grisées.
+                let others: Vec<usize> = app
+                    .filter_cache
+                    .filter(&app.documents, &base_search, app.tag_filter.as_deref(), None, app.list_view)
+                    .to_vec();
+                let collections: Vec<(crate::model::Collection, usize)> = app
+                    .collections
+                    .iter()
+                    .map(|c| {
+                        let n = others.iter().filter(|&&i| app.documents[i].collections.iter().any(|d| d.id == c.id)).count();
+                        (c.clone(), n)
+                    })
+                    .collect();
+                egui::ComboBox::from_id_salt("recherche_avancee_collection")
+                    .width(ui.available_width() - 8.0)
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut chosen, None, format!("{} ({})", t!("All collections"), others.len()));
+                        for (collection, n) in &collections {
+                            let selected = chosen.as_deref() == Some(collection.id.as_str());
+                            ui.add_enabled_ui(*n > 0 || selected, |ui| {
+                                ui.selectable_value(&mut chosen, Some(collection.id.clone()), format!("{} ({n})", collection.name));
+                            });
+                        }
+                    });
+                if chosen != app.collection_filter {
+                    app.collection_filter = chosen;
+                    app.page_index = 0;
+                }
+            }
+
             // — Mots —
             space(ui, 12.0);
             section(ui, t!("WORDS"), t!("Enter = add · click = with/without · × = remove"));
@@ -6182,6 +6388,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                                 None,
                                 Some(*ex),
                                 ChipSide::Cross,
+                                true,
                             );
                             let main = main.on_hover_text(if *ex { t!("Click: look for this word") } else { t!("Click: exclude this word") });
                             if main.clicked() || main.secondary_clicked() {
@@ -6251,13 +6458,21 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 for (text, from, to) in date_presets() {
                     let chosen = app.date_from.trim() == from && app.date_to.trim() == to;
+                    let found = app
+                        .filter_cache
+                        .filter(&app.documents, &with_period(&composed, &from, &to), app.tag_filter.as_deref(), app.collection_filter.as_deref(), app.list_view)
+                        .len();
                     let button = egui::Button::new(
                         egui::RichText::new(text).size(11.5).color(if chosen { colors::primary_dark() } else { colors::muted() }),
                     )
                     .fill(if chosen { colors::primary_pale() } else { Color32::TRANSPARENT })
                     .stroke(Stroke::new(1.0_f32, if chosen { colors::primary() } else { colors::control_edge() }))
                     .corner_radius(12);
-                    if ui.add(button).clicked() {
+                    let response = ui
+                        .add_enabled(chosen || found > 0, button)
+                        .on_hover_text(t!("{count} document(s)", count = found))
+                        .on_disabled_hover_text(t!("No document found with the other criteria"));
+                    if response.clicked() {
                         if chosen {
                             app.date_from.clear();
                             app.date_to.clear();
@@ -6269,8 +6484,13 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                     }
                 }
             });
+            words
+                })
+                .inner;
 
             // — Boutons —
+            space(ui, 4.0);
+            line(ui);
             let query = crate::query::compose(&app.advanced.tags, &words);
             let full = match crate::query::period_text(&app.date_from, &app.date_to) {
                 Some(period) if query.is_empty() => period,
@@ -6302,6 +6522,36 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 }
             };
             space(ui, 14.0);
+            if let Some(saved) = &editing {
+                // Modification : mettre à jour la recherche, ou en faire une nouvelle.
+                muted(ui, match count {
+                    0 => t!("No matching document").to_string(),
+                    n => t!("{count} document(s) found today.", count = n),
+                });
+                space(ui, 6.0);
+                ui.horizontal(|ui| {
+                    if primary(ui, &t!("Update “{name}”", name = truncate(&saved.name, 20)), true)
+                        .on_hover_text(t!("The search keeps its name and takes the current search, dates and filters"))
+                        .clicked()
+                    {
+                        launch = true;
+                        update = true;
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(egui::RichText::new(t!("Save as a new search…")).size(12.5).color(colors::text()))
+                                .fill(colors::surface())
+                                .stroke(Stroke::new(1.0_f32, colors::border()))
+                                .corner_radius(7)
+                                .min_size(Vec2::new(0.0, 36.0)),
+                        )
+                        .clicked()
+                    {
+                        launch = true;
+                        save = true;
+                    }
+                });
+            } else {
             ui.horizontal(|ui| {
                 let text = match count {
                     0 => t!("No matching document").to_string(),
@@ -6311,13 +6561,37 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 if primary(ui, &text, true).clicked() {
                     launch = true;
                 }
-                if outline(ui, t!("Clear all")).clicked() {
-                    app.advanced = AdvancedSearch { open: true, ..AdvancedSearch::default() };
-                    app.search.clear();
-                    app.date_from.clear();
-                    app.date_to.clear();
+                let something = app.collection_filter.is_some()
+                    || !app.advanced.tags.is_empty()
+                    || !app.advanced.words.is_empty()
+                    || !app.advanced.word_input.trim().is_empty()
+                    || !app.date_from.trim().is_empty()
+                    || !app.date_to.trim().is_empty();
+                if ui
+                    .add_enabled(
+                        something,
+                        egui::Button::new(egui::RichText::new(t!("Save the search…")).size(12.5).color(colors::text()))
+                            .fill(colors::surface())
+                            .stroke(Stroke::new(1.0_f32, colors::border()))
+                            .corner_radius(7)
+                            .min_size(Vec2::new(0.0, 36.0)),
+                    )
+                    .on_hover_text(t!("Give this search a name to find it again in the Searches tab"))
+                    .clicked()
+                {
+                    launch = true;
+                    save = true;
                 }
             });
+            }
+            space(ui, 4.0);
+            if subtle(ui, t!("Clear all")).clicked() {
+                app.advanced = AdvancedSearch { open: true, editing: app.advanced.editing.clone(), ..AdvancedSearch::default() };
+                app.collection_filter = None;
+                app.search.clear();
+                app.date_from.clear();
+                app.date_to.clear();
+            }
             space(ui, 8.0);
             label(ui, t!("In the bar: #tag · -#tag · -word · \"phrase\" · OR · @collection · date:2024 · ( )"), 11.0, colors::muted());
         });
@@ -6325,11 +6599,28 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
         add_typed_words(&mut app.advanced);
         app.search = crate::query::compose(&app.advanced.tags, &app.advanced.words);
         app.page_index = 0;
+        if app.side_tab == SideTab::Searches {
+            app.side_tab = SideTab::Documents;
+        }
         // La fenêtre se ferme pour laisser voir les documents trouvés.
         app.advanced.open = false;
+        app.advanced.editing = None;
+        if update {
+            if let Some(saved) = &editing {
+                if app.has_criteria() {
+                    app.replace_saved_search(&saved.id);
+                } else {
+                    app.notify(t!("Nothing to search: the search was not changed."), true);
+                }
+            }
+        }
+        if save && app.has_criteria() {
+            app.search_draft = Some(crate::SearchDraft { id: None, name: app.suggested_search_name() });
+        }
     }
     if !open {
         app.advanced.open = false;
+        app.advanced.editing = None;
     }
 }
 
@@ -7729,4 +8020,489 @@ enum DiscardUi {
     Open(String),
     Tags,
     Forget,
+}
+
+/// Étoile à cinq branches dessinée (le glyphe manque dans Inter) : pleine
+/// avec `fill`, sinon le contour seul.
+fn draw_star(painter: &egui::Painter, center: egui::Pos2, radius: f32, fill: Option<Color32>, stroke: Color32) {
+    let points: Vec<egui::Pos2> = (0..10)
+        .map(|i| {
+            let r = if i % 2 == 0 { radius } else { radius * 0.45 };
+            let angle = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+            center + Vec2::new(angle.cos() * r, angle.sin() * r)
+        })
+        .collect();
+    match fill {
+        // Forme non convexe : un triangle par branche autour du centre.
+        Some(color) => {
+            for i in 0..10 {
+                let a = points[i];
+                let b = points[(i + 1) % 10];
+                painter.add(egui::Shape::convex_polygon(vec![center, a, b], color, Stroke::NONE));
+            }
+        }
+        None => {
+            painter.add(egui::Shape::closed_line(points, Stroke::new(1.1_f32, stroke)));
+        }
+    }
+}
+
+/// Bandeau de la recherche enregistrée appliquée, au-dessus de la liste.
+fn saved_search_banner(app: &mut Papier, ui: &mut egui::Ui, saved: &crate::model::SavedSearch, changed: bool) {
+    let fill = tint(colors::primary(), 0.16);
+    let ink = colors::primary_dark();
+    let mut clear = false;
+    let mut modify = false;
+    let mut update = false;
+    Frame::new()
+        .fill(fill)
+        .corner_radius(7)
+        .inner_margin(Margin::symmetric(10, 4))
+        .show(ui, |ui| {
+            ui.set_min_height(24.0);
+            ui.set_min_width(ui.available_width());
+            // Les liens à droite d'abord, le nom tronqué dans la place qui reste.
+            ui.horizontal(|ui| ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                let close = ui
+                    .add(egui::Button::new(egui::RichText::new("×").size(15.0).color(ink)).frame(false))
+                    .on_hover_text(t!("Back to all documents"));
+                clear = close.clicked();
+                let link = |ui: &mut egui::Ui, text: &str| {
+                    ui.add(egui::Button::new(egui::RichText::new(text).size(12.0).color(ink).underline()).frame(false))
+                };
+                if changed {
+                    update = link(ui, t!("Update"))
+                        .on_hover_text(t!("The search keeps its name and takes the current search, dates and filters"))
+                        .clicked();
+                } else {
+                    modify = link(ui, t!("Modify…"))
+                        .on_hover_text(t!("Open it in the advanced search to change its tags, words, collection or dates"))
+                        .clicked();
+                }
+                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                    let name = if changed {
+                        t!("Search: {name} (changed)", name = saved.name.as_str())
+                    } else {
+                        t!("Search: {name}", name = saved.name.as_str())
+                    };
+                    ui.add(egui::Label::new(egui::RichText::new(name).size(12.5).color(ink)).truncate())
+                        .on_hover_text(&saved.name);
+                });
+            }));
+        });
+    if clear {
+        app.clear_criteria();
+    }
+    if modify {
+        app.edit_saved_search(saved);
+    }
+    if update {
+        app.replace_saved_search(&saved.id);
+    }
+}
+
+/// Onglet « Recherches » : les recherches enregistrées, avec leur nombre de
+/// documents. Un clic l'applique (et montre les documents), un clic sur la
+/// recherche appliquée revient à tous les documents ; clic droit : exporter,
+/// renommer, remplacer, supprimer.
+fn saved_search_list(app: &mut Papier, ui: &mut egui::Ui) {
+    label(ui, t!("MY SEARCHES"), 10.0, colors::muted());
+    space(ui, 10.0);
+    // Toujours une action possible : enregistrer la recherche en cours, ou en
+    // composer une dans la recherche avancée.
+    if let Some(changed) = app.modified_saved_search() {
+        // Recherche enregistrée appliquée puis changée : la mettre à jour, ou
+        // garder les deux.
+        let summary = app.criteria_summary();
+        if primary(ui, &t!("Update “{name}”", name = truncate(&changed.name, 20)), true)
+            .on_hover_text(t!("The search keeps its name and takes the current search, dates and filters"))
+            .clicked()
+        {
+            app.replace_saved_search(&changed.id);
+        }
+        space(ui, 4.0);
+        if subtle(ui, t!("Save as a new search…")).clicked() {
+            app.search_draft = Some(crate::SearchDraft { id: None, name: app.suggested_search_name() });
+        }
+        space(ui, 2.0);
+        ui.add(egui::Label::new(egui::RichText::new(summary).size(11.5).color(colors::muted())).truncate());
+    } else if app.has_criteria() && app.active_saved_search().is_none() {
+        let summary = app.criteria_summary();
+        if primary(ui, t!("Save the current search…"), true).clicked() {
+            app.search_draft = Some(crate::SearchDraft { id: None, name: app.suggested_search_name() });
+        }
+        space(ui, 4.0);
+        ui.add(egui::Label::new(egui::RichText::new(summary).size(11.5).color(colors::muted())).truncate());
+    } else {
+        if primary(ui, t!("New search…"), true)
+            .on_hover_text(t!("Choose tags, words or dates in the advanced search, then save it"))
+            .clicked()
+        {
+            app.clear_criteria();
+            app.advanced = AdvancedSearch { open: true, ..AdvancedSearch::default() };
+        }
+        space(ui, 4.0);
+        muted(ui, t!("Or type a search above, then click “Save…”."));
+    }
+    if app.has_criteria() {
+        let search = app.full_search();
+        let found = app
+            .filter_cache
+            .filter(&app.documents, &search, app.tag_filter.as_deref(), app.collection_filter.as_deref(), app.list_view)
+            .len();
+        space(ui, 2.0);
+        if subtle(ui, &t!("→ Show the {count} document(s) found", count = found)).clicked() {
+            app.side_tab = SideTab::Documents;
+        }
+    }
+    space(ui, 12.0);
+    if app.saved_searches.len() > 6 {
+        side_list_filter(app, ui, t!("Filter the searches"));
+    }
+    let active = app.active_saved_search();
+    let searches = app.saved_searches.clone();
+    let counts = app.saved_search_counts();
+    let can_replace = app.has_criteria();
+    let mut apply: Option<crate::model::SavedSearch> = None;
+    let mut clear = false;
+    let mut rename: Option<crate::model::SavedSearch> = None;
+    let mut modify: Option<crate::model::SavedSearch> = None;
+    let mut replace: Option<String> = None;
+    let mut delete: Option<String> = None;
+    let mut export: Option<crate::model::SavedSearch> = None;
+    egui::ScrollArea::vertical()
+        .id_salt("recherches")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for (saved, count) in searches.iter().zip(counts.iter().copied()) {
+                if !name_matches(&saved.name, &app.side_list_filter) {
+                    continue;
+                }
+                let on = active.as_deref() == Some(saved.id.as_str());
+                let width = ui.available_width();
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::click());
+                if response.hovered() || on {
+                    ui.painter().rect(rect, 7.0, colors::primary_pale(), Stroke::NONE, StrokeKind::Inside);
+                }
+                // Étoile dessinée (le glyphe manque dans Inter).
+                let star = if on { colors::primary() } else { colors::warning() };
+                draw_star(ui.painter(), rect.left_center() + Vec2::new(12.0, 0.0), 6.0, Some(star), star);
+                ui.painter().text(
+                    rect.left_center() + Vec2::new(28.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    truncate(&saved.name, 28),
+                    FontId::proportional(13.0),
+                    if on { colors::primary_dark() } else { colors::text() },
+                );
+                ui.painter().text(
+                    rect.right_center() - Vec2::new(12.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    count.to_string(),
+                    FontId::proportional(11.0),
+                    colors::muted(),
+                );
+                let response = response.on_hover_text(if on {
+                    t!("Click again to show all the documents.")
+                } else {
+                    t!("Click to show them. Right-click: export, modify, rename, delete.")
+                });
+                if response.clicked() {
+                    if on {
+                        clear = true;
+                    } else {
+                        apply = Some(saved.clone());
+                    }
+                }
+                response.context_menu(|ui| {
+                    ui.set_min_width(230.0);
+                    if ui
+                        .add_enabled(count > 0, egui::Button::new(t!("Export the documents ({count})…", count = count)))
+                        .clicked()
+                    {
+                        export = Some(saved.clone());
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui
+                        .button(t!("Modify…"))
+                        .on_hover_text(t!("Open it in the advanced search to change its tags, words, collection or dates"))
+                        .clicked()
+                    {
+                        modify = Some(saved.clone());
+                        ui.close();
+                    }
+                    if ui.button(t!("Rename…")).clicked() {
+                        rename = Some(saved.clone());
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(can_replace && !on, egui::Button::new(t!("Replace with the current search")))
+                        .on_hover_text(t!("The search keeps its name and takes the current search, dates and filters"))
+                        .clicked()
+                    {
+                        replace = Some(saved.id.clone());
+                        ui.close();
+                    }
+                    if ui
+                        .button(egui::RichText::new(t!("Delete the search")).color(colors::error()))
+                        .on_hover_text(t!("Only the search is deleted, never the documents"))
+                        .clicked()
+                    {
+                        delete = Some(saved.id.clone());
+                        ui.close();
+                    }
+                });
+            }
+            space(ui, 24.0);
+            muted(ui, t!("A saved search keeps the words, the dates and the chosen tag or collection, not the list: new documents that match appear in it. Right-click a search to export its documents."));
+        });
+    if let Some(saved) = apply {
+        app.apply_saved_search(&saved);
+    }
+    if clear {
+        app.clear_criteria();
+    }
+    if let Some(saved) = rename {
+        app.search_draft = Some(crate::SearchDraft { id: Some(saved.id), name: saved.name });
+    }
+    if let Some(saved) = modify {
+        app.edit_saved_search(&saved);
+    }
+    if let Some(id) = replace {
+        app.replace_saved_search(&id);
+    }
+    if let Some(id) = delete {
+        app.delete_saved_search(&id);
+    }
+    if let Some(saved) = export {
+        let ids = app.saved_search_documents(&saved);
+        app.open_bundle_export(saved.name.clone(), ids);
+    }
+}
+
+/// Fenêtre « Enregistrer la recherche » (ou « Renommer la recherche »).
+fn search_draft_window(app: &mut Papier, ctx: &egui::Context) {
+    let Some(mut draft) = app.search_draft.clone() else {
+        return;
+    };
+    let renaming = draft.id.is_some();
+    let title = if renaming { t!("Rename the search") } else { t!("Save the search") };
+    let count = if renaming { 0 } else { app.saved_search_documents(&app.current_criteria()).len() };
+    let mut open = true;
+    let mut save = false;
+    dialog_sized(
+        ctx,
+        title,
+        &mut open,
+        480.0,
+        |ui| {
+            if !renaming {
+                let summary = app.criteria_summary();
+                space(ui, 6.0);
+                if !summary.is_empty() {
+                    label(ui, summary, 13.0, colors::text());
+                    space(ui, 4.0);
+                }
+                muted(ui, t!("{count} document(s) found today.", count = count));
+                space(ui, 14.0);
+            }
+            label(ui, t!("NAME"), 10.0, colors::muted());
+            space(ui, 4.0);
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut draft.name)
+                    .desired_width(f32::INFINITY)
+                    .margin(Margin::symmetric(10, 7)),
+            );
+            if ui.memory(|m| m.focused().is_none()) {
+                response.request_focus();
+            }
+            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                save = true;
+            }
+            space(ui, 10.0);
+            if !renaming {
+                muted(ui, t!("The search is kept, not the list: a document added later that matches it will appear in it."));
+                space(ui, 16.0);
+            }
+            if primary(ui, if renaming { t!("Rename") } else { t!("Save") }, !draft.name.trim().is_empty()).clicked() {
+                save = true;
+            }
+        },
+        |_| {},
+    );
+    app.search_draft = Some(draft.clone());
+    if save && !draft.name.trim().is_empty() {
+        let done = match &draft.id {
+            Some(id) => app.rename_saved_search(id, &draft.name),
+            None => app.save_current_search(&draft.name),
+        };
+        if done {
+            app.search_draft = None;
+        }
+    }
+    if !open {
+        app.search_draft = None;
+    }
+}
+
+/// Montre le fichier exporté dans l'Explorateur (le dossier ailleurs).
+fn reveal_in_folder(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .spawn()
+            .is_ok()
+        {
+            return;
+        }
+    }
+    if let Some(folder) = path.parent() {
+        if let Err(error) = open::that_detached(folder) {
+            eprintln!("Ouverture du dossier impossible : {error}");
+        }
+    }
+}
+
+/// Fenêtre « Exporter » pour plusieurs documents : un seul PDF, un zip d'un
+/// PDF par document, ou un zip des fichiers d'origine.
+fn bundle_window(app: &mut Papier, ctx: &egui::Context) {
+    use papier::bundle::{Format, Order};
+    let Some(mut bundle) = app.bundle.clone() else {
+        return;
+    };
+    let docs: Vec<&Document> = bundle.ids.iter().filter_map(|id| app.documents.iter().find(|d| &d.id == id)).collect();
+    let count = docs.len();
+    let pages: usize = docs.iter().map(|d| d.pages.len()).sum();
+    let title = t!("Export “{name}”", name = truncate(&bundle.name, 36));
+    let mut open = true;
+    let mut start = false;
+    let mut cancel = false;
+    let mut reset = false;
+    let mut reveal: Option<std::path::PathBuf> = None;
+    let busy = bundle.progress.is_some();
+    dialog_sized(
+        ctx,
+        &title,
+        &mut open,
+        580.0,
+        |ui| {
+            muted(ui, format!("{} · {}", t!("{count} document(s)", count = count), page_count(pages)));
+            space(ui, 16.0);
+            if let Some((done, total)) = bundle.progress {
+                label(ui, t!("Exporting… document {done} of {total}", done = done, total = total.max(1)), 13.0, colors::text());
+                space(ui, 8.0);
+                ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).desired_width(ui.available_width()));
+                space(ui, 10.0);
+                muted(ui, t!("You can close this window: the export continues and a message tells you when it is finished."));
+                return;
+            }
+            match &bundle.result {
+                Some(Ok((report, path))) => {
+                    label(ui, t!("Export finished."), 15.0, colors::green());
+                    space(ui, 6.0);
+                    muted(ui, path.display().to_string());
+                    if report.files > 1 {
+                        muted(ui, t!("{files} files in the zip.", files = report.files));
+                    }
+                    space(ui, 16.0);
+                    ui.horizontal(|ui| {
+                        if primary(ui, t!("Show in the folder"), true).clicked() {
+                            reveal = Some(path.clone());
+                        }
+                        if outline(ui, t!("Export again")).on_hover_text(t!("Back to the options")).clicked() {
+                            reset = true;
+                        }
+                    });
+                    return;
+                }
+                Some(Err(error)) => {
+                    label(ui, t!("Export failed: {error}", error = error), 13.0, colors::error());
+                    space(ui, 16.0);
+                    if outline(ui, t!("Back to the options")).clicked() {
+                        reset = true;
+                    }
+                    return;
+                }
+                None => {}
+            }
+            label(ui, t!("FORMAT"), 10.0, colors::muted());
+            space(ui, 6.0);
+            let choices = [
+                (Format::SinglePdf, t!("A single PDF"), t!("The documents one after the other, a bookmark for each.")),
+                (Format::ZipPdf, t!("A zip, one PDF per document"), t!("Files named like “2024-03-12 Deed of sale.pdf”.")),
+                (
+                    Format::ZipOriginals,
+                    t!("A zip of the original files"),
+                    t!("PDF, Word, photos… as they were imported (scans as PDF)."),
+                ),
+            ];
+            for (format, name, detail) in choices {
+                ui.radio_value(&mut bundle.format, format, egui::RichText::new(name).size(13.0));
+                ui.horizontal(|ui| {
+                    ui.add_space(26.0);
+                    label(ui, detail, 11.5, colors::muted());
+                });
+                space(ui, 6.0);
+            }
+            space(ui, 8.0);
+            label(ui, t!("ORDER"), 10.0, colors::muted());
+            space(ui, 6.0);
+            let order_name = |order: Order| match order {
+                Order::OldestFirst => t!("Document date, oldest first"),
+                Order::NewestFirst => t!("Document date, newest first"),
+                Order::AsListed => t!("Order of the list"),
+            };
+            egui::ComboBox::from_id_salt("export_ordre")
+                .width(300.0)
+                .selected_text(order_name(bundle.order))
+                .show_ui(ui, |ui| {
+                    for order in [Order::OldestFirst, Order::NewestFirst, Order::AsListed] {
+                        ui.selectable_value(&mut bundle.order, order, order_name(order));
+                    }
+                });
+            space(ui, 16.0);
+            ui.checkbox(&mut bundle.summary, t!("Start with a table of contents"));
+            ui.horizontal(|ui| {
+                ui.add_space(26.0);
+                label(
+                    ui,
+                    if bundle.format == Format::SinglePdf {
+                        t!("A page with the title, date, tags and page number of each document.")
+                    } else {
+                        t!("A file “00 Contents.pdf”: title, date and tags of each document.")
+                    },
+                    11.5,
+                    colors::muted(),
+                );
+            });
+            space(ui, 20.0);
+            if primary(ui, t!("Choose the location and export"), count > 0).clicked() {
+                start = true;
+            }
+        },
+        |ui| {
+            if busy && outline(ui, t!("Cancel the export")).clicked() {
+                cancel = true;
+            }
+        },
+    );
+    if reset {
+        bundle.result = None;
+    }
+    app.bundle = Some(bundle);
+    if let Some(path) = reveal {
+        reveal_in_folder(&path);
+    }
+    if cancel {
+        app.cancel_bundle_export();
+    }
+    if start {
+        app.run_bundle_export();
+    }
+    if !open {
+        // Fermée pendant l'export : il continue, un message annonce la fin.
+        app.bundle = None;
+    }
 }

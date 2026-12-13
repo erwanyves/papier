@@ -2643,11 +2643,11 @@ de: 2. Finden
 es: 2. Encuentre
 it: 2. Ritrova
 
-en: OCR makes the text of your pages searchable. Combine words, #tag, @collection, OR and -exclude, or open the advanced search.
-fr: L’OCR rend le texte de vos pages recherchable. Combinez les mots, #étiquette, @collection, OU et -exclure, ou ouvrez la recherche avancée.
-de: OCR macht den Text Ihrer Seiten durchsuchbar. Kombinieren Sie Wörter, #Etikett, @Sammlung, OR und -ausschließen, oder öffnen Sie die erweiterte Suche.
-es: El OCR hace que el texto de sus páginas se pueda buscar. Combine palabras, #etiqueta, @colección, OR y -excluir, o abra la búsqueda avanzada.
-it: L'OCR rende ricercabile il testo delle tue pagine. Combina parole, #etichetta, @raccolta, OR e -escludi, oppure apri la ricerca avanzata.
+en: OCR makes the text of your pages searchable. Combine words, #tag, @collection, OR and -exclude, or open the advanced search. Save a search to find it again in one click.
+fr: L’OCR rend le texte de vos pages recherchable. Combinez les mots, #étiquette, @collection, OU et -exclure, ou ouvrez la recherche avancée. Enregistrez une recherche pour la retrouver en un clic.
+de: OCR macht den Text Ihrer Seiten durchsuchbar. Kombinieren Sie Wörter, #Etikett, @Sammlung, OR und -ausschließen, oder öffnen Sie die erweiterte Suche. Speichern Sie eine Suche, um sie mit einem Klick wiederzufinden.
+es: El OCR hace que el texto de sus páginas se pueda buscar. Combine palabras, #etiqueta, @colección, OR y -excluir, o abra la búsqueda avanzada. Guarde una búsqueda para encontrarla de nuevo con un clic.
+it: L'OCR rende ricercabile il testo delle tue pagine. Combina parole, #etichetta, @raccolta, OR e -escludi, oppure apri la ricerca avanzata. Salva una ricerca per ritrovarla con un clic.
 
 en: 3. File
 fr: 3. Classez
@@ -2667,11 +2667,11 @@ de: 4. Teilen
 es: 4. Comparta
 it: 4. Condividi
 
-en: Export as PDF or in the original format, or drag a document or a page out of Papier to drop it as a PDF.
-fr: Exportez en PDF ou au format d’origine, ou glissez un document ou une page hors de Papier pour le déposer en PDF.
-de: Exportieren Sie als PDF oder im Originalformat, oder ziehen Sie ein Dokument oder eine Seite aus Papier heraus, um es als PDF abzulegen.
-es: Exporte en PDF o en el formato original, o arrastre un documento o una página fuera de Papier para soltarlo como PDF.
-it: Esporta in PDF o nel formato originale, oppure trascina un documento o una pagina fuori da Papier per rilasciarlo come PDF.
+en: Export as PDF or in the original format, or drag a document or a page out of Papier to drop it as a PDF. A selection, a collection or a saved search can be exported in a single PDF or a zip (right-click).
+fr: Exportez en PDF ou au format d’origine, ou glissez un document ou une page hors de Papier pour le déposer en PDF. Une sélection, une collection ou une recherche enregistrée s’exporte en un seul PDF ou en zip (clic droit).
+de: Exportieren Sie als PDF oder im Originalformat, oder ziehen Sie ein Dokument oder eine Seite aus Papier heraus, um es als PDF abzulegen. Eine Auswahl, eine Sammlung oder eine gespeicherte Suche lässt sich als ein PDF oder als Zip exportieren (Rechtsklick).
+es: Exporte en PDF o en el formato original, o arrastre un documento o una página fuera de Papier para soltarlo como PDF. Una selección, una colección o una búsqueda guardada se exporta en un solo PDF o en un zip (clic derecho).
+it: Esporta in PDF o nel formato originale, oppure trascina un documento o una pagina fuori da Papier per rilasciarlo come PDF. Una selezione, una raccolta o una ricerca salvata si esporta in un unico PDF o in uno zip (clic destro).
 
 en: Your documents are saved on this computer. A reference copy on a NAS or an external drive can be synchronized and shared between two PCs (Preferences).
 fr: Vos documents sont enregistrés sur cet ordinateur. Une copie de référence sur un NAS ou un disque externe peut être synchronisée et partagée entre deux PC (Préférences).
@@ -5893,3 +5893,515 @@ fr: Les documents que vous avez choisi de garder seront de nouveau proposés
 de: Die Dokumente, die Sie behalten wollten, werden wieder vorgeschlagen
 es: Los documentos que decidiste conservar se propondrán de nuevo
 it: I documenti che hai scelto di conservare saranno di nuovo proposti
+
+# 0.21.0 : recherches enregistrées et export de plusieurs documents
+
+en: Contents
+fr: Sommaire
+de: Inhalt
+es: Índice
+it: Indice
+
+en: Could not replace {file}
+fr: Impossible de remplacer {file}
+de: {file} konnte nicht ersetzt werden
+es: No se pudo reemplazar {file}
+it: Impossibile sostituire {file}
+
+en: Could not write {file}
+fr: Impossible d'écrire {file}
+de: {file} konnte nicht geschrieben werden
+es: No se pudo escribir {file}
+it: Impossibile scrivere {file}
+
+en: Export cancelled.
+fr: Export annulé.
+de: Export abgebrochen.
+es: Exportación cancelada.
+it: Esportazione annullata.
+
+en: Exported on {date} · {count} document(s) · {pages} page(s)
+fr: Exporté le {date} · {count} document(s) · {pages} page(s)
+de: Exportiert am {date} · {count} Dokument(e) · {pages} Seite(n)
+es: Exportado el {date} · {count} documento(s) · {pages} página(s)
+it: Esportato il {date} · {count} documento/i · {pages} pagina/e
+
+en: No document to export.
+fr: Aucun document à exporter.
+de: Kein Dokument zum Exportieren.
+es: Ningún documento que exportar.
+it: Nessun documento da esportare.
+
+en: p. {page}
+fr: p. {page}
+de: S. {page}
+es: p. {page}
+it: p. {page}
+
+en: Deadlines
+fr: Échéances
+de: Fristen
+es: Vencimientos
+it: Scadenze
+
+en: To file
+fr: À classer
+de: Einzuordnen
+es: Por clasificar
+it: Da archiviare
+
+en: Export finished: {file}
+fr: Export terminé : {file}
+de: Export abgeschlossen: {file}
+es: Exportación terminada: {file}
+it: Esportazione terminata: {file}
+
+en: Search deleted: {name}. No document was deleted.
+fr: Recherche supprimée : {name}. Aucun document n'a été supprimé.
+de: Suche gelöscht: {name}. Es wurde kein Dokument gelöscht.
+es: Búsqueda eliminada: {name}. No se eliminó ningún documento.
+it: Ricerca eliminata: {name}. Nessun documento è stato eliminato.
+
+en: Search not saved: {error}
+fr: Recherche non enregistrée : {error}
+de: Suche nicht gespeichert: {error}
+es: Búsqueda no guardada: {error}
+it: Ricerca non salvata: {error}
+
+en: Search renamed: {name}
+fr: Recherche renommée : {name}
+de: Suche umbenannt: {name}
+es: Búsqueda renombrada: {name}
+it: Ricerca rinominata: {name}
+
+en: Search saved: {name}
+fr: Recherche enregistrée : {name}
+de: Suche gespeichert: {name}
+es: Búsqueda guardada: {name}
+it: Ricerca salvata: {name}
+
+en: Search updated: {name}
+fr: Recherche mise à jour : {name}
+de: Suche aktualisiert: {name}
+es: Búsqueda actualizada: {name}
+it: Ricerca aggiornata: {name}
+
+en: Zip archive
+fr: Archive zip
+de: Zip-Archiv
+es: Archivo zip
+it: Archivio zip
+
+en: The name is empty.
+fr: Le nom est vide.
+de: Der Name ist leer.
+es: El nombre está vacío.
+it: Il nome è vuoto.
+
+en: A file “00 Contents.pdf”: title, date and tags of each document.
+fr: Un fichier « 00 Sommaire.pdf » : titre, date et étiquettes de chaque document.
+de: Eine Datei „00 Inhalt.pdf“: Titel, Datum und Schlagwörter jedes Dokuments.
+es: Un archivo «00 Índice.pdf»: título, fecha y etiquetas de cada documento.
+it: Un file «00 Indice.pdf»: titolo, data ed etichette di ogni documento.
+
+en: A page with the title, date, tags and page number of each document.
+fr: Une page avec le titre, la date, les étiquettes et le numéro de page de chaque document.
+de: Eine Seite mit Titel, Datum, Schlagwörtern und Seitenzahl jedes Dokuments.
+es: Una página con el título, la fecha, las etiquetas y el número de página de cada documento.
+it: Una pagina con titolo, data, etichette e numero di pagina di ogni documento.
+
+en: A single PDF
+fr: Un seul PDF
+de: Ein einziges PDF
+es: Un solo PDF
+it: Un unico PDF
+
+en: A zip of the original files
+fr: Un zip des fichiers d'origine
+de: Ein Zip der Originaldateien
+es: Un zip de los archivos originales
+it: Uno zip dei file originali
+
+en: A zip, one PDF per document
+fr: Un zip, un PDF par document
+de: Ein Zip, ein PDF pro Dokument
+es: Un zip, un PDF por documento
+it: Uno zip, un PDF per documento
+
+en: Back to the options
+fr: Revenir aux options
+de: Zurück zu den Optionen
+es: Volver a las opciones
+it: Torna alle opzioni
+
+en: Cancel the export
+fr: Annuler l'export
+de: Export abbrechen
+es: Cancelar la exportación
+it: Annulla l'esportazione
+
+en: Click again to show all the documents.
+fr: Cliquer de nouveau pour revenir à tous les documents.
+de: Erneut klicken, um alle Dokumente anzuzeigen.
+es: Haz clic de nuevo para ver todos los documentos.
+it: Fai di nuovo clic per vedere tutti i documenti.
+
+en: Click to show them. Right-click: export, modify, rename, delete.
+fr: Cliquer pour les afficher. Clic droit : exporter, modifier, renommer, supprimer.
+de: Klicken, um sie anzuzeigen. Rechtsklick: exportieren, ändern, umbenennen, löschen.
+es: Haz clic para verlos. Clic derecho: exportar, modificar, renombrar, eliminar.
+it: Fai clic per vederli. Clic destro: esporta, modifica, rinomina, elimina.
+
+en: Delete the search
+fr: Supprimer la recherche
+de: Suche löschen
+es: Eliminar la búsqueda
+it: Elimina la ricerca
+
+en: Document date, newest first
+fr: Date du document, la plus récente d'abord
+de: Dokumentdatum, neueste zuerst
+es: Fecha del documento, la más reciente primero
+it: Data del documento, la più recente prima
+
+en: Document date, oldest first
+fr: Date du document, la plus ancienne d'abord
+de: Dokumentdatum, älteste zuerst
+es: Fecha del documento, la más antigua primero
+it: Data del documento, la più vecchia prima
+
+en: Export again
+fr: Exporter à nouveau
+de: Erneut exportieren
+es: Exportar de nuevo
+it: Esporta di nuovo
+
+en: Export failed: {error}
+fr: L'export a échoué : {error}
+de: Export fehlgeschlagen: {error}
+es: La exportación falló: {error}
+it: Esportazione non riuscita: {error}
+
+en: Export finished.
+fr: Export terminé.
+de: Export abgeschlossen.
+es: Exportación terminada.
+it: Esportazione terminata.
+
+en: Export the collection ({count})…
+fr: Exporter la collection ({count})…
+de: Sammlung exportieren ({count})…
+es: Exportar la colección ({count})…
+it: Esporta la raccolta ({count})…
+
+en: Export the documents ({count})…
+fr: Exporter les documents ({count})…
+de: Dokumente exportieren ({count})…
+es: Exportar los documentos ({count})…
+it: Esporta i documenti ({count})…
+
+en: Export the {count} documents…
+fr: Exporter les {count} documents…
+de: Die {count} Dokumente exportieren…
+es: Exportar los {count} documentos…
+it: Esporta i {count} documenti…
+
+en: Export “{name}”
+fr: Exporter « {name} »
+de: „{name}“ exportieren
+es: Exportar «{name}»
+it: Esporta «{name}»
+
+en: Exporting… document {done} of {total}
+fr: Export en cours… document {done} sur {total}
+de: Export läuft… Dokument {done} von {total}
+es: Exportando… documento {done} de {total}
+it: Esportazione in corso… documento {done} di {total}
+
+en: FORMAT
+fr: FORMAT
+de: FORMAT
+es: FORMATO
+it: FORMATO
+
+en: Files named like “2024-03-12 Deed of sale.pdf”.
+fr: Fichiers nommés comme « 2024-03-12 Acte de vente.pdf ».
+de: Dateien benannt wie „2024-03-12 Kaufvertrag.pdf“.
+es: Archivos con nombres como «2024-03-12 Escritura de venta.pdf».
+it: File chiamati come «2024-03-12 Atto di vendita.pdf».
+
+en: MY SEARCHES
+fr: MES RECHERCHES
+de: MEINE SUCHEN
+es: MIS BÚSQUEDAS
+it: LE MIE RICERCHE
+
+en: NAME
+fr: NOM
+de: NAME
+es: NOMBRE
+it: NOME
+
+en: ORDER
+fr: ORDRE
+de: REIHENFOLGE
+es: ORDEN
+it: ORDINE
+
+en: Only the search is deleted, never the documents
+fr: Seule la recherche est supprimée, jamais les documents
+de: Nur die Suche wird gelöscht, nie die Dokumente
+es: Solo se elimina la búsqueda, nunca los documentos
+it: Viene eliminata solo la ricerca, mai i documenti
+
+en: Order of the list
+fr: Ordre de la liste
+de: Reihenfolge der Liste
+es: Orden de la lista
+it: Ordine dell'elenco
+
+en: PDF, Word, photos… as they were imported (scans as PDF).
+fr: PDF, Word, photos… tels qu'ils ont été importés (les scans en PDF).
+de: PDF, Word, Fotos… so wie sie importiert wurden (Scans als PDF).
+es: PDF, Word, fotos… tal como se importaron (los escaneos en PDF).
+it: PDF, Word, foto… così come sono stati importati (le scansioni in PDF).
+
+en: Rename the search
+fr: Renommer la recherche
+de: Suche umbenennen
+es: Renombrar la búsqueda
+it: Rinomina la ricerca
+
+en: Rename
+fr: Renommer
+de: Umbenennen
+es: Renombrar
+it: Rinomina
+
+en: Rename…
+fr: Renommer…
+de: Umbenennen…
+es: Renombrar…
+it: Rinomina…
+
+en: Replace with the current search
+fr: Remplacer par la recherche actuelle
+de: Durch die aktuelle Suche ersetzen
+es: Reemplazar por la búsqueda actual
+it: Sostituisci con la ricerca attuale
+
+en: Save the search
+fr: Enregistrer la recherche
+de: Suche speichern
+es: Guardar la búsqueda
+it: Salva la ricerca
+
+en: Save this search under a name, to find it again in one click
+fr: Enregistrer cette recherche sous un nom, pour la retrouver en un clic
+de: Diese Suche unter einem Namen speichern, um sie mit einem Klick wiederzufinden
+es: Guardar esta búsqueda con un nombre, para encontrarla de nuevo con un clic
+it: Salva questa ricerca con un nome, per ritrovarla con un clic
+
+en: Save…
+fr: Enregistrer…
+de: Speichern…
+es: Guardar…
+it: Salva…
+
+en: Show in the folder
+fr: Afficher dans le dossier
+de: Im Ordner anzeigen
+es: Mostrar en la carpeta
+it: Mostra nella cartella
+
+en: Start with a table of contents
+fr: Commencer par un sommaire
+de: Mit einem Inhaltsverzeichnis beginnen
+es: Empezar con un índice
+it: Inizia con un indice
+
+en: The documents one after the other, a bookmark for each.
+fr: Les documents à la suite, un signet par document.
+de: Die Dokumente nacheinander, mit einem Lesezeichen für jedes.
+es: Los documentos uno tras otro, con un marcador para cada uno.
+it: I documenti uno dopo l'altro, con un segnalibro per ciascuno.
+
+en: The search is kept, not the list: a document added later that matches it will appear in it.
+fr: C'est la recherche qui est gardée, pas la liste : un document ajouté plus tard qui y répond y apparaîtra.
+de: Gespeichert wird die Suche, nicht die Liste: Ein später hinzugefügtes passendes Dokument erscheint darin.
+es: Se guarda la búsqueda, no la lista: un documento añadido más tarde que coincida aparecerá en ella.
+it: Viene salvata la ricerca, non l'elenco: un documento aggiunto in seguito che corrisponde vi comparirà.
+
+en: The search keeps its name and takes the current search, dates and filters
+fr: La recherche garde son nom et prend la recherche, les dates et les filtres actuels
+de: Die Suche behält ihren Namen und übernimmt die aktuelle Suche, Daten und Filter
+es: La búsqueda conserva su nombre y toma la búsqueda, las fechas y los filtros actuales
+it: La ricerca mantiene il nome e prende la ricerca, le date e i filtri attuali
+
+en: You can close this window: the export continues and a message tells you when it is finished.
+fr: Vous pouvez fermer cette fenêtre : l'export continue et un message vous prévient à la fin.
+de: Sie können dieses Fenster schließen: Der Export läuft weiter, eine Meldung zeigt das Ende an.
+es: Puedes cerrar esta ventana: la exportación continúa y un mensaje te avisará al terminar.
+it: Puoi chiudere questa finestra: l'esportazione continua e un messaggio ti avviserà alla fine.
+
+en: {count} document(s) found today.
+fr: {count} document(s) trouvé(s) aujourd'hui.
+de: {count} Dokument(e) heute gefunden.
+es: {count} documento(s) encontrado(s) hoy.
+it: {count} documento/i trovato/i oggi.
+
+en: {count} document(s)
+fr: {count} document(s)
+de: {count} Dokument(e)
+es: {count} documento(s)
+it: {count} documento/i
+
+en: {count} documents
+fr: {count} documents
+de: {count} Dokumente
+es: {count} documentos
+it: {count} documenti
+
+en: {files} files in the zip.
+fr: {files} fichiers dans le zip.
+de: {files} Dateien im Zip.
+es: {files} archivos en el zip.
+it: {files} file nello zip.
+
+en: Searches
+fr: Recherches
+de: Suchen
+es: Búsquedas
+it: Ricerche
+
+en: Filter the searches
+fr: Filtrer les recherches
+de: Suchen filtern
+es: Filtrar las búsquedas
+it: Filtra le ricerche
+
+en: A saved search keeps the words, the dates and the chosen tag or collection, not the list: new documents that match appear in it. Right-click a search to export its documents.
+fr: Une recherche enregistrée garde les mots, les dates et l'étiquette ou la collection choisie, pas la liste : les nouveaux documents qui y répondent y apparaissent. Clic droit sur une recherche pour exporter ses documents.
+de: Eine gespeicherte Suche behält die Wörter, die Daten und das gewählte Schlagwort oder die Sammlung, nicht die Liste: Neue passende Dokumente erscheinen darin. Rechtsklick auf eine Suche, um ihre Dokumente zu exportieren.
+es: Una búsqueda guardada conserva las palabras, las fechas y la etiqueta o colección elegida, no la lista: los nuevos documentos que coincidan aparecen en ella. Clic derecho en una búsqueda para exportar sus documentos.
+it: Una ricerca salvata conserva le parole, le date e l'etichetta o la raccolta scelta, non l'elenco: i nuovi documenti corrispondenti vi compaiono. Clic destro su una ricerca per esportarne i documenti.
+
+en: Search: {name}
+fr: Recherche : {name}
+de: Suche: {name}
+es: Búsqueda: {name}
+it: Ricerca: {name}
+
+en: Search: {name} (changed)
+fr: Recherche : {name} (modifiée)
+de: Suche: {name} (geändert)
+es: Búsqueda: {name} (modificada)
+it: Ricerca: {name} (modificata)
+
+en: Save the current search…
+fr: Enregistrer la recherche en cours…
+de: Aktuelle Suche speichern…
+es: Guardar la búsqueda actual…
+it: Salva la ricerca attuale…
+
+en: New search…
+fr: Nouvelle recherche…
+de: Neue Suche…
+es: Nueva búsqueda…
+it: Nuova ricerca…
+
+en: Choose tags, words or dates in the advanced search, then save it
+fr: Choisir des étiquettes, des mots ou des dates dans la recherche avancée, puis l'enregistrer
+de: Schlagwörter, Wörter oder Daten in der erweiterten Suche wählen und dann speichern
+es: Elegir etiquetas, palabras o fechas en la búsqueda avanzada y luego guardarla
+it: Scegliere etichette, parole o date nella ricerca avanzata, poi salvarla
+
+en: Or type a search above, then click “Save…”.
+fr: Ou tapez une recherche en haut, puis cliquez sur « Enregistrer… ».
+de: Oder oben eine Suche eingeben und dann auf „Speichern…“ klicken.
+es: O escribe una búsqueda arriba y haz clic en «Guardar…».
+it: Oppure scrivi una ricerca in alto, poi fai clic su «Salva…».
+
+en: COLLECTION
+fr: COLLECTION
+de: SAMMLUNG
+es: COLECCIÓN
+it: RACCOLTA
+
+en: All collections
+fr: Toutes les collections
+de: Alle Sammlungen
+es: Todas las colecciones
+it: Tutte le raccolte
+
+en: Save the search…
+fr: Enregistrer la recherche…
+de: Suche speichern…
+es: Guardar la búsqueda…
+it: Salva la ricerca…
+
+en: Give this search a name to find it again in the Searches tab
+fr: Donner un nom à cette recherche pour la retrouver dans l'onglet Recherches
+de: Dieser Suche einen Namen geben, um sie im Reiter Suchen wiederzufinden
+es: Dar un nombre a esta búsqueda para encontrarla en la pestaña Búsquedas
+it: Dare un nome a questa ricerca per ritrovarla nella scheda Ricerche
+
+en: → Show the {count} document(s) found
+fr: → Voir le(s) {count} document(s) trouvé(s)
+de: → Die {count} gefundenen Dokument(e) anzeigen
+es: → Ver el/los {count} documento(s) encontrado(s)
+it: → Vedi i {count} documento/i trovato/i
+
+en: No document found with the other criteria
+fr: Aucun document avec les autres critères
+de: Kein Dokument mit den anderen Kriterien
+es: Ningún documento con los demás criterios
+it: Nessun documento con gli altri criteri
+
+en: Modify…
+fr: Modifier…
+de: Ändern…
+es: Modificar…
+it: Modifica…
+
+en: Update
+fr: Mettre à jour
+de: Aktualisieren
+es: Actualizar
+it: Aggiorna
+
+en: Update “{name}”
+fr: Mettre à jour « {name} »
+de: „{name}“ aktualisieren
+es: Actualizar «{name}»
+it: Aggiorna «{name}»
+
+en: Save as a new search…
+fr: Enregistrer comme nouvelle recherche…
+de: Als neue Suche speichern…
+es: Guardar como nueva búsqueda…
+it: Salva come nuova ricerca…
+
+en: Changing the saved search “{name}”
+fr: Modification de la recherche « {name} »
+de: Gespeicherte Suche „{name}“ wird geändert
+es: Modificando la búsqueda «{name}»
+it: Modifica della ricerca «{name}»
+
+en: Open it in the advanced search to change its tags, words, collection or dates
+fr: L'ouvrir dans la recherche avancée pour changer ses étiquettes, ses mots, sa collection ou ses dates
+de: In der erweiterten Suche öffnen, um Schlagwörter, Wörter, Sammlung oder Daten zu ändern
+es: Abrirla en la búsqueda avanzada para cambiar sus etiquetas, palabras, colección o fechas
+it: Aprirla nella ricerca avanzata per cambiarne etichette, parole, raccolta o date
+
+en: Nothing to search: the search was not changed.
+fr: Aucun critère : la recherche n'a pas été modifiée.
+de: Kein Kriterium: Die Suche wurde nicht geändert.
+es: Ningún criterio: la búsqueda no se ha modificado.
+it: Nessun criterio: la ricerca non è stata modificata.
+
+en: This search uses OR or parentheses: change it in the search bar, then click Update above the list.
+fr: Cette recherche utilise OU ou des parenthèses : modifiez-la dans la barre de recherche, puis cliquez sur « Mettre à jour » au-dessus de la liste.
+de: Diese Suche verwendet ODER oder Klammern: Ändern Sie sie in der Suchleiste und klicken Sie dann über der Liste auf „Aktualisieren“.
+es: Esta búsqueda usa O o paréntesis: modifícala en la barra de búsqueda y luego haz clic en «Actualizar» encima de la lista.
+it: Questa ricerca usa O o parentesi: modificala nella barra di ricerca, poi fai clic su «Aggiorna» sopra l'elenco.

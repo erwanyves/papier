@@ -178,6 +178,24 @@ pub struct Collection {
     pub color: String,
 }
 
+/// Recherche enregistrée (« Mes recherches ») : on garde les critères, pas la
+/// liste des documents trouvés.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SavedSearch {
+    pub id: String,
+    pub name: String,
+    /// Texte de la barre de recherche (mots, #étiquettes, @collections…).
+    pub search: String,
+    /// Champ « Date » : du / au (vides = toutes les dates).
+    pub date_from: String,
+    pub date_to: String,
+    /// Étiquette ou collection choisie dans les onglets.
+    pub tag_id: Option<String>,
+    pub collection_id: Option<String>,
+    /// Vue de la liste : '' (tous), 'unfiled' ou 'deadlines'.
+    pub view: String,
+}
+
 impl Document {
     pub fn new(title: impl Into<String>) -> Self {
         let now = Utc::now();
@@ -239,6 +257,8 @@ pub enum SideTab {
     Documents,
     Tags,
     Collections,
+    /// Recherches enregistrées.
+    Searches,
 }
 
 /// Recherche (voir `query` : ET, OU, "expressions", #étiquettes, -exclusions).
