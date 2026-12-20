@@ -634,6 +634,9 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     drop_choice(app, ctx);
     duplicate_choice(app, ctx);
     deadline_editor_window(app, ctx);
+    totals_window(app, ctx);
+    amount_review_window(app, ctx);
+    amount_editor_window(app, ctx);
     storage_progress_window(app, ctx);
     closing_window(app, ctx);
     drop_overlay(app, ctx);
@@ -1648,8 +1651,8 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
         });
     });
     // Vues « à classer » et « échéances » : sur leur propre ligne (elles
-    // chevauchaient le total à droite).
-    ui.horizontal(|ui| {
+    // chevauchaient le total à droite). Passe à la ligne si elle est trop longue.
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         if unfiled > 0 && app.list_view != crate::query::ListView::Unfiled {
             let text = t!("· to file: {count}", count = unfiled);
@@ -1692,6 +1695,15 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
             {
                 app.open_discard_review();
             }
+        }
+        // Totaux : toujours visible (comme les échéances).
+        if ui
+            .add(egui::Button::new(egui::RichText::new(t!("· totals")).size(10.0).color(colors::primary_dark())).frame(false))
+            .on_hover_text(t!("Amounts of the documents, totalled by tag (or by issuer) and by year"))
+            .clicked()
+        {
+            app.totals.open = true;
+            app.totals.cell = None;
         }
     });
     space(ui, 8.0);
@@ -1945,10 +1957,16 @@ fn document_card(app: &mut Papier, ui: &mut egui::Ui, doc: &Document, order: &[S
         FontId::proportional(10.5),
         date_color,
     );
+    // Nombre de pages, puis émetteur et montant s'ils sont saisis.
+    let second_line = if doc.expense.is_empty() {
+        page_count(doc.pages.len())
+    } else {
+        format!("{} · {}", page_count(doc.pages.len()), expense_short(&doc.expense))
+    };
     ui.painter().text(
         egui::pos2(x, top + 45.0),
         Align2::LEFT_TOP,
-        page_count(doc.pages.len()),
+        second_line,
         FontId::proportional(10.5),
         colors::muted(),
     );
@@ -2625,6 +2643,18 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                 for tag in doc.tags.iter().take(4) {
                     pill(ui, &tag.name, tag_color(tag), true);
                 }
+                // Émetteur et montant : cliquer pour les corriger.
+                if !doc.expense.is_empty() {
+                    let response = ui.add(
+                        egui::Button::new(egui::RichText::new(format!(" {} ", expense_text(&doc.expense))).size(12.0).color(colors::primary_dark()))
+                            .fill(colors::primary_pale())
+                            .stroke(Stroke::new(1.0_f32, tint(colors::primary(), 0.45)))
+                            .corner_radius(11),
+                    );
+                    if response.on_hover_text(t!("Issuer and amount, counted in the totals. Click to change them.")).clicked() {
+                        app.edit_expense(&doc.id);
+                    }
+                }
                 let selection = selection_for(app, &doc.id).len();
                 let tag_text = if selection > 1 { t!("+ Tag ({count} docs)", count = selection) } else { t!("+ Tag").to_string() };
                 if subtle(ui, &tag_text).clicked() {
@@ -2662,6 +2692,14 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                         .unwrap_or_else(|| today.with_year(today.year() + 1).unwrap_or(today));
                     app.deadline_editor = Some(deadline_draft(&doc, date));
                 }
+                if doc.expense.is_empty()
+                    && selection <= 1
+                    && subtle(ui, t!("+ Amount"))
+                        .on_hover_text(t!("Who sent this document and how much it costs, for the totals by tag and by year"))
+                        .clicked()
+                {
+                    app.edit_expense(&doc.id);
+                }
             });
         });
         ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
@@ -2693,6 +2731,7 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
     });
     tag_suggestions_band(app, ui, &doc);
     deadline_proposal_band(app, ui, &doc);
+    expense_proposal_band(app, ui, &doc);
     space(ui, 10.0);
     }
     if doc.pages.is_empty() {
@@ -4560,6 +4599,16 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
                     .or_else(|| doc.deadline_proposal())
                     .unwrap_or_else(|| today.with_year(today.year() + 1).unwrap_or(today));
                 app.deadline_editor = Some(deadline_draft(doc, date));
+            }
+            app.more_menu = false;
+        }
+        space(ui, 8.0);
+        if outline(ui, t!("Issuer and amount…"))
+            .on_hover_text(t!("Who sent this document and how much it costs, for the totals by tag and by year"))
+            .clicked()
+        {
+            if let Some(id) = app.selected.clone() {
+                app.edit_expense(&id);
             }
             app.more_menu = false;
         }
@@ -6593,7 +6642,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 app.date_to.clear();
             }
             space(ui, 8.0);
-            label(ui, t!("In the bar: #tag · -#tag · -word · \"phrase\" · OR · @collection · date:2024 · ( )"), 11.0, colors::muted());
+            label(ui, t!("In the bar: #tag · -#tag · -word · \"phrase\" · OR · @collection · date:2024 · issuer:edf · amount>100 · ( )"), 11.0, colors::muted());
         });
     if launch {
         add_typed_words(&mut app.advanced);
@@ -8504,5 +8553,707 @@ fn bundle_window(app: &mut Papier, ctx: &egui::Context) {
     if !open {
         // Fermée pendant l'export : il continue, un message annonce la fin.
         app.bundle = None;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Émetteur, montant et totaux (voir `amounts`).
+// ---------------------------------------------------------------------------
+
+/// « EDF · 84,20 € » (ou l'un des deux seulement).
+fn expense_text(expense: &crate::amounts::Expense) -> String {
+    let issuer = expense.issuer.trim();
+    match (issuer.is_empty(), expense.amount) {
+        (false, Some(cents)) => format!("{} · {}", truncate(issuer, 28), crate::amounts::format_amount(cents)),
+        (false, None) => truncate(issuer, 28),
+        (true, Some(cents)) => crate::amounts::format_amount(cents),
+        (true, None) => String::new(),
+    }
+}
+
+/// Version courte pour les cartes de la liste.
+fn expense_short(expense: &crate::amounts::Expense) -> String {
+    let issuer = expense.issuer.trim();
+    match (issuer.is_empty(), expense.amount) {
+        (false, Some(cents)) => format!("{} · {}", truncate(issuer, 12), crate::amounts::format_amount(cents)),
+        (false, None) => truncate(issuer, 16),
+        (true, Some(cents)) => crate::amounts::format_amount(cents),
+        (true, None) => String::new(),
+    }
+}
+
+/// Émetteur et montant trouvés dans le texte (gardés en mémoire tant que le
+/// document et les émetteurs connus ne changent pas).
+fn expense_proposal(app: &Papier, ctx: &egui::Context, doc: &Document) -> Option<crate::amounts::Found> {
+    use std::hash::{Hash, Hasher};
+    if !doc.expense.is_empty() || doc.expense.proposal_dismissed {
+        return None;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    doc.id.hash(&mut h);
+    doc.expense.hash(&mut h);
+    for page in &doc.pages {
+        page.id.hash(&mut h);
+        page.ocr.len().hash(&mut h);
+    }
+    app.issuer_aliases.hash(&mut h);
+    app.documents.iter().filter(|d| !d.expense.issuer.trim().is_empty()).count().hash(&mut h);
+    let id = egui::Id::new(("montant-propose", h.finish()));
+    if let Some(found) = ctx.data(|d| d.get_temp::<Option<crate::amounts::Found>>(id)) {
+        return found;
+    }
+    let found = doc.expense_proposal(&app.issuer_hints());
+    ctx.data_mut(|d| d.insert_temp(id, found.clone()));
+    found
+}
+
+/// Bandeau sous l'en-tête : émetteur et montant trouvés dans le texte, à
+/// ajouter d'un clic (rien n'est ajouté sans ce clic).
+fn expense_proposal_band(app: &mut Papier, ui: &mut egui::Ui, doc: &Document) {
+    if selection_for(app, &doc.id).len() > 1 {
+        return;
+    }
+    let Some(found) = expense_proposal(app, ui.ctx(), doc) else { return };
+    let shown = crate::amounts::Expense {
+        issuer: found.issuer.as_ref().map(|f| f.0.clone()).unwrap_or_default(),
+        amount: found.amount,
+        proposal_dismissed: false,
+    };
+    let mut add = false;
+    let mut correct = false;
+    let mut ignore = false;
+    space(ui, 6.0);
+    Frame::new()
+        .fill(colors::primary_pale())
+        .corner_radius(9.0)
+        .inner_margin(Margin::symmetric(10, 5))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                label(ui, &t!("Found in the text: {found}", found = expense_text(&shown)), 12.0, colors::muted());
+                if suggestion_pill(ui, t!("Add"), colors::primary())
+                    .on_hover_text(t!("Add this issuer and this amount to the document, for the totals"))
+                    .clicked()
+                {
+                    add = true;
+                }
+                if subtle(ui, t!("Correct…")).clicked() {
+                    correct = true;
+                }
+                if subtle(ui, t!("Ignore")).on_hover_text(t!("Stop suggesting what was found in the text")).clicked() {
+                    ignore = true;
+                }
+            });
+        });
+    if add {
+        app.set_expense(&doc.id, &shown.issuer, shown.amount, None);
+    } else if correct {
+        app.edit_expense(&doc.id);
+    } else if ignore {
+        app.dismiss_expense_proposal(&doc.id);
+    }
+}
+
+/// Montant en texte modifiable (« 84,20 », ou « 84.20 » en anglais).
+fn amount_input(cents: i64) -> String {
+    let decimal = if crate::i18n::current() == crate::i18n::Lang::En { '.' } else { ',' };
+    crate::amounts::plain_amount(cents, decimal)
+}
+
+/// Fenêtre « Émetteur et montant ».
+fn amount_editor_window(app: &mut Papier, ctx: &egui::Context) {
+    let Some(mut draft) = app.amount_editor.clone() else {
+        return;
+    };
+    let Some(doc) = app.documents.iter().find(|d| d.id == draft.document).cloned() else {
+        app.amount_editor = None;
+        return;
+    };
+    let known = app.known_issuers();
+    let mut open = true;
+    // Some(true) : enregistrer ; Some(false) : tout effacer.
+    let mut action: Option<bool> = None;
+    let parsed = crate::amounts::parse_amount(&draft.amount);
+    let amount_ok = draft.amount.trim().is_empty() || parsed.is_some();
+    dialog(ctx, t!("Issuer and amount"), &mut open, |ui| {
+        ui.add(egui::Label::new(egui::RichText::new(&doc.title).size(13.0).color(colors::text())).truncate());
+        space(ui, 4.0);
+        muted(ui, t!("Who sent this document and how much it costs. The amounts are added up by tag and by year in Totals."));
+        space(ui, 14.0);
+        label(ui, t!("ISSUER"), 10.0, colors::muted());
+        space(ui, 4.0);
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut draft.issuer)
+                .desired_width(300.0)
+                .hint_text(t!("EDF, Orange, your insurer…")),
+        );
+        if ui.memory(|m| m.focused().is_none()) && draft.issuer.is_empty() {
+            response.request_focus();
+        }
+        // Émetteurs déjà saisis : un clic les reprend (filtrés par ce qui est tapé).
+        let typed = crate::query::tag_key(&draft.issuer);
+        let exact = known.iter().any(|(name, _)| crate::query::tag_key(name) == typed);
+        let choices: Vec<&String> = known
+            .iter()
+            .map(|(name, _)| name)
+            // Nom déjà complet : les autres restent proposés.
+            .filter(|name| typed.is_empty() || exact || crate::query::tag_key(name).contains(&typed))
+            .filter(|name| crate::query::tag_key(name) != typed)
+            .take(8)
+            .collect();
+        if !choices.is_empty() {
+            space(ui, 6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                label(ui, t!("Already used:"), 11.0, colors::muted());
+                for name in choices {
+                    if subtle(ui, name).clicked() {
+                        draft.issuer = name.clone();
+                    }
+                }
+            });
+        }
+        space(ui, 14.0);
+        label(ui, t!("AMOUNT"), 10.0, colors::muted());
+        space(ui, 4.0);
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut draft.amount).desired_width(120.0).horizontal_align(Align::RIGHT).hint_text("0,00"));
+            label(ui, "€", 13.0, colors::text());
+            if let Some(cents) = parsed {
+                label(ui, crate::amounts::format_amount(cents), 11.0, colors::muted());
+            }
+        });
+        if !amount_ok {
+            space(ui, 4.0);
+            label(ui, t!("This amount cannot be read (example: 84,20)."), 11.0, colors::error());
+        }
+        if !draft.read.is_empty() {
+            space(ui, 6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                label(ui, t!("Amounts read in the text:"), 11.0, colors::muted());
+                for &cents in &draft.read {
+                    if subtle(ui, &crate::amounts::format_amount(cents)).clicked() {
+                        draft.amount = amount_input(cents);
+                    }
+                }
+            });
+        }
+        space(ui, 20.0);
+        ui.horizontal(|ui| {
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if primary(ui, t!("Save"), amount_ok).clicked() || (enter && amount_ok) {
+                action = Some(true);
+            }
+            if !doc.expense.is_empty()
+                && outline(ui, t!("Clear"))
+                    .on_hover_text(t!("Remove the issuer and the amount; nothing will be suggested any more for this document"))
+                    .clicked()
+            {
+                action = Some(false);
+            }
+        });
+    });
+    match action {
+        Some(true) => {
+            app.set_expense(&draft.document, &draft.issuer, parsed, draft.proposed.clone());
+            open = false;
+        }
+        Some(false) => {
+            app.set_expense(&draft.document, "", None, None);
+            open = false;
+        }
+        None => {}
+    }
+    app.amount_editor = if open { Some(draft) } else { None };
+}
+
+/// Empreinte de ce que les totaux lisent dans les documents.
+fn totals_signature(docs: &[Document], grouping: crate::amounts::Grouping) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    grouping.hash(&mut h);
+    crate::i18n::current().hash(&mut h);
+    for doc in docs {
+        doc.id.hash(&mut h);
+        doc.expense.hash(&mut h);
+        doc.date_choice.hash(&mut h);
+        doc.created_at.hash(&mut h);
+        for tag in &doc.tags {
+            tag.id.hash(&mut h);
+            tag.name.hash(&mut h);
+            tag.color.hash(&mut h);
+        }
+        // La date lue dans le texte peut changer avec l'OCR.
+        if doc.date_choice == model::DateChoice::Auto && (doc.expense.amount.is_some() || !doc.tags.is_empty()) {
+            for page in &doc.pages {
+                page.ocr.len().hash(&mut h);
+            }
+        }
+    }
+    h.finish()
+}
+
+/// Tableau des totaux, recalculé seulement si les documents changent.
+fn totals_table(app: &mut Papier) -> crate::amounts::Table {
+    let key = totals_signature(&app.documents, app.totals.grouping);
+    if let Some((cached, table)) = &app.totals.cache {
+        if *cached == key {
+            return table.clone();
+        }
+    }
+    let table = crate::amounts::table(
+        &app.documents,
+        app.totals.grouping,
+        crate::amounts::year_of,
+        t!("No tag"),
+        t!("No issuer"),
+    );
+    app.totals.cache = Some((key, table.clone()));
+    table
+}
+
+/// Case du tableau : montant aligné à droite, cliquable.
+fn totals_cell(ui: &mut egui::Ui, text: &str, width: f32, chosen: bool, strong: bool, muted_text: bool, bar: Option<f32>) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
+    if chosen {
+        ui.painter().rect_filled(rect, 5.0, colors::primary_pale());
+    } else if response.hovered() && !text.is_empty() {
+        ui.painter().rect_filled(rect, 5.0, colors::hover());
+    }
+    let font = if strong { strong_font(12.5) } else { FontId::proportional(12.5) };
+    let color = if chosen {
+        colors::primary_dark()
+    } else if muted_text {
+        colors::muted()
+    } else {
+        colors::text()
+    };
+    ui.painter().text(egui::pos2(rect.right() - 8.0, rect.center().y - 1.0), Align2::RIGHT_CENTER, text, font, color);
+    if let Some(share) = bar {
+        let length = (width - 16.0) * share.clamp(0.0, 1.0);
+        let bar = Rect::from_min_size(egui::pos2(rect.right() - 8.0 - length, rect.bottom() - 4.0), Vec2::new(length, 2.5));
+        ui.painter().rect_filled(bar, 1.0, tint(colors::primary(), 0.7));
+    }
+    if text.is_empty() {
+        response
+    } else {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
+}
+
+enum TotalsUi {
+    Grouping(crate::amounts::Grouping),
+    Toggle(String),
+    Cell(String, Option<String>, i32),
+    Shift(usize),
+    Open(String),
+    Edit(String),
+    ShowList,
+    Review,
+    Export,
+}
+
+/// Fenêtre « Totaux » : étiquettes (ou émetteurs) × années.
+fn totals_window(app: &mut Papier, ctx: &egui::Context) {
+    if !app.totals.open {
+        return;
+    }
+    let table = totals_table(app);
+    let grouping = app.totals.grouping;
+    let mut open = true;
+    let mut action: Option<TotalsUi> = None;
+    let width = ctx.input(|input| input.viewport().inner_rect.unwrap_or(input.screen_rect()).width());
+    let width = (width - 64.0).clamp(620.0, 1100.0);
+    // Années montrées : 4 au plus, les plus récentes d'abord (décalage avec ‹ ›).
+    const SHOWN: usize = 4;
+    let shift = app.totals.year_shift.min(table.years.len().saturating_sub(SHOWN));
+    let end = table.years.len() - shift;
+    let years: Vec<i32> = table.years[end.saturating_sub(SHOWN)..end].to_vec();
+    let last_year = years.last().copied();
+    // Case choisie (par défaut : rien).
+    let chosen = app.totals.cell.clone();
+    let body = |ui: &mut egui::Ui| {
+        ui.horizontal(|ui| {
+            for (value, text) in [(crate::amounts::Grouping::Tag, t!("By tag")), (crate::amounts::Grouping::Issuer, t!("By issuer"))] {
+                if side_tab(ui, text, grouping == value, 130.0).clicked() && grouping != value {
+                    action = Some(TotalsUi::Grouping(value));
+                }
+            }
+        });
+        space(ui, 8.0);
+        if table.with_amount == 0 {
+            space(ui, 10.0);
+            label(ui, t!("No document has an amount yet."), 13.0, colors::text());
+            space(ui, 6.0);
+            muted(ui, t!("Papier suggests the issuer and the amount when you open a bill. To fill in the documents already filed, use “Read the amounts of the whole base…” below."));
+            return;
+        }
+        let summary = if table.without_amount > 0 {
+            t!(
+                "Amounts of the documents, by document date. {with} document(s) have an amount; {without} of the same tags don't yet.",
+                with = table.with_amount,
+                without = table.without_amount
+            )
+        } else {
+            t!("Amounts of the documents, by document date. {with} document(s) have an amount.", with = table.with_amount)
+        };
+        muted(ui, summary);
+        space(ui, 12.0);
+        let height = (ui.available_height() - 8.0).clamp(260.0, 620.0);
+        let detail_width = (ui.available_width() * 0.38).clamp(240.0, 380.0);
+        let table_width = ui.available_width() - detail_width - 16.0;
+        let count_width = 58.0;
+        let year_width = ((table_width - 190.0 - count_width - 24.0) / SHOWN as f32).clamp(78.0, 120.0);
+        let name_width = (table_width - year_width * years.len() as f32 - count_width - 24.0).max(140.0);
+        let max_last: i64 = table
+            .rows
+            .iter()
+            .filter_map(|r| last_year.and_then(|y| r.cells.get(&y)).map(|c| c.total))
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        ui.horizontal_top(|ui| {
+            // Tableau.
+            ui.allocate_ui_with_layout(Vec2::new(table_width, height), egui::Layout::top_down(Align::LEFT), |ui| {
+                ui.set_width(table_width);
+                // En-tête : années.
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(name_width, 22.0), Sense::hover());
+                    let label_text = if grouping == crate::amounts::Grouping::Tag { t!("Tag") } else { t!("Issuer") };
+                    ui.painter().text(egui::pos2(rect.left() + 4.0, rect.center().y), Align2::LEFT_CENTER, label_text, FontId::proportional(11.0), colors::muted());
+                    if shift + SHOWN < table.years.len() {
+                        if ui.add(egui::Button::new(egui::RichText::new("‹").size(13.0).color(colors::primary_dark())).frame(false)).on_hover_text(t!("Earlier years")).clicked() {
+                            action = Some(TotalsUi::Shift(shift + 1));
+                        }
+                    }
+                    for year in &years {
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(year_width, 22.0), Sense::hover());
+                        ui.painter().text(egui::pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, year.to_string(), FontId::proportional(11.0), colors::muted());
+                    }
+                    if shift > 0 {
+                        if ui.add(egui::Button::new(egui::RichText::new("›").size(13.0).color(colors::primary_dark())).frame(false)).on_hover_text(t!("Later years")).clicked() {
+                            action = Some(TotalsUi::Shift(shift - 1));
+                        }
+                    }
+                });
+                ui.separator();
+                egui::ScrollArea::vertical().id_salt("totaux").max_height(height - 70.0).auto_shrink([false, true]).show(ui, |ui| {
+                    for row in &table.rows {
+                        let expandable = row.details.len() > 1 || row.details.first().is_some_and(|d| !d.key.is_empty());
+                        let expanded = app.totals.expanded.contains(&row.key);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let (rect, response) = ui.allocate_exact_size(Vec2::new(name_width, 26.0), if expandable { Sense::click() } else { Sense::hover() });
+                            if response.hovered() && expandable {
+                                ui.painter().rect_filled(rect, 5.0, colors::hover());
+                            }
+                            let mut x = rect.left() + 4.0;
+                            if expandable {
+                                ui.painter().text(egui::pos2(x, rect.center().y), Align2::LEFT_CENTER, if expanded { "▾" } else { "▸" }, FontId::proportional(11.0), colors::muted());
+                            }
+                            x += 14.0;
+                            if let Some(color) = &row.color {
+                                ui.painter().circle_filled(egui::pos2(x + 3.0, rect.center().y), 4.0, hex(color));
+                                x += 13.0;
+                            }
+                            let name = truncate(&row.name, ((name_width - (x - rect.left())) / 7.0).max(6.0) as usize);
+                            ui.painter().text(egui::pos2(x, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.5), colors::text());
+                            let response = if expandable {
+                                response.on_hover_text(t!("Show the detail by issuer")).on_hover_cursor(egui::CursorIcon::PointingHand)
+                            } else {
+                                response.on_hover_text(&row.name)
+                            };
+                            if response.clicked() {
+                                action = Some(TotalsUi::Toggle(row.key.clone()));
+                            }
+                            for year in &years {
+                                let cell = row.cells.get(year);
+                                let text = cell.map(|c| crate::amounts::format_amount(c.total)).unwrap_or_default();
+                                let is_chosen = chosen.as_ref().is_some_and(|(k, d, y)| k == &row.key && d.is_none() && y == year);
+                                let bar = (Some(*year) == last_year).then(|| cell.map_or(0.0, |c| c.total as f32 / max_last as f32));
+                                let response = totals_cell(ui, &text, year_width, is_chosen, false, false, bar);
+                                if cell.is_some() && response.clicked() {
+                                    action = Some(TotalsUi::Cell(row.key.clone(), None, *year));
+                                }
+                                if let Some(cell) = cell.filter(|c| !c.missing.is_empty()) {
+                                    // Point orange : des documents de cette case n'ont pas de montant.
+                                    ui.painter().circle_filled(egui::pos2(response.rect.left() + 6.0, response.rect.top() + 7.0), 2.5, colors::warning());
+                                    response.on_hover_text(t!("{count} document(s) without amount", count = cell.missing.len()));
+                                }
+                            }
+                            let (rect, _) = ui.allocate_exact_size(Vec2::new(count_width, 26.0), Sense::hover());
+                            ui.painter().text(
+                                egui::pos2(rect.right() - 4.0, rect.center().y),
+                                Align2::RIGHT_CENTER,
+                                t!("{count} doc.", count = row.count()),
+                                FontId::proportional(11.0),
+                                colors::muted(),
+                            );
+                        });
+                        if expanded {
+                            for detail in &row.details {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 0.0;
+                                    let (rect, _) = ui.allocate_exact_size(Vec2::new(name_width, 24.0), Sense::hover());
+                                    let name = truncate(&detail.name, ((name_width - 36.0) / 7.0).max(6.0) as usize);
+                                    ui.painter().text(egui::pos2(rect.left() + 32.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.0), colors::muted());
+                                    for year in &years {
+                                        let cell = detail.cells.get(year);
+                                        let text = cell.map(|c| crate::amounts::format_amount(c.total)).unwrap_or_default();
+                                        let is_chosen = chosen.as_ref().is_some_and(|(k, d, y)| k == &row.key && d.as_deref() == Some(detail.key.as_str()) && y == year);
+                                        if totals_cell(ui, &text, year_width, is_chosen, false, true, None).clicked() && cell.is_some() {
+                                            action = Some(TotalsUi::Cell(row.key.clone(), Some(detail.key.clone()), *year));
+                                        }
+                                    }
+                                    let (rect, _) = ui.allocate_exact_size(Vec2::new(count_width, 24.0), Sense::hover());
+                                    ui.painter().text(egui::pos2(rect.right() - 4.0, rect.center().y), Align2::RIGHT_CENTER, detail.count().to_string(), FontId::proportional(11.0), colors::muted());
+                                });
+                            }
+                        }
+                    }
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(name_width, 26.0), Sense::hover());
+                        ui.painter().text(egui::pos2(rect.left() + 18.0, rect.center().y), Align2::LEFT_CENTER, t!("Total"), strong_font(12.5), colors::text());
+                        for year in &years {
+                            let text = table.totals.get(year).map(|c| crate::amounts::format_amount(*c)).unwrap_or_default();
+                            totals_cell(ui, &text, year_width, false, true, false, None)
+                                .on_hover_text(t!("Each document is counted once, even with several tags"));
+                        }
+                    });
+                });
+            });
+            ui.add_space(16.0);
+            // Documents de la case choisie.
+            ui.allocate_ui_with_layout(Vec2::new(detail_width, height), egui::Layout::top_down(Align::LEFT), |ui| {
+                Frame::NONE
+                    .fill(colors::sunken())
+                    .stroke(Stroke::new(1.0_f32, colors::border()))
+                    .corner_radius(10)
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width(detail_width - 22.0);
+                        ui.set_min_height(height - 22.0);
+                        let Some((key, detail, year)) = &chosen else {
+                            space(ui, 20.0);
+                            muted(ui, t!("Click an amount to see its documents."));
+                            return;
+                        };
+                        let Some(row) = table.rows.iter().find(|r| &r.key == key) else { return };
+                        let (name, cell) = match detail {
+                            Some(d) => match row.details.iter().find(|x| &x.key == d) {
+                                Some(x) => (format!("{} · {}", row.name, x.name), x.cells.get(year)),
+                                None => return,
+                            },
+                            None => (row.name.clone(), row.cells.get(year)),
+                        };
+                        let Some(cell) = cell else { return };
+                        label(
+                            ui,
+                            format!("{} · {} · {}", name.to_uppercase(), year, crate::amounts::format_amount(cell.total)),
+                            10.0,
+                            colors::muted(),
+                        );
+                        if !cell.missing.is_empty() {
+                            space(ui, 4.0);
+                            label(ui, t!("{count} document(s) without amount", count = cell.missing.len()), 11.0, colors::warning());
+                        }
+                        space(ui, 6.0);
+                        egui::ScrollArea::vertical().id_salt("totaux_documents").max_height(height - 110.0).auto_shrink([false, true]).show(ui, |ui| {
+                            let mut items: Vec<(usize, bool)> = cell.missing.iter().map(|&i| (i, false)).collect();
+                            let mut with: Vec<usize> = cell.documents.clone();
+                            with.sort_by_key(|&i| std::cmp::Reverse(app.documents[i].reference_date()));
+                            items.extend(with.into_iter().map(|i| (i, true)));
+                            for (i, has_amount) in items {
+                                let doc = &app.documents[i];
+                                let row_width = ui.available_width();
+                                let frame = Frame::NONE.corner_radius(6).inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
+                                    ui.set_width(row_width - 12.0);
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.set_width(row_width - 110.0);
+                                            ui.add(egui::Label::new(egui::RichText::new(&doc.title).size(12.5).color(colors::text())).truncate().selectable(false));
+                                            let issuer = doc.expense.issuer.trim();
+                                            let mut line = card_date(doc);
+                                            if !issuer.is_empty() {
+                                                line = format!("{line} · {issuer}");
+                                            }
+                                            ui.add(egui::Label::new(egui::RichText::new(line).size(10.5).color(colors::muted())).truncate().selectable(false));
+                                        });
+                                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                            if has_amount {
+                                                label(ui, crate::amounts::format_amount(doc.expense.amount.unwrap_or(0)), 12.5, colors::text());
+                                            } else if subtle(ui, t!("Add the amount")).clicked() {
+                                                action = Some(TotalsUi::Edit(doc.id.clone()));
+                                            }
+                                        });
+                                    });
+                                });
+                                let response = ui
+                                    .interact(frame.response.rect, ui.id().with(("totaux_doc", &doc.id)), Sense::click())
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(t!("Open this document"));
+                                if response.hovered() {
+                                    ui.painter().rect_stroke(frame.response.rect, 6.0, Stroke::new(1.0_f32, colors::border()), StrokeKind::Inside);
+                                }
+                                if response.clicked() && action.is_none() {
+                                    action = Some(TotalsUi::Open(doc.id.clone()));
+                                }
+                            }
+                        });
+                        space(ui, 8.0);
+                        if !(grouping == crate::amounts::Grouping::Tag && key.is_empty())
+                            && outline(ui, t!("Show in the list"))
+                                .on_hover_text(t!("Closes this window and searches these documents in the list"))
+                                .clicked()
+                        {
+                            action = Some(TotalsUi::ShowList);
+                        }
+                    });
+            });
+        });
+    };
+    let mut footer_action: Option<TotalsUi> = None;
+    dialog_sized(ctx, t!("Totals"), &mut open, width, body, |ui| {
+        if outline(ui, t!("Read the amounts of the whole base…"))
+            .on_hover_text(t!("Finds the issuer and the amount in the documents that have none yet; you check them before they are added"))
+            .clicked()
+        {
+            footer_action = Some(TotalsUi::Review);
+        }
+        if outline(ui, t!("Export to a spreadsheet (CSV)"))
+            .on_hover_text(t!("One line per document with an amount: date, title, issuer, amount, tags"))
+            .clicked()
+        {
+            footer_action = Some(TotalsUi::Export);
+        }
+    });
+    match action.or(footer_action) {
+        Some(TotalsUi::Grouping(value)) => {
+            app.totals.grouping = value;
+            app.totals.cell = None;
+        }
+        Some(TotalsUi::Toggle(key)) => {
+            if !app.totals.expanded.remove(&key) {
+                app.totals.expanded.insert(key);
+            }
+        }
+        Some(TotalsUi::Cell(key, detail, year)) => app.totals.cell = Some((key, detail, year)),
+        Some(TotalsUi::Shift(value)) => app.totals.year_shift = value,
+        Some(TotalsUi::Open(id)) => {
+            app.show_document(&id);
+            app.totals.open = false;
+        }
+        Some(TotalsUi::Edit(id)) => app.edit_expense(&id),
+        Some(TotalsUi::ShowList) => {
+            if let Some((key, detail, year)) = chosen {
+                let mut parts = Vec::new();
+                let issuer_token = |name: &str| format!("{}\"{}\"", t!("issuer:"), name);
+                match grouping {
+                    crate::amounts::Grouping::Tag => {
+                        if let Some(tag) = app.tags.iter().find(|t| t.id == key) {
+                            parts.push(crate::query::tag_token(&tag.name));
+                        }
+                        if let Some(row) = table.rows.iter().find(|r| r.key == key) {
+                            if let Some(d) = detail.as_ref().and_then(|d| row.details.iter().find(|x| &x.key == d)) {
+                                parts.push(if d.key.is_empty() { format!("-{}", t!("issuer:")) } else { issuer_token(&d.name) });
+                            }
+                        }
+                    }
+                    crate::amounts::Grouping::Issuer => {
+                        if let Some(row) = table.rows.iter().find(|r| r.key == key) {
+                            parts.push(if row.key.is_empty() { format!("-{}", t!("issuer:")) } else { issuer_token(&row.name) });
+                        }
+                    }
+                }
+                parts.push(format!("date:{year}"));
+                app.list_view = crate::query::ListView::All;
+                app.tag_filter = None;
+                app.collection_filter = None;
+                app.date_from.clear();
+                app.date_to.clear();
+                app.search = parts.join(" ");
+                app.totals.open = false;
+            }
+        }
+        Some(TotalsUi::Review) => app.open_amount_review(),
+        Some(TotalsUi::Export) => app.export_amounts_csv(),
+        None => {}
+    }
+    if !open {
+        app.totals.open = false;
+    }
+}
+
+/// « Relire les montants de toute la base » : propositions à cocher.
+fn amount_review_window(app: &mut Papier, ctx: &egui::Context) {
+    let Some(mut rows) = app.amount_review.clone() else {
+        return;
+    };
+    let mut open = true;
+    let mut apply = false;
+    let width = ctx.input(|input| input.viewport().inner_rect.unwrap_or(input.screen_rect()).width());
+    let width = (width - 64.0).clamp(560.0, 900.0);
+    let checked = rows.iter().filter(|r| r.checked).count();
+    let body = |ui: &mut egui::Ui| {
+        if rows.is_empty() {
+            label(ui, t!("Nothing new found."), 13.0, colors::text());
+            space(ui, 6.0);
+            muted(ui, t!("Every document already has an issuer or an amount, or its text says nothing clear."));
+            return;
+        }
+        muted(ui, t!(
+            "{count} document(s) without issuer or amount have something in their text. Check the lines to add; the others stay suggested when you open them.",
+            count = rows.len()
+        ));
+        space(ui, 8.0);
+        ui.horizontal(|ui| {
+            if subtle(ui, t!("Check all")).clicked() {
+                rows.iter_mut().for_each(|r| r.checked = true);
+            }
+            if subtle(ui, t!("Uncheck all")).clicked() {
+                rows.iter_mut().for_each(|r| r.checked = false);
+            }
+        });
+        space(ui, 4.0);
+        let height = (ui.available_height() - 8.0).clamp(200.0, 560.0);
+        egui::ScrollArea::vertical().id_salt("montants_base").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
+            for row in rows.iter_mut() {
+                let Some(doc) = app.documents.iter().find(|d| d.id == row.document) else { continue };
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut row.checked, "");
+                    ui.vertical(|ui| {
+                        ui.set_width((ui.available_width() - 230.0).max(160.0));
+                        ui.add(egui::Label::new(egui::RichText::new(&doc.title).size(12.5).color(colors::text())).truncate().selectable(false));
+                        let tags = doc.tags.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ");
+                        let line = if tags.is_empty() { card_date(doc) } else { format!("{} · {}", card_date(doc), tags) };
+                        ui.add(egui::Label::new(egui::RichText::new(line).size(10.5).color(colors::muted())).truncate().selectable(false));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        match row.amount {
+                            Some(cents) => label(ui, crate::amounts::format_amount(cents), 12.5, colors::text()),
+                            None => label(ui, t!("no amount"), 11.0, colors::warning()),
+                        };
+                        ui.add_space(10.0);
+                        label(ui, truncate(row.issuer.as_deref().unwrap_or("—"), 22), 12.0, colors::muted());
+                    });
+                });
+                space(ui, 2.0);
+            }
+        });
+    };
+    dialog_sized(ctx, t!("Amounts found in the text"), &mut open, width, body, |ui| {
+        if checked > 0 && primary(ui, &t!("Add {count} checked line(s)", count = checked), true).clicked() {
+            apply = true;
+        }
+    });
+    if apply {
+        app.amount_review = Some(rows);
+        app.apply_amount_review();
+    } else {
+        app.amount_review = if open { Some(rows) } else { None };
     }
 }

@@ -73,7 +73,9 @@ impl Store {
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, search TEXT NOT NULL DEFAULT '',
                 date_from TEXT NOT NULL DEFAULT '', date_to TEXT NOT NULL DEFAULT '',
                 tag_id TEXT NOT NULL DEFAULT '', collection_id TEXT NOT NULL DEFAULT '',
-                view TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0);",
+                view TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS issuer_aliases(
+                found TEXT PRIMARY KEY, issuer TEXT NOT NULL);",
         )?;
         if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='auto_title'", [], |row| row.get::<_, usize>(0))? == 0 {
             conn.execute("ALTER TABLE documents ADD COLUMN auto_title TEXT NOT NULL DEFAULT ''", [])?;
@@ -94,6 +96,10 @@ impl Store {
             ("deadline_snooze", "TEXT NOT NULL DEFAULT ''"),
             // « Le garder » dans « Peut être jeté » : ne plus le proposer.
             ("retention_keep", "INTEGER NOT NULL DEFAULT 0"),
+            // Émetteur ('' = aucun) et montant en centimes ('' = aucun,
+            // 'none' = proposition écartée), voir `amounts`.
+            ("issuer", "TEXT NOT NULL DEFAULT ''"),
+            ("amount", "TEXT NOT NULL DEFAULT ''"),
         ] {
             if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name=?1", [column], |row| row.get::<_, usize>(0))? == 0 {
                 conn.execute(&format!("ALTER TABLE documents ADD COLUMN {column} {definition}"), [])?;
@@ -119,7 +125,7 @@ impl Store {
     /// document) : le chargement reste rapide quand la base grossit.
     pub fn documents(&self) -> Result<Vec<Document>> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT id,title,created_at,modified_at,source_pdf,document_date,deadline,deadline_label,deadline_notice,deadline_snooze,retention_keep FROM documents ORDER BY created_at DESC",
+            "SELECT id,title,created_at,modified_at,source_pdf,document_date,deadline,deadline_label,deadline_notice,deadline_snooze,retention_keep,issuer,amount FROM documents ORDER BY created_at DESC",
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
@@ -136,11 +142,12 @@ impl Store {
                     &row.get::<_, String>(9)?,
                 ),
                 row.get::<_, i64>(10)? != 0,
+                crate::amounts::Expense::from_columns(&row.get::<_, String>(11)?, &row.get::<_, String>(12)?),
             ))
         })?;
         let mut documents = Vec::new();
         for row in rows {
-            let (id, title, created, modified, source_pdf, document_date, deadline, retention_keep) = row?;
+            let (id, title, created, modified, source_pdf, document_date, deadline, retention_keep, expense) = row?;
             let created_at = DateTime::parse_from_rfc3339(&created)
                 .map(|d| d.with_timezone(&Utc))
                 .unwrap_or_else(|_| Utc::now());
@@ -159,6 +166,7 @@ impl Store {
                 date_choice: crate::model::DateChoice::from_column(&document_date),
                 deadline,
                 retention_keep,
+                expense,
             });
         }
         let index: std::collections::HashMap<String, usize> =
@@ -251,9 +259,10 @@ impl Store {
             String::new()
         };
         self.conn.execute(
-            "INSERT INTO documents(id,title,created_at,modified_at,auto_title,source_pdf,document_date,deadline,deadline_label,deadline_notice,deadline_snooze) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+            "INSERT INTO documents(id,title,created_at,modified_at,auto_title,source_pdf,document_date,deadline,deadline_label,deadline_notice,deadline_snooze,issuer,amount) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
             ON CONFLICT(id) DO UPDATE SET title=excluded.title, modified_at=excluded.modified_at, auto_title=excluded.auto_title, source_pdf=excluded.source_pdf, document_date=excluded.document_date,
-                deadline=excluded.deadline, deadline_label=excluded.deadline_label, deadline_notice=excluded.deadline_notice, deadline_snooze=excluded.deadline_snooze",
+                deadline=excluded.deadline, deadline_label=excluded.deadline_label, deadline_notice=excluded.deadline_notice, deadline_snooze=excluded.deadline_snooze,
+                issuer=excluded.issuer, amount=excluded.amount",
             params![
                 doc.id,
                 doc.title,
@@ -266,6 +275,8 @@ impl Store {
                 doc.deadline.label,
                 doc.deadline.notice_days,
                 doc.deadline.snoozed_until.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default(),
+                doc.expense.issuer.trim(),
+                doc.expense.amount_column(),
             ],
         )?;
         for (i, page) in doc.pages.iter().enumerate() {
@@ -695,6 +706,22 @@ impl Store {
     }
 
     /// Recherches enregistrées, dans l'ordre de création.
+    /// Corrections d'émetteur retenues : texte reconnu → nom choisi.
+    pub fn issuer_aliases(&self) -> Result<Vec<(String, String)>> {
+        let mut statement = self.conn.prepare_cached("SELECT found,issuer FROM issuer_aliases ORDER BY found")?;
+        let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Retient une correction : `found` (texte reconnu) donnera `issuer`.
+    pub fn save_issuer_alias(&self, found: &str, issuer: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO issuer_aliases(found,issuer) VALUES(?1,?2) ON CONFLICT(found) DO UPDATE SET issuer=excluded.issuer",
+            params![found, issuer],
+        )?;
+        Ok(())
+    }
+
     pub fn saved_searches(&self) -> Result<Vec<crate::model::SavedSearch>> {
         let mut statement = self.conn.prepare_cached(
             "SELECT id,name,search,date_from,date_to,tag_id,collection_id,view FROM saved_searches ORDER BY position, rowid",
@@ -1516,6 +1543,25 @@ mod merge_tests {
         store.save_document(&doc).unwrap();
         let reopened = Store::open(folder.path().to_path_buf()).unwrap();
         assert_eq!(reopened.documents().unwrap()[0].date_choice, DateChoice::Without);
+    }
+
+    #[test]
+    fn emetteur_et_montant_gardes() {
+        use crate::amounts::Expense;
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path().to_path_buf()).unwrap();
+        let mut doc = store.new_document("Facture EDF").unwrap();
+        assert_eq!(store.documents().unwrap()[0].expense, Expense::default());
+        doc.expense = Expense { issuer: "EDF".into(), amount: Some(8420), proposal_dismissed: false };
+        store.save_document(&doc).unwrap();
+        let reopened = Store::open(folder.path().to_path_buf()).unwrap();
+        assert_eq!(reopened.documents().unwrap()[0].expense, doc.expense);
+        doc.expense = Expense { proposal_dismissed: true, ..Default::default() };
+        store.save_document(&doc).unwrap();
+        assert_eq!(store.documents().unwrap()[0].expense, doc.expense);
+        store.save_issuer_alias("electricite de france", "EDF").unwrap();
+        store.save_issuer_alias("electricite de france", "EDF Pro").unwrap();
+        assert_eq!(store.issuer_aliases().unwrap(), vec![("electricite de france".to_string(), "EDF Pro".to_string())]);
     }
 
     #[test]

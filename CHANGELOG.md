@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.22.0](https://github.com/erwanyves/papier/releases/tag/v0.22.0) – 2026-12-20
+
+Issuer, amount and totals: when you open a bill, Papier suggests the issuer and the amount found in its text (“Found in the text: EDF · €84.20”, add in one click, correct or ignore); nothing is added without you, and a corrected issuer is remembered. The issuer and amount show in the document header and in the list, and can be set by hand with “+ Amount” or Actions › Issuer and amount…. A new “· totals” link under MY DOCUMENTS opens the Totals window: tags (or issuers) by year, detail by issuer, the documents of each amount, the documents still without amount, “Show in the list”, and an export to a spreadsheet (CSV). “Read the amounts of the whole base…” fills in the documents already filed after you check them. New searches: issuer:edf, amount>100, amount:50..100.
+
 ## [0.21.0](https://github.com/erwanyves/papier/releases/tag/v0.21.0) – 2026-12-13
 
 Saved searches and multi-document export: a “Save…” link under the search, or “Save the search…” in the advanced search, keeps the current words, tags, collection and dates under a name; saved searches are listed in a new “Searches” tab with their number of documents (one click to apply, a second to go back to all documents; right-click to modify, rename, replace or delete — documents are never deleted). The advanced search gains a Collection choice, greys out the choices that would find no document and uses the full height of the window. A selection, a collection or a saved search can be exported (right-click › Export…) as a single PDF with a bookmark per document, a zip with one PDF per document, or a zip of the original files; optional table of contents, order by document date or list order. The hidden OCR text of exported PDFs now keeps accents.

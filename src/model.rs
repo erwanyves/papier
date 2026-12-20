@@ -27,6 +27,9 @@ pub struct Document {
     /// « Le garder » dans « Peut être jeté » : ne plus le proposer.
     #[serde(default)]
     pub retention_keep: bool,
+    /// Émetteur et montant (« EDF », 84,20 €), pour les totaux.
+    #[serde(default)]
+    pub expense: crate::amounts::Expense,
 }
 
 /// Délai de rappel par défaut avant une échéance, en jours.
@@ -211,6 +214,7 @@ impl Document {
             date_choice: DateChoice::Auto,
             deadline: Deadline::default(),
             retention_keep: false,
+            expense: crate::amounts::Expense::default(),
         }
     }
 
@@ -223,6 +227,16 @@ impl Document {
         let today = Local::now().date_naive();
         let after = self.document_date().map_or(today, |date| date.max(today));
         crate::dates::detect_deadline(self.pages.iter().map(|p| p.ocr.as_str()), after)
+    }
+
+    /// Émetteur et montant trouvés dans le texte, à proposer : seulement si
+    /// le document n'en a pas et que la proposition n'a pas été écartée.
+    pub fn expense_proposal(&self, hints: &crate::amounts::IssuerHints) -> Option<crate::amounts::Found> {
+        if !self.expense.is_empty() || self.expense.proposal_dismissed {
+            return None;
+        }
+        let found = crate::amounts::detect(self.pages.iter().map(|p| p.ocr.as_str()), hints);
+        (!found.is_empty()).then_some(found)
     }
 
     /// Date du document : choisie à la main, ou trouvée dans le texte.

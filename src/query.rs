@@ -37,6 +37,77 @@ fn discard_token(word: &str) -> bool {
     DISCARD_WORDS.contains(&folded.as_str())
 }
 
+/// Préfixes d'une recherche par émetteur (`émetteur:edf`), sans accents.
+const ISSUER_PREFIXES: [&str; 5] = ["emetteur:", "issuer:", "aussteller:", "emisor:", "emittente:"];
+
+/// Préfixes d'une recherche par montant (`montant>100`), sans accents.
+const AMOUNT_WORDS: [&str; 5] = ["montant", "amount", "betrag", "importe", "importo"];
+
+/// Comparaison d'un montant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AmountTest {
+    /// `montant:` seul : un montant est saisi.
+    Any,
+    /// `montant:84,20` (au centime près).
+    Equal(i64),
+    Above(i64),
+    Below(i64),
+    /// `montant:50..100` (bornes incluses).
+    Between(i64, i64),
+}
+
+impl AmountTest {
+    fn accepts(self, cents: i64) -> bool {
+        match self {
+            AmountTest::Any => true,
+            AmountTest::Equal(value) => cents == value,
+            AmountTest::Above(value) => cents > value,
+            AmountTest::Below(value) => cents < value,
+            AmountTest::Between(low, high) => low <= cents && cents <= high,
+        }
+    }
+}
+
+/// `émetteur:edf` → Some(« edf ») ; `émetteur:` seul → Some(« »).
+fn issuer_prefix(word: &str) -> Option<String> {
+    let folded = fold(&word.to_lowercase());
+    let prefix = ISSUER_PREFIXES.iter().find(|p| folded.starts_with(*p))?;
+    // Le reste garde l'écriture tapée (« é » et « e » comptent pour un caractère).
+    Some(word.chars().skip(prefix.chars().count()).collect::<String>())
+}
+
+/// `montant>100`, `montant<50`, `montant:84,20`, `montant:50..100`, `montant:`.
+fn amount_token(word: &str) -> Option<AmountTest> {
+    let folded = fold(&word.to_lowercase());
+    let word_len = AMOUNT_WORDS.iter().find(|w| folded.starts_with(*w))?.len();
+    let rest = &folded[word_len..];
+    let (op, value) = if let Some(v) = rest.strip_prefix(">=") {
+        ('>', v)
+    } else if let Some(v) = rest.strip_prefix("<=") {
+        ('<', v)
+    } else if let Some(v) = rest.strip_prefix('>') {
+        ('>', v)
+    } else if let Some(v) = rest.strip_prefix('<') {
+        ('<', v)
+    } else if let Some(v) = rest.strip_prefix(':').or_else(|| rest.strip_prefix('=')) {
+        (':', v)
+    } else {
+        return None;
+    };
+    if value.is_empty() {
+        return (op == ':').then_some(AmountTest::Any);
+    }
+    let parse = crate::amounts::parse_amount;
+    match op {
+        '>' => parse(value).map(|v| AmountTest::Above(if rest.starts_with(">=") { v - 1 } else { v })),
+        '<' => parse(value).map(|v| AmountTest::Below(if rest.starts_with("<=") { v + 1 } else { v })),
+        _ => match value.split_once("..") {
+            Some((low, high)) => Some(AmountTest::Between(parse(low).unwrap_or(0), parse(high).unwrap_or(i64::MAX))),
+            None => parse(value).map(AmountTest::Equal),
+        },
+    }
+}
+
 fn period_token(word: &str) -> Option<(NaiveDate, NaiveDate)> {
     let lower = word.to_lowercase();
     let rest = PERIOD_PREFIXES.iter().find_map(|p| lower.strip_prefix(p))?;
@@ -54,6 +125,10 @@ pub enum Node {
     Deadline(Option<(NaiveDate, NaiveDate)>),
     /// `à-jeter:` : durée de conservation dépassée (voir `retention`).
     Discard,
+    /// `émetteur:edf` (une partie du nom suffit) ; `émetteur:` seul : un émetteur.
+    Issuer(String),
+    /// `montant>100`, `montant:84,20`…
+    Amount(AmountTest),
     Not(Box<Node>),
     And(Vec<Node>),
     Or(Vec<Node>),
@@ -67,6 +142,8 @@ enum Token {
     Period(NaiveDate, NaiveDate),
     Deadline(Option<(NaiveDate, NaiveDate)>),
     Discard,
+    Issuer(String),
+    Amount(AmountTest),
     Not,
     Or,
     And,
@@ -180,6 +257,29 @@ fn tokens(input: &str) -> Vec<Token> {
             }
         } else {
             let word = read_word(&mut i);
+            if let Some(mut name) = issuer_prefix(&word) {
+                // « émetteur:"Cuisines Dupont" » ou « émetteur: edf ».
+                if name.is_empty() {
+                    if i < chars.len() && is_quote(chars[i]) {
+                        name = read_quoted(&mut i);
+                    } else {
+                        let mut j = i;
+                        while j < chars.len() && chars[j].is_whitespace() {
+                            j += 1;
+                        }
+                        if j > i && j < chars.len() && is_quote(chars[j]) {
+                            i = j;
+                            name = read_quoted(&mut i);
+                        }
+                    }
+                }
+                out.push(Token::Issuer(name));
+                continue;
+            }
+            if let Some(test) = amount_token(&word) {
+                out.push(Token::Amount(test));
+                continue;
+            }
             if discard_token(&word) {
                 out.push(Token::Discard);
                 continue;
@@ -306,6 +406,14 @@ impl Parser {
                 self.pos += 1;
                 Some(Node::Discard)
             }
+            Token::Issuer(name) => {
+                self.pos += 1;
+                Some(Node::Issuer(name))
+            }
+            Token::Amount(test) => {
+                self.pos += 1;
+                Some(Node::Amount(test))
+            }
             Token::Close | Token::Or | Token::And => {
                 self.pos += 1;
                 None
@@ -341,8 +449,9 @@ pub fn parse(input: &str) -> Query {
 /// Texte d'un document tel que la recherche le voit.
 pub fn document_text(doc: &Document) -> String {
     normalize(&format!(
-        "{}\n{}\n{}",
+        "{}\n{}\n{}\n{}",
         doc.title,
+        doc.expense.issuer,
         doc.ocr_text(),
         doc.tags.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join("\n")
     ))
@@ -381,6 +490,11 @@ impl Node {
                 let today = chrono::Local::now().date_naive();
                 crate::retention::discardable(doc, today, || *date.get_or_init(|| doc.reference_date())).is_some()
             }
+            Node::Issuer(name) => {
+                let issuer = tag_key(&doc.expense.issuer);
+                !issuer.is_empty() && issuer.contains(&tag_key(name))
+            }
+            Node::Amount(test) => doc.expense.amount.is_some_and(|cents| test.accepts(cents)),
             Node::Not(inner) => !inner.eval(text, doc, date),
             Node::And(parts) => parts.iter().all(|p| p.eval(text, doc, date)),
             Node::Or(parts) => parts.iter().any(|p| p.eval(text, doc, date)),
@@ -391,7 +505,7 @@ impl Node {
         match self {
             Node::Text(text) => out.extend(normalize(text).split(' ').filter(|w| !w.is_empty()).map(str::to_string)),
             Node::And(parts) | Node::Or(parts) => parts.iter().for_each(|p| p.positive_terms(out)),
-            Node::Tag(_) | Node::Collection(_) | Node::Period(..) | Node::Deadline(_) | Node::Discard | Node::Not(_) => {}
+            Node::Tag(_) | Node::Collection(_) | Node::Period(..) | Node::Deadline(_) | Node::Discard | Node::Issuer(_) | Node::Amount(_) | Node::Not(_) => {}
         }
     }
 }
@@ -597,6 +711,7 @@ fn signature(doc: &Document) -> u64 {
     doc.deadline.hash(&mut h);
     doc.created_at.hash(&mut h);
     doc.retention_keep.hash(&mut h);
+    doc.expense.hash(&mut h);
     for tag in &doc.tags {
         tag.id.hash(&mut h);
         tag.name.hash(&mut h);
@@ -707,6 +822,29 @@ mod tests {
         });
         doc.tags = tags.iter().map(|n| Tag { id: n.to_string(), name: n.to_string(), color: "#000".into(), retention: Default::default() }).collect();
         doc
+    }
+
+    #[test]
+    fn emetteur_et_montant() {
+        let mut d = doc("Facture", &[]);
+        d.expense = crate::amounts::Expense { issuer: "Cuisines Dupont".into(), amount: Some(8420), proposal_dismissed: false };
+        assert!(parse("émetteur:dupont").matches(&d));
+        assert!(parse("emetteur:\"cuisines dupont\"").matches(&d));
+        assert!(parse("émetteur: \"Cuisines Dupont\"").matches(&d));
+        assert!(parse("issuer:").matches(&d));
+        assert!(!parse("émetteur:edf").matches(&d));
+        assert!(parse("dupont").matches(&d), "l'émetteur est aussi cherché comme un mot");
+        assert!(parse("montant>84").matches(&d));
+        assert!(!parse("montant>100").matches(&d));
+        assert!(parse("montant<100 montant>=84,20").matches(&d));
+        assert!(parse("montant:84,20").matches(&d));
+        assert!(parse("amount:50..100").matches(&d));
+        assert!(parse("montant:").matches(&d));
+        assert!(!parse("-montant:").matches(&d));
+        let empty = doc("Autre", &[]);
+        assert!(!parse("montant:").matches(&empty));
+        assert!(!parse("émetteur:").matches(&empty));
+        assert!(parse("montant").matches(&doc("Montant", &[])), "le mot seul reste un mot");
     }
 
     #[test]

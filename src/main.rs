@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{dates, duplicates, retention, i18n, model, office, ocr_reread, orientation, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{amounts, dates, duplicates, retention, i18n, model, office, ocr_reread, orientation, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -20,6 +20,43 @@ pub struct DeadlineDraft {
     pub day: u32,
     pub label: String,
     pub notice_days: u32,
+}
+
+/// Fenêtre « Émetteur et montant » en cours de saisie.
+#[derive(Clone)]
+pub struct AmountDraft {
+    pub document: String,
+    pub issuer: String,
+    pub amount: String,
+    /// Émetteur proposé par le texte (nom, texte reconnu) : s'il est corrigé,
+    /// la correction est retenue pour les documents suivants.
+    pub proposed: Option<(String, String)>,
+    /// Montants lus dans le texte, à choisir d'un clic.
+    pub read: Vec<i64>,
+}
+
+/// Fenêtre « Totaux ».
+#[derive(Default)]
+pub struct TotalsView {
+    pub open: bool,
+    pub grouping: papier::amounts::Grouping,
+    /// Lignes dépliées (détail par émetteur).
+    pub expanded: HashSet<String>,
+    /// Case choisie : ligne, détail (émetteur) éventuel, année.
+    pub cell: Option<(String, Option<String>, i32)>,
+    /// Années montrées : décalage depuis les plus récentes.
+    pub year_shift: usize,
+    /// Tableau calculé, gardé tant que les documents ne changent pas.
+    pub cache: Option<(u64, papier::amounts::Table)>,
+}
+
+/// Une ligne de « Relire les montants de toute la base ».
+#[derive(Clone)]
+pub struct AmountReviewRow {
+    pub document: String,
+    pub issuer: Option<String>,
+    pub amount: Option<i64>,
+    pub checked: bool,
 }
 
 /// Import en attente : certains fichiers sont déjà dans la base.
@@ -446,6 +483,14 @@ pub struct Papier {
     pub list_view: papier::query::ListView,
     /// Fenêtre « Échéance » : document, date (jour, mois, année), libellé, délai.
     pub deadline_editor: Option<DeadlineDraft>,
+    /// Fenêtre « Émetteur et montant ».
+    pub amount_editor: Option<AmountDraft>,
+    /// Fenêtre « Totaux ».
+    pub totals: TotalsView,
+    /// « Relire les montants de toute la base » : propositions à cocher.
+    pub amount_review: Option<Vec<AmountReviewRow>>,
+    /// Corrections d'émetteur retenues (texte reconnu → nom).
+    pub issuer_aliases: Vec<(String, String)>,
     /// Bandeau des rappels d'échéance fermé pour cette session.
     pub deadline_banner_closed: bool,
     /// Fenêtres de choix des étiquettes / collections : premières lettres tapées.
@@ -607,6 +652,7 @@ impl Papier {
         let collections = store.all_collections().unwrap_or_default();
         let tag_rules = store.tag_rules().unwrap_or_default();
         let saved_searches = store.saved_searches().unwrap_or_default();
+        let issuer_aliases = store.issuer_aliases().unwrap_or_default();
         {
             // Vignettes de pages supprimées : ménage discret en arrière-plan.
             let ids: HashSet<String> = documents
@@ -795,6 +841,10 @@ impl Papier {
             duplicate_choice: None,
             list_view: papier::query::ListView::All,
             deadline_editor: None,
+            amount_editor: None,
+            totals: TotalsView::default(),
+            amount_review: None,
+            issuer_aliases,
             deadline_banner_closed: false,
             choice_filter: String::new(),
             choice_rename: None,
@@ -1473,6 +1523,137 @@ impl Papier {
         self.discard_cache.get(&self.documents, today).len()
     }
 
+    /// Ce qui aide à reconnaître l'émetteur : corrections retenues et
+    /// émetteurs déjà saisis.
+    pub fn issuer_hints(&self) -> papier::amounts::IssuerHints {
+        papier::amounts::IssuerHints { aliases: self.issuer_aliases.clone(), known: self.known_issuers().into_iter().map(|(name, _)| name).collect() }
+    }
+
+    /// Émetteurs déjà saisis, du plus fréquent au plus rare (une écriture par émetteur).
+    pub fn known_issuers(&self) -> Vec<(String, usize)> {
+        let mut counts: HashMap<String, (String, usize)> = HashMap::new();
+        for doc in &self.documents {
+            let issuer = doc.expense.issuer.trim();
+            if !issuer.is_empty() {
+                counts.entry(papier::query::tag_key(issuer)).or_insert_with(|| (issuer.to_string(), 0)).1 += 1;
+            }
+        }
+        let mut list: Vec<(String, usize)> = counts.into_values().collect();
+        list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+        list
+    }
+
+    /// Ouvre la fenêtre « Émetteur et montant », remplie avec ce qui est
+    /// saisi, sinon avec ce que le texte propose.
+    pub fn edit_expense(&mut self, id: &str) {
+        let hints = self.issuer_hints();
+        let Some(doc) = self.documents.iter().find(|d| d.id == id) else { return };
+        let found = papier::amounts::detect(doc.pages.iter().map(|p| p.ocr.as_str()), &hints);
+        let text = doc.ocr_text();
+        let (issuer, amount) = if doc.expense.is_empty() {
+            (found.issuer.as_ref().map(|f| f.0.clone()).unwrap_or_default(), found.amount)
+        } else {
+            (doc.expense.issuer.clone(), doc.expense.amount)
+        };
+        self.amount_editor = Some(AmountDraft {
+            document: id.to_string(),
+            issuer,
+            amount: amount.map(|cents| papier::amounts::plain_amount(cents, if papier::i18n::current() == papier::i18n::Lang::En { '.' } else { ',' })).unwrap_or_default(),
+            proposed: found.issuer,
+            read: papier::amounts::amounts_read(&text, 8),
+        });
+    }
+
+    /// Enregistre l'émetteur et le montant d'un document. `proposed` :
+    /// émetteur proposé par le texte ; s'il a été corrigé, la correction est retenue.
+    pub fn set_expense(&mut self, id: &str, issuer: &str, amount: Option<i64>, proposed: Option<(String, String)>) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let issuer = issuer.trim().to_string();
+        if let Some((name, found)) = proposed {
+            if !issuer.is_empty() && papier::query::tag_key(&name) != papier::query::tag_key(&issuer) {
+                if let Err(e) = self.store.save_issuer_alias(&found, &issuer) {
+                    self.notify(e.to_string(), true);
+                }
+                self.issuer_aliases = self.store.issuer_aliases().unwrap_or_default();
+            }
+        }
+        let Some(doc) = self.documents.iter_mut().find(|d| d.id == id) else { return };
+        // Tout effacé : la proposition du texte n'est plus faite.
+        let dismissed = issuer.is_empty() && amount.is_none();
+        doc.expense = papier::amounts::Expense { issuer, amount, proposal_dismissed: dismissed };
+        doc.modified_at = chrono::Utc::now();
+        let result = self.store.save_document(doc).map_err(|e| e.to_string());
+        if let Err(e) = result {
+            self.notify(e, true);
+        }
+    }
+
+    /// « Ignorer » : la proposition trouvée dans le texte n'est plus faite.
+    pub fn dismiss_expense_proposal(&mut self, id: &str) {
+        self.set_expense(id, "", None, None);
+    }
+
+    /// « Relire les montants de toute la base… » : propositions pour les
+    /// documents qui n'ont encore ni émetteur ni montant.
+    pub fn open_amount_review(&mut self) {
+        let hints = self.issuer_hints();
+        let mut rows: Vec<(chrono::NaiveDate, AmountReviewRow)> = self
+            .documents
+            .iter()
+            .filter_map(|doc| {
+                let found = doc.expense_proposal(&hints)?;
+                Some((
+                    doc.reference_date(),
+                    AmountReviewRow {
+                        document: doc.id.clone(),
+                        issuer: found.issuer.map(|f| f.0),
+                        // Cochée d'office seulement si le montant a été trouvé.
+                        checked: found.amount.is_some(),
+                        amount: found.amount,
+                    },
+                ))
+            })
+            .collect();
+        rows.sort_by(|a, b| b.0.cmp(&a.0));
+        self.amount_review = Some(rows.into_iter().map(|(_, row)| row).collect());
+    }
+
+    /// Ajoute les propositions cochées ; les autres restent proposées.
+    pub fn apply_amount_review(&mut self) {
+        let Some(rows) = self.amount_review.take() else { return };
+        let mut added = 0;
+        for row in rows.iter().filter(|r| r.checked) {
+            self.set_expense(&row.document, row.issuer.as_deref().unwrap_or(""), row.amount, None);
+            added += 1;
+        }
+        self.notify(t!("{count} document(s) completed", count = added), false);
+    }
+
+    /// Enregistre un tableur (CSV) : une ligne par document qui a un montant.
+    pub fn export_amounts_csv(&mut self) {
+        let text = papier::amounts::csv(&self.documents, |d| d.reference_date(), [
+            t!("Date"),
+            t!("Title"),
+            t!("Issuer"),
+            t!("Amount"),
+            t!("Tags"),
+        ]);
+        let name = format!("{}.csv", t!("Papier amounts"));
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name(&name)
+            .add_filter(t!("Spreadsheet (CSV)"), &["csv"])
+            .save_file()
+        else {
+            return;
+        };
+        match std::fs::write(&path, text) {
+            Ok(()) => self.notify(t!("Saved: {path}", path = path.display()), false),
+            Err(e) => self.notify(e.to_string(), true),
+        }
+    }
+
     pub fn open_discard_review(&mut self) {
         self.discard = DiscardReview { modal: true, ..Default::default() };
     }
@@ -1746,6 +1927,7 @@ impl Papier {
     /// Après une modification des étiquettes : listes et documents relus.
     pub fn reload_tags(&mut self) {
         self.tags = self.store.all_tags().unwrap_or_default();
+        self.issuer_aliases = self.store.issuer_aliases().unwrap_or_default();
         self.reload_tag_rules();
         if let Ok(documents) = self.store.documents() {
             self.documents = documents;

@@ -3489,11 +3489,11 @@ de: Alles löschen
 es: Borrar todo
 it: Cancella tutto
 
-en: In the bar: #tag · -#tag · -word · "phrase" · OR · @collection · date:2024 · ( )
-fr: Dans la barre : #étiquette · -#étiquette · -mot · "expression" · OU · @collection · date:2024 · ( )
-de: In der Leiste: #Etikett · -#Etikett · -Wort · "Ausdruck" · OR · @Sammlung · datum:2024 · ( )
-es: En la barra: #etiqueta · -#etiqueta · -palabra · "expresión" · OR · @colección · fecha:2024 · ( )
-it: Nella barra: #etichetta · -#etichetta · -parola · "espressione" · OR · @raccolta · data:2024 · ( )
+en: In the bar: #tag · -#tag · -word · "phrase" · OR · @collection · date:2024 · issuer:edf · amount>100 · ( )
+fr: Dans la barre : #étiquette · -#étiquette · -mot · "expression" · OU · @collection · date:2024 · émetteur:edf · montant>100 · ( )
+de: In der Leiste: #Etikett · -#Etikett · -Wort · "Ausdruck" · OR · @Sammlung · datum:2024 · aussteller:edf · betrag>100 · ( )
+es: En la barra: #etiqueta · -#etiqueta · -palabra · "expresión" · OR · @colección · fecha:2024 · emisor:edf · importe>100 · ( )
+it: Nella barra: #etichetta · -#etichetta · -parola · "espressione" · OR · @raccolta · data:2024 · emittente:edf · importo>100 · ( )
 
 en: Create the tag
 fr: Créer l’étiquette
@@ -6405,3 +6405,377 @@ fr: Cette recherche utilise OU ou des parenthèses : modifiez-la dans la barre d
 de: Diese Suche verwendet ODER oder Klammern: Ändern Sie sie in der Suchleiste und klicken Sie dann über der Liste auf „Aktualisieren“.
 es: Esta búsqueda usa O o paréntesis: modifícala en la barra de búsqueda y luego haz clic en «Actualizar» encima de la lista.
 it: Questa ricerca usa O o parentesi: modificala nella barra di ricerca, poi fai clic su «Aggiorna» sopra l'elenco.
+
+# 0.22.0 : émetteur, montant et totaux
+
+en: Amount
+fr: Montant
+de: Betrag
+es: Importe
+it: Importo
+
+en: Issuer
+fr: Émetteur
+de: Aussteller
+es: Emisor
+it: Emittente
+
+en: Papier amounts
+fr: Montants Papier
+de: Papier-Beträge
+es: Importes de Papier
+it: Importi di Papier
+
+en: Saved: {path}
+fr: Enregistré : {path}
+de: Gespeichert: {path}
+es: Guardado: {path}
+it: Salvato: {path}
+
+en: Spreadsheet (CSV)
+fr: Tableur (CSV)
+de: Tabelle (CSV)
+es: Hoja de cálculo (CSV)
+it: Foglio di calcolo (CSV)
+
+en: Title
+fr: Titre
+de: Titel
+es: Título
+it: Titolo
+
+en: {count} document(s) completed
+fr: {count} document(s) complété(s)
+de: {count} Dokument(e) ergänzt
+es: {count} documento(s) completado(s)
+it: {count} documento/i completato/i
+
+en: + Amount
+fr: + Montant
+de: + Betrag
+es: + Importe
+it: + Importo
+
+en: AMOUNT
+fr: MONTANT
+de: BETRAG
+es: IMPORTE
+it: IMPORTO
+
+en: Add the amount
+fr: Ajouter le montant
+de: Betrag hinzufügen
+es: Añadir el importe
+it: Aggiungi l'importo
+
+en: Add this issuer and this amount to the document, for the totals
+fr: Ajouter cet émetteur et ce montant au document, pour les totaux
+de: Diesen Aussteller und diesen Betrag zum Dokument hinzufügen (für die Summen)
+es: Añadir este emisor y este importe al documento, para los totales
+it: Aggiungi questo emittente e questo importo al documento, per i totali
+
+en: Add {count} checked line(s)
+fr: Ajouter {count} ligne(s) cochée(s)
+de: {count} markierte Zeile(n) hinzufügen
+es: Añadir {count} línea(s) marcada(s)
+it: Aggiungi {count} riga/e selezionata/e
+
+en: Add
+fr: Ajouter
+de: Hinzufügen
+es: Añadir
+it: Aggiungi
+
+en: Already used:
+fr: Déjà utilisés :
+de: Bereits verwendet:
+es: Ya usados:
+it: Già usati:
+
+en: Amounts found in the text
+fr: Montants trouvés dans le texte
+de: Im Text gefundene Beträge
+es: Importes encontrados en el texto
+it: Importi trovati nel testo
+
+en: Amounts of the documents, by document date. {with} document(s) have an amount.
+fr: Montants des documents, rangés par la date du document. {with} document(s) ont un montant.
+de: Beträge der Dokumente, nach Dokumentdatum. {with} Dokument(e) haben einen Betrag.
+es: Importes de los documentos, según la fecha del documento. {with} documento(s) tienen un importe.
+it: Importi dei documenti, per data del documento. {with} documento/i hanno un importo.
+
+en: Amounts of the documents, by document date. {with} document(s) have an amount; {without} of the same tags don't yet.
+fr: Montants des documents, rangés par la date du document. {with} document(s) ont un montant ; {without} des mêmes étiquettes n'en ont pas encore.
+de: Beträge der Dokumente, nach Dokumentdatum. {with} Dokument(e) haben einen Betrag; {without} mit denselben Schlagwörtern noch nicht.
+es: Importes de los documentos, según la fecha del documento. {with} documento(s) tienen un importe; {without} de las mismas etiquetas aún no.
+it: Importi dei documenti, per data del documento. {with} documento/i hanno un importo; {without} con le stesse etichette non ancora.
+
+en: Amounts of the documents, totalled by tag (or by issuer) and by year
+fr: Montants des documents, additionnés par étiquette (ou par émetteur) et par année
+de: Beträge der Dokumente, summiert nach Schlagwort (oder Aussteller) und Jahr
+es: Importes de los documentos, sumados por etiqueta (o por emisor) y por año
+it: Importi dei documenti, sommati per etichetta (o per emittente) e per anno
+
+en: Amounts read in the text:
+fr: Montants lus dans le texte :
+de: Im Text gelesene Beträge:
+es: Importes leídos en el texto:
+it: Importi letti nel testo:
+
+en: By issuer
+fr: Par émetteur
+de: Nach Aussteller
+es: Por emisor
+it: Per emittente
+
+en: By tag
+fr: Par étiquette
+de: Nach Schlagwort
+es: Por etiqueta
+it: Per etichetta
+
+en: Check all
+fr: Tout cocher
+de: Alle markieren
+es: Marcar todo
+it: Seleziona tutto
+
+en: Clear
+fr: Effacer
+de: Löschen
+es: Borrar
+it: Cancella
+
+en: Click an amount to see its documents.
+fr: Cliquez sur un montant pour voir ses documents.
+de: Klicken Sie auf einen Betrag, um seine Dokumente zu sehen.
+es: Haz clic en un importe para ver sus documentos.
+it: Fai clic su un importo per vederne i documenti.
+
+en: Closes this window and searches these documents in the list
+fr: Ferme cette fenêtre et cherche ces documents dans la liste
+de: Schließt dieses Fenster und sucht diese Dokumente in der Liste
+es: Cierra esta ventana y busca estos documentos en la lista
+it: Chiude questa finestra e cerca questi documenti nell'elenco
+
+en: Correct…
+fr: Corriger…
+de: Korrigieren…
+es: Corregir…
+it: Correggi…
+
+en: EDF, Orange, your insurer…
+fr: EDF, Orange, votre assureur…
+de: Stadtwerke, Telekom, Ihre Versicherung…
+es: Iberdrola, Movistar, tu aseguradora…
+it: Enel, TIM, la tua assicurazione…
+
+en: Each document is counted once, even with several tags
+fr: Chaque document compte une seule fois, même avec plusieurs étiquettes
+de: Jedes Dokument zählt nur einmal, auch mit mehreren Schlagwörtern
+es: Cada documento cuenta una sola vez, aunque tenga varias etiquetas
+it: Ogni documento conta una sola volta, anche con più etichette
+
+en: Earlier years
+fr: Années précédentes
+de: Frühere Jahre
+es: Años anteriores
+it: Anni precedenti
+
+en: Every document already has an issuer or an amount, or its text says nothing clear.
+fr: Chaque document a déjà un émetteur ou un montant, ou son texte n'indique rien de clair.
+de: Jedes Dokument hat bereits einen Aussteller oder einen Betrag, oder sein Text sagt nichts Eindeutiges.
+es: Cada documento ya tiene un emisor o un importe, o su texto no indica nada claro.
+it: Ogni documento ha già un emittente o un importo, oppure il suo testo non indica nulla di chiaro.
+
+en: Export to a spreadsheet (CSV)
+fr: Exporter en tableur (CSV)
+de: Als Tabelle exportieren (CSV)
+es: Exportar a hoja de cálculo (CSV)
+it: Esporta in foglio di calcolo (CSV)
+
+en: Finds the issuer and the amount in the documents that have none yet; you check them before they are added
+fr: Cherche l'émetteur et le montant dans les documents qui n'en ont pas encore ; vous les vérifiez avant qu'ils soient ajoutés
+de: Sucht Aussteller und Betrag in den Dokumenten, die noch keine haben; Sie prüfen sie, bevor sie hinzugefügt werden
+es: Busca el emisor y el importe en los documentos que aún no los tienen; los revisas antes de añadirlos
+it: Cerca l'emittente e l'importo nei documenti che non li hanno ancora; li controlli prima che vengano aggiunti
+
+en: Found in the text: {found}
+fr: Trouvé dans le texte : {found}
+de: Im Text gefunden: {found}
+es: Encontrado en el texto: {found}
+it: Trovato nel testo: {found}
+
+en: ISSUER
+fr: ÉMETTEUR
+de: AUSSTELLER
+es: EMISOR
+it: EMITTENTE
+
+en: Issuer and amount
+fr: Émetteur et montant
+de: Aussteller und Betrag
+es: Emisor e importe
+it: Emittente e importo
+
+en: Issuer and amount, counted in the totals. Click to change them.
+fr: Émetteur et montant, comptés dans les totaux. Cliquez pour les modifier.
+de: Aussteller und Betrag, in den Summen gezählt. Klicken zum Ändern.
+es: Emisor e importe, contados en los totales. Haz clic para cambiarlos.
+it: Emittente e importo, conteggiati nei totali. Fai clic per modificarli.
+
+en: Issuer and amount…
+fr: Émetteur et montant…
+de: Aussteller und Betrag…
+es: Emisor e importe…
+it: Emittente e importo…
+
+en: Later years
+fr: Années suivantes
+de: Spätere Jahre
+es: Años siguientes
+it: Anni successivi
+
+en: No document has an amount yet.
+fr: Aucun document n'a encore de montant.
+de: Noch kein Dokument hat einen Betrag.
+es: Ningún documento tiene importe todavía.
+it: Nessun documento ha ancora un importo.
+
+en: No issuer
+fr: Sans émetteur
+de: Ohne Aussteller
+es: Sin emisor
+it: Senza emittente
+
+en: No tag
+fr: Sans étiquette
+de: Ohne Schlagwort
+es: Sin etiqueta
+it: Senza etichetta
+
+en: Nothing new found.
+fr: Rien de nouveau trouvé.
+de: Nichts Neues gefunden.
+es: No se ha encontrado nada nuevo.
+it: Niente di nuovo trovato.
+
+en: One line per document with an amount: date, title, issuer, amount, tags
+fr: Une ligne par document qui a un montant : date, titre, émetteur, montant, étiquettes
+de: Eine Zeile pro Dokument mit Betrag: Datum, Titel, Aussteller, Betrag, Schlagwörter
+es: Una línea por documento con importe: fecha, título, emisor, importe, etiquetas
+it: Una riga per documento con importo: data, titolo, emittente, importo, etichette
+
+en: Papier suggests the issuer and the amount when you open a bill. To fill in the documents already filed, use “Read the amounts of the whole base…” below.
+fr: Papier propose l'émetteur et le montant quand vous ouvrez une facture. Pour compléter les documents déjà classés, utilisez « Relire les montants de toute la base… » ci-dessous.
+de: Papier schlägt Aussteller und Betrag vor, wenn Sie eine Rechnung öffnen. Für bereits abgelegte Dokumente nutzen Sie unten „Beträge der ganzen Datenbank lesen…“.
+es: Papier propone el emisor y el importe al abrir una factura. Para completar los documentos ya archivados, usa «Leer los importes de toda la base…» abajo.
+it: Papier propone l'emittente e l'importo quando apri una fattura. Per completare i documenti già archiviati, usa «Leggi gli importi di tutto l'archivio…» qui sotto.
+
+en: Read the amounts of the whole base…
+fr: Relire les montants de toute la base…
+de: Beträge der ganzen Datenbank lesen…
+es: Leer los importes de toda la base…
+it: Leggi gli importi di tutto l'archivio…
+
+en: Remove the issuer and the amount; nothing will be suggested any more for this document
+fr: Retire l'émetteur et le montant ; plus rien ne sera proposé pour ce document
+de: Entfernt Aussteller und Betrag; für dieses Dokument wird nichts mehr vorgeschlagen
+es: Quita el emisor y el importe; ya no se propondrá nada para este documento
+it: Rimuove l'emittente e l'importo; per questo documento non verrà più proposto nulla
+
+en: Show in the list
+fr: Afficher dans la liste
+de: In der Liste anzeigen
+es: Mostrar en la lista
+it: Mostra nell'elenco
+
+en: Show the detail by issuer
+fr: Voir le détail par émetteur
+de: Aufteilung nach Aussteller anzeigen
+es: Ver el detalle por emisor
+it: Mostra il dettaglio per emittente
+
+en: Stop suggesting what was found in the text
+fr: Ne plus proposer ce qui a été trouvé dans le texte
+de: Das im Text Gefundene nicht mehr vorschlagen
+es: Dejar de proponer lo encontrado en el texto
+it: Non proporre più ciò che è stato trovato nel testo
+
+en: Tag
+fr: Étiquette
+de: Schlagwort
+es: Etiqueta
+it: Etichetta
+
+en: This amount cannot be read (example: 84,20).
+fr: Ce montant n'est pas lisible (exemple : 84,20).
+de: Dieser Betrag ist nicht lesbar (Beispiel: 84,20).
+es: Este importe no se puede leer (ejemplo: 84,20).
+it: Questo importo non è leggibile (esempio: 84,20).
+
+en: Total
+fr: Total
+de: Summe
+es: Total
+it: Totale
+
+en: Totals
+fr: Totaux
+de: Summen
+es: Totales
+it: Totali
+
+en: Uncheck all
+fr: Tout décocher
+de: Alle abwählen
+es: Desmarcar todo
+it: Deseleziona tutto
+
+en: Who sent this document and how much it costs, for the totals by tag and by year
+fr: Qui a envoyé ce document et combien il coûte, pour les totaux par étiquette et par année
+de: Wer dieses Dokument geschickt hat und was es kostet, für die Summen nach Schlagwort und Jahr
+es: Quién envió este documento y cuánto cuesta, para los totales por etiqueta y por año
+it: Chi ha inviato questo documento e quanto costa, per i totali per etichetta e per anno
+
+en: Who sent this document and how much it costs. The amounts are added up by tag and by year in Totals.
+fr: Qui a envoyé ce document et combien il coûte. Les montants sont additionnés par étiquette et par année dans Totaux.
+de: Wer dieses Dokument geschickt hat und was es kostet. Die Beträge werden in „Summen“ nach Schlagwort und Jahr addiert.
+es: Quién envió este documento y cuánto cuesta. Los importes se suman por etiqueta y por año en Totales.
+it: Chi ha inviato questo documento e quanto costa. Gli importi vengono sommati per etichetta e per anno in Totali.
+
+en: issuer:
+fr: émetteur:
+de: aussteller:
+es: emisor:
+it: emittente:
+
+en: no amount
+fr: sans montant
+de: ohne Betrag
+es: sin importe
+it: senza importo
+
+en: {count} doc.
+fr: {count} doc.
+de: {count} Dok.
+es: {count} doc.
+it: {count} doc.
+
+en: · totals
+fr: · totaux
+de: · Summen
+es: · totales
+it: · totali
+
+en: {count} document(s) without amount
+fr: {count} document(s) sans montant
+de: {count} Dokument(e) ohne Betrag
+es: {count} documento(s) sin importe
+it: {count} documento/i senza importo
+
+en: {count} document(s) without issuer or amount have something in their text. Check the lines to add; the others stay suggested when you open them.
+fr: {count} document(s) sans émetteur ni montant ont quelque chose dans leur texte. Cochez les lignes à ajouter ; les autres restent proposées quand vous les ouvrez.
+de: {count} Dokument(e) ohne Aussteller oder Betrag enthalten etwas in ihrem Text. Markieren Sie die hinzuzufügenden Zeilen; die anderen bleiben beim Öffnen vorgeschlagen.
+es: {count} documento(s) sin emisor ni importe tienen algo en su texto. Marca las líneas que quieras añadir; las demás se seguirán proponiendo al abrirlos.
+it: {count} documento/i senza emittente né importo hanno qualcosa nel testo. Seleziona le righe da aggiungere; le altre restano proposte quando li apri.
