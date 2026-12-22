@@ -75,7 +75,13 @@ impl Store {
                 tag_id TEXT NOT NULL DEFAULT '', collection_id TEXT NOT NULL DEFAULT '',
                 view TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS issuer_aliases(
-                found TEXT PRIMARY KEY, issuer TEXT NOT NULL);",
+                found TEXT PRIMARY KEY, issuer TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS file_origins(
+                path TEXT PRIMARY KEY, document_id TEXT NOT NULL, file TEXT NOT NULL,
+                pages TEXT NOT NULL DEFAULT '[]', hash TEXT NOT NULL,
+                size INTEGER NOT NULL, modified INTEGER NOT NULL,
+                ignored TEXT NOT NULL DEFAULT '',
+                FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE);",
         )?;
         if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name='auto_title'", [], |row| row.get::<_, usize>(0))? == 0 {
             conn.execute("ALTER TABLE documents ADD COLUMN auto_title TEXT NOT NULL DEFAULT ''", [])?;
@@ -551,6 +557,8 @@ impl Store {
     ) -> Result<()> {
         let pages_root = self.root.join("pages");
         let originals = crate::pages::originals_folder(&self.root, &target.id);
+        // Copies des fichiers d'origine : (ancien nom, nouveau), relatifs à `pages`.
+        let mut renamed: Vec<(String, String)> = Vec::new();
         for source in sources {
             for page in &source.pages {
                 let mut page = page.clone();
@@ -584,6 +592,10 @@ impl Store {
                 let to = crate::pages::free_path(&originals, &name);
                 move_file(&file, &to)?;
                 moved.push((file.clone(), to.clone()));
+                if let (Ok(old), Ok(new)) = (file.strip_prefix(&pages_root), to.strip_prefix(&pages_root)) {
+                    let text = |path: &Path| path.to_string_lossy().replace('\\', "/");
+                    renamed.push((text(old), text(new)));
+                }
                 if target.source_pdf.is_none() && source_file.as_ref() == Some(&file) {
                     let name = to.file_name().unwrap_or_default().to_string_lossy();
                     target.source_pdf = Some(format!("{}/{}/{}", target.id, crate::pages::ORIGINALS, name));
@@ -620,6 +632,12 @@ impl Store {
             )?;
         }
         self.save_document(target)?;
+        for (old, new) in &renamed {
+            self.conn.execute(
+                "UPDATE file_origins SET document_id=?1, file=?2 WHERE file=?3",
+                params![target.id, new, old],
+            )?;
+        }
         for source in sources {
             self.conn.execute("DELETE FROM documents WHERE id=?1", [&source.id])?;
         }

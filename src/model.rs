@@ -393,6 +393,16 @@ pub struct AppSettings {
     /// Redresser les pages à l'envers ou couchées au scan et à l'import.
     #[serde(default = "default_auto_orientation")]
     pub auto_orientation: bool,
+    /// Après un import ou un scan, chercher un document ressemblant dans la base.
+    #[serde(default = "enabled")]
+    pub check_similar_on_import: bool,
+    /// Proposer une mise à jour quand un fichier d'origine a changé.
+    #[serde(default = "enabled")]
+    pub watch_originals: bool,
+}
+
+fn enabled() -> bool {
+    true
 }
 
 fn default_auto_orientation() -> bool {
@@ -446,7 +456,7 @@ impl AppSettings {
                         language: None,
                         appearance: None,
                         suggest_similar: true,
-                        auto_orientation: true,
+                        auto_orientation: true, check_similar_on_import: true, watch_originals: true,
                     })
                 })
             })
@@ -467,7 +477,7 @@ impl AppSettings {
                 language: None,
                 appearance: None,
                 suggest_similar: true,
-                auto_orientation: true,
+                auto_orientation: true, check_similar_on_import: true, watch_originals: true,
             });
         settings.data_dir = root.to_path_buf();
         settings

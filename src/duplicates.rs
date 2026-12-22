@@ -339,13 +339,16 @@ pub fn find(
     progress: impl FnMut(usize, usize),
     cancel: &AtomicBool,
 ) -> Vec<Pair> {
-    find_above(documents, same_files, ignored, image, progress, cancel, MIN_SCORE)
+    find_above(documents, same_files, ignored, None, image, progress, cancel, MIN_SCORE)
 }
 
+/// `only` : seules les paires qui citent un de ces documents sont cherchées.
+#[allow(clippy::too_many_arguments)]
 fn find_above(
     documents: &[Document],
     same_files: &[(String, String)],
     ignored: &HashSet<(String, String)>,
+    only: Option<&HashSet<String>>,
     mut image: impl FnMut(&Document) -> Option<Signature>,
     mut progress: impl FnMut(usize, usize),
     cancel: &AtomicBool,
@@ -356,9 +359,12 @@ fn find_above(
     let mut found: HashMap<(usize, usize), Pair> = HashMap::new();
     let ordered = |a: usize, b: usize| if a < b { (a, b) } else { (b, a) };
     let is_ignored = |a: usize, b: usize| ignored.contains(&key(&documents[a].id, &documents[b].id));
+    let concerned = |a: usize, b: usize| {
+        only.is_none_or(|ids| ids.contains(&documents[a].id) || ids.contains(&documents[b].id))
+    };
     for (x, y) in same_files {
         let (Some(&a), Some(&b)) = (index.get(x.as_str()), index.get(y.as_str())) else { continue };
-        if a == b || is_ignored(a, b) {
+        if a == b || is_ignored(a, b) || !concerned(a, b) {
             continue;
         }
         found.insert(ordered(a, b), Pair {
@@ -370,10 +376,14 @@ fn find_above(
     }
     let mut candidates: Vec<(usize, usize, Option<f32>)> = text_candidates(&facts, cancel)
         .into_iter()
+        .filter(|(a, b, _)| concerned(*a, *b))
         .map(|(a, b, s)| (a, b, Some(s)))
         .collect();
     // Documents presque sans texte : comparés par l'image seulement.
-    let few: Vec<usize> = (0..facts.len()).filter(|&i| facts[i].words < FEW_WORDS && facts[i].pages > 0).collect();
+    let mut few: Vec<usize> = (0..facts.len()).filter(|&i| facts[i].words < FEW_WORDS && facts[i].pages > 0).collect();
+    if !few.iter().any(|&i| concerned(i, i)) {
+        few.clear();
+    }
     let mut wanted: Vec<usize> = candidates.iter().flat_map(|(a, b, _)| [*a, *b]).chain(few.iter().copied()).collect();
     wanted.sort_unstable();
     wanted.dedup();
@@ -395,6 +405,9 @@ fn find_above(
             return Vec::new();
         }
         for &b in &few[i + 1..] {
+            if !concerned(a, b) {
+                continue;
+            }
             if let (Some(x), Some(y)) = (images.get(&a), images.get(&b)) {
                 if image_similarity(x, y) >= SAME_IMAGE {
                     candidates.push((a, b, None));
@@ -481,16 +494,7 @@ pub fn search(root: PathBuf, documents: Vec<Document>, events: Sender<Event>, ca
         &documents,
         &same_files,
         &ignored,
-        |doc| {
-            let page = doc.pages.first()?;
-            let stamp = image_stamp(&root, page)?;
-            if let Some(signature) = store.cached_image_signature(&page.id, &stamp) {
-                return Some(signature);
-            }
-            let signature = first_page_signature(&root, doc)?;
-            let _ = store.save_image_signature(&page.id, &stamp, &signature);
-            Some(signature)
-        },
+        |doc| cached_signature(&store, doc),
         |done, total| {
             let _ = progress_events.send(Event::Progress { done, total });
         },
@@ -498,6 +502,41 @@ pub fn search(root: PathBuf, documents: Vec<Document>, events: Sender<Event>, ca
     );
     report.cancelled = cancel.load(Ordering::Relaxed);
     let _ = events.send(Event::Done(report));
+}
+
+/// Aperçu de la première page, gardé en cache dans la base.
+fn cached_signature(store: &crate::store::Store, doc: &Document) -> Option<Signature> {
+    let page = doc.pages.first()?;
+    let stamp = image_stamp(&store.root, page)?;
+    if let Some(signature) = store.cached_image_signature(&page.id, &stamp) {
+        return Some(signature);
+    }
+    let signature = first_page_signature(&store.root, doc)?;
+    let _ = store.save_image_signature(&page.id, &stamp, &signature);
+    Some(signature)
+}
+
+/// Après un import ou un scan : documents déjà dans la base qui ressemblent aux
+/// nouveaux (`new`). Les fichiers identiques à un document existant sont laissés
+/// de côté : ils ont déjà été signalés avant l'import. `versions` : nouvelles
+/// versions importées à part exprès (fichier, document de l'ancienne version).
+pub fn similar_to_new(
+    store: &crate::store::Store,
+    documents: &[Document],
+    new: &HashSet<String>,
+    versions: &[(PathBuf, String)],
+) -> anyhow::Result<Vec<Pair>> {
+    store.index_fingerprints()?;
+    let same_files = store.same_file_documents()?;
+    let mut ignored = store.ignored_duplicates()?;
+    ignored.extend(same_files.iter().filter(|(a, b)| new.contains(a) != new.contains(b)).map(|(a, b)| key(a, b)));
+    if !versions.is_empty() {
+        for origin in store.origins()?.iter().filter(|origin| new.contains(&origin.document_id)) {
+            ignored.extend(versions.iter().filter(|(path, _)| *path == origin.path).map(|(_, old)| key(old, &origin.document_id)));
+        }
+    }
+    let cancel = AtomicBool::new(false);
+    Ok(find_above(documents, &same_files, &ignored, Some(new), |doc| cached_signature(store, doc), |_, _| {}, &cancel, MIN_SCORE))
 }
 
 /// Ce qui change quand l'image affichée change : fichier (date, taille),
@@ -561,6 +600,24 @@ mod tests {
         // Paire écartée par l'utilisateur : plus proposée.
         let ignored = HashSet::from([key("scan", "pdf")]);
         assert!(run(&docs, &ignored).is_empty());
+    }
+
+    #[test]
+    fn a_l_import_seuls_les_nouveaux_sont_compares() {
+        let mut documents = base();
+        let (mut a, mut b) = (documents[0].clone(), documents[0].clone());
+        a.id = "copie-a".into();
+        b.id = "copie-b".into();
+        documents.extend([a, b]);
+        let folder = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(folder.path().to_path_buf()).unwrap();
+        for doc in &documents {
+            store.save_document(doc).unwrap();
+        }
+        let new = HashSet::from(["copie-b".to_string()]);
+        let pairs = similar_to_new(&store, &documents, &new, &[]).unwrap();
+        assert_eq!(pairs.len(), 2);
+        assert!(pairs.iter().all(|p| p.first == "copie-b" || p.second == "copie-b"));
     }
 
     #[test]
@@ -638,7 +695,7 @@ mod tests {
         let docs = store.documents().unwrap();
         let started = std::time::Instant::now();
         let folder = PathBuf::from(std::env::var("PAPIER_DOUBLONS_BASE").unwrap());
-        let pairs = find_above(&docs, &store.same_file_documents().unwrap(), &HashSet::new(), |d| first_page_signature(&folder, d).or_else(|| thumb_signature(&folder, d)), |_, _| {}, &AtomicBool::new(false), 0.5);
+        let pairs = find_above(&docs, &store.same_file_documents().unwrap(), &HashSet::new(), None, |d| first_page_signature(&folder, d).or_else(|| thumb_signature(&folder, d)), |_, _| {}, &AtomicBool::new(false), 0.5);
         println!("{} documents, {} paires ≥ 0,5 en {:?}", docs.len(), pairs.len(), started.elapsed());
         let title = |id: &str| docs.iter().find(|d| d.id == id).map(|d| format!("{} ({} p., {:?})", d.title, d.pages.len(), d.document_date())).unwrap_or_default();
         for pair in &pairs {

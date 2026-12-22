@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.23.0](https://github.com/erwanyves/papier/releases/tag/v0.23.0) – 2026-12-22
+
+Duplicates and changed originals: after each import or scan, Papier checks whether a similar document (same paper scanned twice, for example) is already in the database and shows the two side by side: delete one, keep both, or decide later (can be turned off in Preferences › Duplicates). Papier now also remembers where each imported file came from: if that file still exists and has changed, a banner proposes to update the document. The pages of that file are replaced in place; title, tags, collections, deadline and pages added from elsewhere stay. You can also import the new version separately or ignore it. Importing again a file that has changed offers the same choice. For documents already in the database, Preferences › Original files › “Find the original files in a folder…” finds their files by content.
+
 ## [0.22.0](https://github.com/erwanyves/papier/releases/tag/v0.22.0) – 2026-12-20
 
 Issuer, amount and totals: when you open a bill, Papier suggests the issuer and the amount found in its text (“Found in the text: EDF · €84.20”, add in one click, correct or ignore); nothing is added without you, and a corrected issuer is remembered. The issuer and amount show in the document header and in the list, and can be set by hand with “+ Amount” or Actions › Issuer and amount…. A new “· totals” link under MY DOCUMENTS opens the Totals window: tags (or issuers) by year, detail by issuer, the documents of each amount, the documents still without amount, “Show in the list”, and an export to a spreadsheet (CSV). “Read the amounts of the whole base…” fills in the documents already filed after you check them. New searches: issuer:edf, amount>100, amount:50..100.

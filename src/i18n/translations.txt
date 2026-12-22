@@ -6779,3 +6779,215 @@ fr: {count} document(s) sans émetteur ni montant ont quelque chose dans leur te
 de: {count} Dokument(e) ohne Aussteller oder Betrag enthalten etwas in ihrem Text. Markieren Sie die hinzuzufügenden Zeilen; die anderen bleiben beim Öffnen vorgeschlagen.
 es: {count} documento(s) sin emisor ni importe tienen algo en su texto. Marca las líneas que quieras añadir; las demás se seguirán proponiendo al abrirlos.
 it: {count} documento/i senza emittente né importo hanno qualcosa nel testo. Seleziona le righe da aggiungere; le altre restano proposte quando li apri.
+
+# 0.23.0 : doublons à l'import et fichiers d'origine modifiés
+
+en: Pages were added to or removed from this document since the import: Papier cannot tell which ones to replace. Import the new version as a separate document.
+fr: Des pages ont été ajoutées à ce document ou retirées depuis l'import : Papier ne peut pas savoir lesquelles remplacer. Importez la nouvelle version comme un document à part.
+de: Seit dem Import wurden Seiten zu diesem Dokument hinzugefügt oder daraus entfernt: Papier kann nicht wissen, welche zu ersetzen sind. Importieren Sie die neue Version als eigenes Dokument.
+es: Se han añadido o quitado páginas de este documento desde la importación: Papier no puede saber cuáles reemplazar. Importa la nueva versión como documento aparte.
+it: Dall'importazione sono state aggiunte o tolte pagine da questo documento: Papier non può sapere quali sostituire. Importa la nuova versione come documento separato.
+
+en: File not found: {file}
+fr: Fichier introuvable : {file}
+de: Datei nicht gefunden: {file}
+es: Archivo no encontrado: {file}
+it: File non trovato: {file}
+
+en: The import looks like a document already in the database: see Preferences › Duplicates.
+fr: L'import ressemble à un document déjà dans la base : voir Préférences › Doublons.
+de: Der Import ähnelt einem Dokument, das schon in der Datenbank ist: siehe Einstellungen › Duplikate.
+es: La importación se parece a un documento que ya está en la base: ver Preferencias › Duplicados.
+it: L'importazione somiglia a un documento già nell'archivio: vedi Preferenze › Duplicati.
+
+en: Some of the documents just added look like documents already in the database.
+fr: Certains des documents qui viennent d'être ajoutés ressemblent à des documents déjà dans la base.
+de: Einige der gerade hinzugefügten Dokumente ähneln Dokumenten, die schon in der Datenbank sind.
+es: Algunos de los documentos recién añadidos se parecen a documentos que ya están en la base.
+it: Alcuni dei documenti appena aggiunti somigliano a documenti già nell'archivio.
+
+en: The document just added looks like one already in the database.
+fr: Le document qui vient d'être ajouté ressemble à un document déjà dans la base.
+de: Das gerade hinzugefügte Dokument ähnelt einem, das schon in der Datenbank ist.
+es: El documento recién añadido se parece a uno que ya está en la base.
+it: Il documento appena aggiunto somiglia a uno già nell'archivio.
+
+en: Just added
+fr: Vient d'être ajouté
+de: Gerade hinzugefügt
+es: Recién añadido
+it: Appena aggiunto
+
+en: No original file has changed since its import.
+fr: Aucun fichier d'origine n'a changé depuis son import.
+de: Keine Originaldatei hat sich seit ihrem Import geändert.
+es: Ningún archivo original ha cambiado desde su importación.
+it: Nessun file originale è cambiato dalla sua importazione.
+
+en: {count} original file(s) changed since the import: see the banner at the top of the window.
+fr: {count} fichier(s) d'origine modifié(s) depuis l'import : voir le bandeau en haut de la fenêtre.
+de: {count} Originaldatei(en) seit dem Import geändert: siehe das Banner oben im Fenster.
+es: {count} archivo(s) original(es) modificado(s) desde la importación: ver el aviso en la parte superior de la ventana.
+it: {count} file originale/i modificato/i dall'importazione: vedi l'avviso in cima alla finestra.
+
+en: {count} document(s) updated from the original file.
+fr: {count} document(s) mis à jour depuis le fichier d'origine.
+de: {count} Dokument(e) aus der Originaldatei aktualisiert.
+es: {count} documento(s) actualizado(s) desde el archivo original.
+it: {count} documento/i aggiornato/i dal file originale.
+
+en: Update cancelled.
+fr: Mise à jour annulée.
+de: Aktualisierung abgebrochen.
+es: Actualización cancelada.
+it: Aggiornamento annullato.
+
+en: Folder that contains your original files
+fr: Dossier qui contient vos fichiers d'origine
+de: Ordner mit Ihren Originaldateien
+es: Carpeta que contiene tus archivos originales
+it: Cartella che contiene i tuoi file originali
+
+en: {examined} file(s) examined, {linked} original file(s) found.
+fr: {examined} fichier(s) examiné(s), {linked} fichier(s) d'origine retrouvé(s).
+de: {examined} Datei(en) geprüft, {linked} Originaldatei(en) gefunden.
+es: {examined} archivo(s) examinado(s), {linked} archivo(s) original(es) encontrado(s).
+it: {examined} file esaminato/i, {linked} file originale/i trovato/i.
+
+en: {count} files changed since their import
+fr: {count} fichiers modifiés depuis leur import
+de: {count} Dateien seit ihrem Import geändert
+es: {count} archivos modificados desde su importación
+it: {count} file modificati dalla loro importazione
+
+en: File changed since its import
+fr: Fichier modifié depuis son import
+de: Datei seit ihrem Import geändert
+es: Archivo modificado desde su importación
+it: File modificato dalla sua importazione
+
+en: Update the existing documents
+fr: Mettre à jour les documents existants
+de: Vorhandene Dokumente aktualisieren
+es: Actualizar los documentos existentes
+it: Aggiorna i documenti esistenti
+
+en: Update the existing document
+fr: Mettre à jour le document existant
+de: Vorhandenes Dokument aktualisieren
+es: Actualizar el documento existente
+it: Aggiorna il documento esistente
+
+en: Import separately
+fr: Importer à part
+de: Separat importieren
+es: Importar aparte
+it: Importa a parte
+
+en: Keep the previous version as it is and import the new one next to it
+fr: Garder l'ancienne version telle quelle et importer la nouvelle à côté
+de: Die alte Version unverändert lassen und die neue daneben importieren
+es: Conservar la versión anterior tal cual e importar la nueva al lado
+it: Mantieni la versione precedente così com'è e importa la nuova accanto
+
+en: “{title}” · modified on {date}
+fr: « {title} » · modifié le {date}
+de: „{title}“ · geändert am {date}
+es: «{title}» · modificado el {date}
+it: «{title}» · modificato il {date}
+
+en: Updating replaces the pages that came from this file, and the copy kept by Papier. The title, tags, collections, deadline and the pages added from elsewhere stay. Corrections made to the replaced pages (rotation, crop, text) are lost.
+fr: La mise à jour remplace les pages venues de ce fichier et la copie gardée par Papier. Le titre, les étiquettes, les collections, l'échéance et les pages ajoutées d'ailleurs restent. Les corrections faites sur les pages remplacées (rotation, recadrage, texte) sont perdues.
+de: Die Aktualisierung ersetzt die Seiten aus dieser Datei und die von Papier aufbewahrte Kopie. Titel, Etiketten, Sammlungen, Frist und anderweitig hinzugefügte Seiten bleiben. Korrekturen an den ersetzten Seiten (Drehung, Zuschnitt, Text) gehen verloren.
+es: La actualización reemplaza las páginas procedentes de este archivo y la copia guardada por Papier. El título, las etiquetas, las colecciones, el vencimiento y las páginas añadidas de otro origen se conservan. Las correcciones hechas en las páginas reemplazadas (rotación, recorte, texto) se pierden.
+it: L'aggiornamento sostituisce le pagine provenienti da questo file e la copia conservata da Papier. Il titolo, le etichette, le raccolte, la scadenza e le pagine aggiunte da altrove restano. Le correzioni fatte sulle pagine sostituite (rotazione, ritaglio, testo) vanno perse.
+
+en: Original files changed since the import ({count})
+fr: Fichiers d'origine modifiés depuis l'import ({count})
+de: Seit dem Import geänderte Originaldateien ({count})
+es: Archivos originales modificados desde la importación ({count})
+it: File originali modificati dall'importazione ({count})
+
+en: Update…
+fr: Mettre à jour…
+de: Aktualisieren…
+es: Actualizar…
+it: Aggiorna…
+
+en: Show the document in Papier
+fr: Afficher le document dans Papier
+de: Dokument in Papier anzeigen
+es: Mostrar el documento en Papier
+it: Mostra il documento in Papier
+
+en: Ignore this version
+fr: Ignorer cette version
+de: Diese Version ignorieren
+es: Ignorar esta versión
+it: Ignora questa versione
+
+en: Proposed again only if the file changes once more
+fr: Reproposé seulement si le fichier change encore
+de: Wird nur wieder vorgeschlagen, wenn sich die Datei erneut ändert
+es: Se propondrá de nuevo solo si el archivo vuelve a cambiar
+it: Riproposto solo se il file cambia ancora
+
+en: Update from the original file
+fr: Mettre à jour depuis le fichier d'origine
+de: Aus der Originaldatei aktualisieren
+es: Actualizar desde el archivo original
+it: Aggiorna dal file originale
+
+en: View the new version
+fr: Voir la nouvelle version
+de: Neue Version ansehen
+es: Ver la nueva versión
+it: Vedi la nuova versione
+
+en: Opens the file in its usual application
+fr: Ouvre le fichier dans son application habituelle
+de: Öffnet die Datei in ihrer üblichen Anwendung
+es: Abre el archivo en su aplicación habitual
+it: Apre il file nella sua applicazione abituale
+
+en: Update the document
+fr: Mettre à jour le document
+de: Dokument aktualisieren
+es: Actualizar el documento
+it: Aggiorna il documento
+
+en: After each import or scan, check whether a similar document is already in the database
+fr: Après chaque import ou scan, vérifier si un document ressemblant est déjà dans la base
+de: Nach jedem Import oder Scan prüfen, ob schon ein ähnliches Dokument in der Datenbank ist
+es: Después de cada importación o escaneo, comprobar si ya hay un documento parecido en la base
+it: Dopo ogni importazione o scansione, verificare se un documento simile è già nell'archivio
+
+en: Original files
+fr: Fichiers d'origine
+de: Originaldateien
+es: Archivos originales
+it: File originali
+
+en: Papier remembers where each imported file came from. If that file still exists and has changed, an update of the document is proposed. The original file is only read, never modified.
+fr: Papier retient d'où vient chaque fichier importé. Si ce fichier existe toujours et qu'il a changé, une mise à jour du document est proposée. Le fichier d'origine est seulement lu, jamais modifié.
+de: Papier merkt sich, woher jede importierte Datei stammt. Wenn diese Datei noch existiert und sich geändert hat, wird eine Aktualisierung des Dokuments vorgeschlagen. Die Originaldatei wird nur gelesen, nie verändert.
+es: Papier recuerda de dónde viene cada archivo importado. Si ese archivo sigue existiendo y ha cambiado, se propone actualizar el documento. El archivo original solo se lee, nunca se modifica.
+it: Papier ricorda da dove proviene ogni file importato. Se quel file esiste ancora ed è cambiato, viene proposto un aggiornamento del documento. Il file originale viene solo letto, mai modificato.
+
+en: Propose an update when an original file has changed
+fr: Proposer une mise à jour quand un fichier d'origine a changé
+de: Aktualisierung vorschlagen, wenn sich eine Originaldatei geändert hat
+es: Proponer una actualización cuando un archivo original haya cambiado
+it: Proporre un aggiornamento quando un file originale è cambiato
+
+en: Find the original files in a folder…
+fr: Retrouver les fichiers d'origine dans un dossier…
+de: Originaldateien in einem Ordner suchen…
+es: Buscar los archivos originales en una carpeta…
+it: Trova i file originali in una cartella…
+
+en: For documents imported before version 0.23.0: files identical to those imported are recognized by their content, subfolders included
+fr: Pour les documents importés avant la version 0.23.0 : les fichiers identiques à ceux importés sont reconnus à leur contenu, sous-dossiers compris
+de: Für Dokumente, die vor Version 0.23.0 importiert wurden: Dateien, die mit den importierten identisch sind, werden am Inhalt erkannt, einschließlich Unterordnern
+es: Para los documentos importados antes de la versión 0.23.0: los archivos idénticos a los importados se reconocen por su contenido, subcarpetas incluidas
+it: Per i documenti importati prima della versione 0.23.0: i file identici a quelli importati sono riconosciuti dal contenuto, sottocartelle comprese

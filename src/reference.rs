@@ -55,7 +55,7 @@ const LOCK_REFRESH: Duration = Duration::from_secs(30);
 /// Tolérance sur les dates de fichiers (FAT/exFAT : 2 secondes).
 const MTIME_TOLERANCE_MS: i64 = 2_000;
 /// Tables dont toute modification rend la base « à envoyer ».
-const TRACKED_TABLES: [&str; 12] = [
+const TRACKED_TABLES: [&str; 13] = [
     "documents",
     "pages",
     "tags",
@@ -68,6 +68,7 @@ const TRACKED_TABLES: [&str; 12] = [
     "ignored_duplicates",
     "saved_searches",
     "issuer_aliases",
+    "file_origins",
 ];
 
 fn now_text() -> String {

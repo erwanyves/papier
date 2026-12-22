@@ -135,6 +135,11 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 ### Duplicates
 
 - Preferences › Duplicates looks through the whole database for documents that are probably the same paper (scanned twice, or received as a PDF then scanned), comparing text, numbers, date, page count and the look of the first page. Each pair is shown side by side: delete one after confirmation, keep both, or decide later.
+- The same check runs after each import or scan, on the new document only (can be turned off).
+
+### Changed originals
+
+- Papier remembers where each imported file came from. If that file still exists and has changed, a banner proposes to update the document: the pages of that file are replaced in place, the title, tags, collections and other pages stay. The new version can also be imported separately or ignored. The original file is only read, never modified.
 
 ### Search
 

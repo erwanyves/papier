@@ -164,8 +164,9 @@ pub fn free_path(folder: &Path, name: &std::ffi::OsStr) -> PathBuf {
 /// Conserve dans la base une copie à l'identique de chaque fichier importé (PDF,
 /// bureautique, texte, image), sous son nom d'origine, dans
 /// `pages/<id>/originaux`. Le premier PDF ou fichier bureautique reste aussi la
-/// référence de « Ouvrir le fichier original ».
-fn keep_original(root: &Path, path: &Path, document: &mut crate::model::Document) -> Result<()> {
+/// référence de « Ouvrir le fichier original ». Renvoie la copie, relative au
+/// dossier `pages`.
+fn keep_original(root: &Path, path: &Path, document: &mut crate::model::Document) -> Result<String> {
     let folder = originals_folder(root, &document.id);
     std::fs::create_dir_all(&folder)?;
     let name = path.file_name().context(crate::t!("Invalid file name"))?;
@@ -175,11 +176,25 @@ fn keep_original(root: &Path, path: &Path, document: &mut crate::model::Document
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    let file = target.file_name().unwrap_or_default().to_string_lossy();
+    let relative = format!("{}/{}/{}", document.id, ORIGINALS, file);
     if document.source_pdf.is_none() && (is_pdf || crate::office::is_office(path)) {
-        let file = target.file_name().unwrap_or_default().to_string_lossy();
-        document.source_pdf = Some(format!("{}/{}/{}", document.id, ORIGINALS, file));
+        document.source_pdf = Some(relative.clone());
     }
-    Ok(())
+    Ok(relative)
+}
+
+/// Nombre de pages qu'un fichier donne à l'import.
+pub fn page_total(path: &Path) -> Result<usize> {
+    let is_pdf = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    if is_pdf {
+        let pdf = hayro_syntax::Pdf::new(Arc::new(std::fs::read(path)?)).map_err(|e| anyhow::anyhow!("{:?}", e))?;
+        Ok(pdf.pages().len())
+    } else if crate::office::is_office(path) {
+        Ok(rasters_for(path)?.len())
+    } else {
+        Ok(1)
+    }
 }
 
 /// Fichiers d'origine conservés pour un document : l'ancien `document-original.*`
@@ -478,7 +493,21 @@ fn add_page(
 /// Ajoute toutes les pages d'un fichier au document, une à une, en signalant la
 /// progression. Les PDF sont rendus page par page (pas tout le fichier d'abord),
 /// pour que la barre avance dès la première page et limiter la mémoire.
-/// Renvoie `false` si l'import a été annulé.
+/// Renvoie `false` si l'import a été annulé, et la copie conservée du fichier.
+pub fn append_file(
+    path: &Path,
+    root: &Path,
+    document: &mut crate::model::Document,
+    language: crate::model::OcrLanguage,
+    position: (usize, usize),
+    progress: ProgressFn,
+) -> Result<(bool, Option<String>)> {
+    let mut kept = None;
+    let finished = append_one(path, root, document, language, position, progress, &mut (0, 0), &mut kept)?;
+    Ok((finished, kept))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn append_one(
     path: &Path,
     root: &Path,
@@ -487,6 +516,7 @@ fn append_one(
     (file, files): (usize, usize),
     progress: ProgressFn,
     counts: &mut (usize, usize),
+    kept: &mut Option<String>,
 ) -> Result<bool> {
     let mut state = ImportProgress {
         file,
@@ -517,7 +547,7 @@ fn append_one(
         state.pages = total;
         let _ = progress(&state);
         let texts = pdf_text_safe(path);
-        keep_original(root, path, document)?;
+        *kept = Some(keep_original(root, path, document)?);
         for index in 0..total {
             state.page = index;
             state.step = ImportStep::Rendering;
@@ -539,7 +569,7 @@ fn append_one(
             }
         }
         let rasters = rasters_for(path)?;
-        keep_original(root, path, document)?;
+        *kept = Some(keep_original(root, path, document)?);
         state.pages = rasters.len();
         for (index, raster) in rasters.into_iter().enumerate() {
             state.page = index;
@@ -555,6 +585,26 @@ fn append_one(
     Ok(true)
 }
 
+/// Retient d'où vient un fichier importé (voir `origins`). Un échec ici ne fait
+/// pas échouer l'import : le document ne sera simplement pas suivi.
+fn remember_origin(
+    store: &crate::store::Store,
+    document: &crate::model::Document,
+    path: &Path,
+    stat: Option<(i64, i64)>,
+    range: std::ops::Range<usize>,
+    kept: Option<String>,
+) {
+    let (Some(stat), Some(kept)) = (stat, kept) else { return };
+    let pages: Vec<String> = document.pages[range].iter().map(|page| page.id.clone()).collect();
+    if pages.is_empty() {
+        return;
+    }
+    if let Err(error) = store.record_origin(&document.id, path, &kept, &pages, stat) {
+        eprintln!("emplacement d'origine : {error:#}");
+    }
+}
+
 /// Comme `append_files`, avec suivi de progression et annulation possible.
 /// Renvoie (pages reconnues par OCR, OCR à reprendre, annulé).
 pub fn append_files_with_progress(
@@ -568,14 +618,21 @@ pub fn append_files_with_progress(
     let store = Store::open(root.to_path_buf())?;
     let mut counts = (0, 0);
     let mut cancelled = false;
+    let mut imported = Vec::new();
     for (index, path) in paths.iter().enumerate() {
-        if !append_one(path, root, document, language, (index + 1, paths.len()), progress, &mut counts)? {
+        let (stat, first, mut kept) = (crate::origins::stat(path), document.pages.len(), None);
+        let finished = append_one(path, root, document, language, (index + 1, paths.len()), progress, &mut counts, &mut kept)?;
+        imported.push((path, stat, first..document.pages.len(), kept));
+        if !finished {
             cancelled = true;
             break;
         }
     }
     document.modified_at = chrono::Utc::now();
     store.save_document(document)?;
+    for (path, stat, range, kept) in imported {
+        remember_origin(&store, document, path, stat, range, kept);
+    }
     Ok((counts.0, counts.1, cancelled))
 }
 
@@ -649,10 +706,12 @@ pub fn import_files_with_progress(
             .and_then(|s| s.to_str())
             .unwrap_or(crate::t!("Imported document"));
         let mut document = Document::new(title.clone().unwrap_or_else(|| name.to_string()));
-        let finished = append_one(path, root, &mut document, language, (index + 1, paths.len()), progress, &mut counts)?;
+        let (stat, mut kept) = (crate::origins::stat(path), None);
+        let finished = append_one(path, root, &mut document, language, (index + 1, paths.len()), progress, &mut counts, &mut kept)?;
         if finished || !document.pages.is_empty() {
             document.modified_at = chrono::Utc::now();
             store.save_document(&document)?;
+            remember_origin(&store, &document, path, stat, 0..document.pages.len(), kept);
             created.push(document);
         }
         if !finished {

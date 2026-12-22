@@ -9,6 +9,7 @@ pub mod lecture;
 pub mod model;
 pub mod office;
 pub mod orientation;
+pub mod origins;
 pub mod ocr_reread;
 pub mod pages;
 pub mod paperwork_import;

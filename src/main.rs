@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{amounts, dates, duplicates, retention, i18n, model, office, ocr_reread, orientation, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{amounts, dates, duplicates, retention, i18n, model, office, ocr_reread, orientation, origins, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -65,6 +65,42 @@ pub struct DuplicateChoice {
     /// Ajout de pages au document affiché (sinon : nouveaux documents).
     pub append: bool,
     pub duplicates: Vec<papier::fingerprint::Duplicate>,
+    /// Déjà importés depuis cet emplacement, mais modifiés depuis : traités
+    /// d'abord (mise à jour du document, ou import à part).
+    pub changed: Vec<papier::origins::Changed>,
+}
+
+/// Fichiers d'origine modifiés depuis leur import (voir `origins`).
+#[derive(Default)]
+pub struct Originals {
+    pub changed: Vec<papier::origins::Changed>,
+    /// Bandeau fermé (×) jusqu'au prochain lancement ou à la vérification
+    /// demandée dans les Préférences.
+    pub banner_closed: bool,
+    /// Vérification en cours ; `manual` : demandée dans les Préférences.
+    pub checking: bool,
+    manual: bool,
+    checked_at: Option<std::time::Instant>,
+    /// La fenêtre était au premier plan à l'image précédente.
+    focused: bool,
+    /// Mise à jour qui attend la confirmation.
+    pub confirm: Option<papier::origins::Changed>,
+    /// Recherche des fichiers d'origine dans un dossier en cours.
+    pub linking: bool,
+    /// Fichiers à importer une fois les mises à jour terminées.
+    pending_import: Option<(Vec<PathBuf>, bool)>,
+    /// Nouvelles versions importées à part : (fichier, ancien document).
+    versions: Vec<(PathBuf, String)>,
+    updated: usize,
+    last_updated: Option<String>,
+    errors: Vec<String>,
+}
+
+/// Réponse à la fenêtre « fichier modifié depuis son import ».
+pub enum ChangedAction {
+    Update,
+    ImportSeparately,
+    Cancel,
 }
 
 /// Fenêtre « Peut être jeté » : document affiché et bilan. Rien n'est
@@ -99,6 +135,9 @@ pub struct DuplicateSearch {
     /// Donner au document gardé les étiquettes et collections de l'autre.
     pub transfer: bool,
     pub summary: Option<String>,
+    /// Vérification après un import : documents qui viennent d'arriver (vide :
+    /// recherche dans toute la base).
+    pub imported: HashSet<String>,
     /// Bilan de ce qui a été fait pendant cette recherche.
     pub deleted: usize,
     pub ignored: usize,
@@ -116,6 +155,7 @@ impl Default for DuplicateSearch {
             confirm: None,
             transfer: true,
             summary: None,
+            imported: HashSet::new(),
             deleted: 0,
             ignored: 0,
         }
@@ -140,7 +180,15 @@ enum Event {
         files: Vec<PathBuf>,
         append: bool,
         duplicates: Vec<papier::fingerprint::Duplicate>,
+        changed: Vec<papier::origins::Changed>,
     },
+    /// Documents ressemblant à ceux qui viennent d'être importés.
+    SimilarFound { imported: HashSet<String>, pairs: Vec<duplicates::Pair> },
+    OriginalsChecked(Result<Vec<papier::origins::Changed>, String>),
+    /// Nouvelle version d'un fichier d'origine lue (`None` : annulé).
+    OriginalRead(Box<papier::origins::Changed>, Result<Option<papier::origins::Update>, String>),
+    OriginalsUpdated,
+    OriginalsLinked(Result<(usize, usize), String>),
     /// Avancement d'un import (fichier, page, étape).
     ImportProgress(pages::ImportProgress),
     Appended {
@@ -333,6 +381,11 @@ pub struct Papier {
     pub tag_suggestions: HashMap<String, Vec<papier::suggest::Suggestion>>,
     /// Proposer aussi les étiquettes des documents ressemblants.
     pub suggest_similar: bool,
+    /// Après un import ou un scan, chercher un document ressemblant.
+    pub check_similar_on_import: bool,
+    /// Proposer une mise à jour quand un fichier d'origine a changé.
+    pub watch_originals: bool,
+    pub originals: Originals,
     /// Fenêtre « Règles d'étiquetage ».
     pub rules_window: bool,
     /// Nouvelle règle en cours de saisie : texte et étiquette choisie.
@@ -735,6 +788,9 @@ impl Papier {
             tag_rules,
             tag_suggestions: HashMap::new(),
             suggest_similar: settings.suggest_similar,
+            check_similar_on_import: settings.check_similar_on_import,
+            watch_originals: settings.watch_originals,
+            originals: Originals::default(),
             rules_window: false,
             rule_draft: String::new(),
             rule_draft_tag: None,
@@ -939,6 +995,8 @@ impl Papier {
             },
             tesseract_skipped_version: self.tesseract_skipped_version.clone(),
             suggest_similar: self.suggest_similar,
+            check_similar_on_import: self.check_similar_on_import,
+            watch_originals: self.watch_originals,
             auto_orientation: platform::auto_orientation(),
         }
         .save();
@@ -1311,6 +1369,7 @@ impl Papier {
         search.pages = [0, 0];
         search.confirm = None;
         search.summary = None;
+        search.imported.clear();
         search.deleted = 0;
         search.ignored = 0;
         if self.documents.len() < 2 {
@@ -1377,10 +1436,15 @@ impl Papier {
     }
 
     /// Paire suivante (la paire affichée reste dans la liste : « Plus tard »).
-    pub fn next_duplicate(&mut self, step: isize) {
+    pub fn next_duplicate(&mut self, step: isize, later: bool) {
         let search = &mut self.duplicates;
         let count = search.pairs.len();
         if count == 0 {
+            return;
+        }
+        // Après un import, « Décider plus tard » sur la dernière paire ferme la fenêtre.
+        if later && !search.imported.is_empty() && search.index + 1 == count {
+            search.modal = false;
             return;
         }
         search.index = (search.index as isize + step).rem_euclid(count as isize) as usize;
@@ -1404,6 +1468,286 @@ impl Papier {
         }
         search.pages = [0, 0];
         search.confirm = None;
+        self.close_reviewed_import();
+    }
+
+    /// Vérification après un import : tout est vu, la fenêtre se ferme.
+    fn close_reviewed_import(&mut self) {
+        if self.duplicates.pairs.is_empty() && !self.duplicates.imported.is_empty() {
+            self.duplicates.modal = false;
+        }
+    }
+
+    /// Après un import ou un scan : cherche en arrière-plan si un document déjà
+    /// dans la base ressemble aux nouveaux.
+    fn check_similar(&mut self, ids: &[String]) {
+        let versions = std::mem::take(&mut self.originals.versions);
+        if !self.check_similar_on_import || ids.is_empty() || self.documents.len() < 2 {
+            return;
+        }
+        let imported: HashSet<String> = ids.iter().cloned().collect();
+        let documents = self.documents.clone();
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let repaint = self.egui_context.clone();
+        std::thread::spawn(move || {
+            let pairs = papier::store::Store::open(root)
+                .and_then(|store| duplicates::similar_to_new(&store, &documents, &imported, &versions))
+                .unwrap_or_else(|error| {
+                    eprintln!("doublons à l'import : {error:#}");
+                    Vec::new()
+                });
+            if !pairs.is_empty() {
+                let _ = tx.send(Event::SimilarFound { imported, pairs });
+                repaint.request_repaint();
+            }
+        });
+    }
+
+    /// Résultat de `check_similar` : la fenêtre des doublons s'ouvre sur ces paires.
+    fn similar_found(&mut self, imported: HashSet<String>, pairs: Vec<duplicates::Pair>) {
+        let known: HashSet<&str> = self.documents.iter().map(|doc| doc.id.as_str()).collect();
+        let mut pairs: Vec<_> = pairs
+            .into_iter()
+            .filter(|pair| known.contains(pair.first.as_str()) && known.contains(pair.second.as_str()))
+            .collect();
+        if pairs.is_empty() {
+            return;
+        }
+        // Le document qui vient d'arriver à gauche.
+        for pair in &mut pairs {
+            if !imported.contains(&pair.first) {
+                std::mem::swap(&mut pair.first, &mut pair.second);
+            }
+        }
+        if self.duplicates.modal || self.duplicates.progress.is_some() {
+            // Une recherche est déjà ouverte : ne pas la remplacer.
+            self.notify(t!("The import looks like a document already in the database: see Preferences › Duplicates."), false);
+            return;
+        }
+        self.duplicates = DuplicateSearch {
+            modal: true,
+            summary: Some(if imported.len() > 1 {
+                t!("Some of the documents just added look like documents already in the database.").to_string()
+            } else {
+                t!("The document just added looks like one already in the database.").to_string()
+            }),
+            pairs,
+            imported,
+            ..DuplicateSearch::default()
+        };
+    }
+
+    /// Cherche en arrière-plan les fichiers d'origine modifiés depuis l'import.
+    pub fn check_originals(&mut self, manual: bool) {
+        if self.originals.checking
+            || self.read_only.is_some()
+            || self.storage_progress.is_some()
+            || !matches!(self.work, Work::Idle)
+            || !matches!(self.closing, Closing::Open)
+        {
+            return;
+        }
+        self.originals.checking = true;
+        self.originals.manual = manual;
+        self.originals.checked_at = Some(std::time::Instant::now());
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let repaint = self.egui_context.clone();
+        std::thread::spawn(move || {
+            let result = papier::store::Store::open(root)
+                .and_then(|store| store.changed_originals())
+                .map_err(|error| format!("{error:#}"));
+            let _ = tx.send(Event::OriginalsChecked(result));
+            repaint.request_repaint();
+        });
+    }
+
+    /// Au lancement, puis quand on revient dans Papier (après avoir modifié un
+    /// fichier dans Word, par exemple), au plus une fois par minute.
+    fn watch_originals_tick(&mut self, ctx: &egui::Context) {
+        let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
+        let back = focused && !self.originals.focused;
+        self.originals.focused = focused;
+        if !self.watch_originals || self.screenshot.is_some() {
+            return;
+        }
+        let due = match self.originals.checked_at {
+            None => true,
+            Some(when) => back && when.elapsed() > std::time::Duration::from_secs(60),
+        };
+        if due {
+            self.check_originals(false);
+        }
+    }
+
+    fn originals_checked(&mut self, result: Result<Vec<papier::origins::Changed>, String>) {
+        self.originals.checking = false;
+        let manual = std::mem::take(&mut self.originals.manual);
+        match result {
+            Ok(changed) => {
+                if manual {
+                    self.originals.banner_closed = false;
+                    self.notify(
+                        if changed.is_empty() {
+                            t!("No original file has changed since its import.").to_string()
+                        } else {
+                            t!("{count} original file(s) changed since the import: see the banner at the top of the window.", count = changed.len())
+                        },
+                        false,
+                    );
+                }
+                self.originals.changed = changed;
+            }
+            Err(error) if manual => self.notify(error, true),
+            Err(error) => eprintln!("originaux : {error}"),
+        }
+    }
+
+    /// « Ignorer cette version ».
+    pub fn ignore_original(&mut self, changed: &papier::origins::Changed) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        match self.store.ignore_version(changed) {
+            Ok(()) => self.originals.changed.retain(|c| c.origin.path != changed.origin.path),
+            Err(error) => self.notify(error.to_string(), true),
+        }
+    }
+
+    /// Importe la nouvelle version comme un document à part.
+    pub fn import_version(&mut self, changed: &papier::origins::Changed) {
+        if self.refuse_in_read_only() || !matches!(self.work, Work::Idle) {
+            return;
+        }
+        self.originals.changed.retain(|c| c.origin.path != changed.origin.path);
+        self.originals.versions.push((changed.origin.path.clone(), changed.origin.document_id.clone()));
+        self.import_now(vec![changed.origin.path.clone()]);
+    }
+
+    /// Relit ces fichiers d'origine et remplace leurs pages dans les documents.
+    /// Faux si rien n'a démarré.
+    pub fn update_originals(&mut self, list: Vec<papier::origins::Changed>) -> bool {
+        if self.refuse_in_read_only() || !matches!(self.work, Work::Idle) || list.is_empty() {
+            return false;
+        }
+        self.work = Work::Importing;
+        self.originals.updated = 0;
+        self.originals.errors.clear();
+        let jobs: Vec<_> = list
+            .into_iter()
+            .filter_map(|changed| {
+                let document = self.documents.iter().find(|doc| doc.id == changed.origin.document_id)?.clone();
+                Some((changed, document))
+            })
+            .collect();
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let language = self.ocr_language;
+        let mut progress = self.import_tracking();
+        std::thread::spawn(move || {
+            let total = jobs.len();
+            for (index, (changed, document)) in jobs.into_iter().enumerate() {
+                let result =
+                    papier::origins::prepare_update(&root, &changed, &document, language, (index + 1, total), &mut progress)
+                        .map_err(|error| format!("{error:#}"));
+                let cancelled = matches!(result, Ok(None));
+                let _ = tx.send(Event::OriginalRead(Box::new(changed), result));
+                if cancelled {
+                    break;
+                }
+            }
+            let _ = tx.send(Event::OriginalsUpdated);
+        });
+        true
+    }
+
+    /// Nouvelle version lue : posée dans le document tel qu'il est maintenant.
+    fn original_read(&mut self, changed: &papier::origins::Changed, result: Result<Option<papier::origins::Update>, String>) {
+        let update = match result {
+            Ok(Some(update)) => update,
+            Ok(None) => return,
+            Err(error) => {
+                self.originals.errors.push(format!("{} : {error}", changed.title));
+                return;
+            }
+        };
+        let id = &changed.origin.document_id;
+        let Some(index) = self.documents.iter().position(|doc| &doc.id == id) else {
+            update.discard(&self.store.root);
+            return;
+        };
+        let mut document = self.documents[index].clone();
+        let old: Vec<String> = document.pages.iter().map(|page| page.id.clone()).collect();
+        let result = self.store.apply_update(&mut document, &update);
+        // Une erreur tardive (nom du fichier) laisse quand même la mise à jour faite.
+        let applied = document.pages.iter().any(|page| !old.contains(&page.id));
+        if let Err(error) = result {
+            self.originals.errors.push(format!("{} : {error:#}", changed.title));
+            if !applied {
+                update.discard(&self.store.root);
+                return;
+            }
+        }
+        for page in old.iter().filter(|page| !document.pages.iter().any(|p| &p.id == *page)) {
+            self.invalidate(page);
+        }
+        if self.selected.as_deref() == Some(id.as_str()) {
+            self.page_index = self.page_index.min(document.pages.len().saturating_sub(1));
+            self.editor = false;
+            self.ocr_view = false;
+        }
+        self.documents[index] = document;
+        self.originals.updated += 1;
+        self.originals.last_updated = Some(id.clone());
+        self.originals.changed.retain(|c| c.origin.path != changed.origin.path);
+    }
+
+    fn originals_updated(&mut self) {
+        self.work = Work::Idle;
+        self.import_progress = None;
+        let cancelled = self.import_cancel.take().is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed));
+        let errors = std::mem::take(&mut self.originals.errors);
+        let updated = self.originals.updated;
+        if let Some(id) = self.originals.last_updated.take().filter(|_| updated == 1) {
+            self.show_document(&id);
+        }
+        let mut message = Vec::new();
+        if updated > 0 {
+            message.push(t!("{count} document(s) updated from the original file.", count = updated));
+        }
+        if cancelled {
+            message.push(t!("Update cancelled.").to_string());
+        }
+        message.extend(errors.first().cloned());
+        if !message.is_empty() {
+            self.notify(message.join(" "), !errors.is_empty());
+        }
+        if let Some((files, append)) = self.originals.pending_import.take().filter(|_| !cancelled) {
+            self.start_import(files, append);
+        }
+    }
+
+    /// Préférences : retrouver dans un dossier les fichiers des documents
+    /// importés avant que leur emplacement soit retenu.
+    pub fn link_originals(&mut self) {
+        if self.refuse_in_read_only() || self.originals.linking {
+            return;
+        }
+        let Some(folder) = rfd::FileDialog::new().set_title(t!("Folder that contains your original files")).pick_folder() else {
+            return;
+        };
+        self.originals.linking = true;
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let repaint = self.egui_context.clone();
+        std::thread::spawn(move || {
+            let result = papier::store::Store::open(root)
+                .and_then(|store| store.link_originals(&[folder]))
+                .map_err(|error| format!("{error:#}"));
+            let _ = tx.send(Event::OriginalsLinked(result));
+            repaint.request_repaint();
+        });
     }
 
     /// « Garder les deux » : la paire n'est plus jamais proposée.
@@ -1508,6 +1852,8 @@ impl Papier {
         self.duplicates.index = if new_index < self.duplicates.pairs.len() { new_index } else { 0 };
         self.duplicates.pages = [0, 0];
         self.duplicates.confirm = None;
+        self.originals.changed.retain(|c| c.origin.document_id != doomed);
+        self.close_reviewed_import();
         self.notify(t!("“{title}” deleted.", title = gone.title), false);
     }
 
@@ -2802,13 +3148,19 @@ impl Papier {
         let repaint = self.egui_context.clone();
         std::thread::spawn(move || {
             // Vérification impossible : l'import se fait normalement.
-            let duplicates = papier::store::Store::open(root)
-                .and_then(|store| store.find_duplicates(&paths))
+            let (duplicates, changed) = papier::store::Store::open(root)
+                .and_then(|store| {
+                    let duplicates = store.find_duplicates(&paths)?;
+                    let mut changed = store.changed_among(&paths)?;
+                    // Nouvelle version déjà importée ailleurs : c'est un doublon.
+                    changed.retain(|c| !duplicates.iter().any(|d| d.path == c.origin.path));
+                    Ok((duplicates, changed))
+                })
                 .unwrap_or_else(|error| {
                     eprintln!("doublons : {error:#}");
-                    Vec::new()
+                    (Vec::new(), Vec::new())
                 });
-            let _ = tx.send(Event::DuplicatesChecked { files: paths, append, duplicates });
+            let _ = tx.send(Event::DuplicatesChecked { files: paths, append, duplicates, changed });
             repaint.request_repaint();
         });
     }
@@ -2838,13 +3190,46 @@ impl Papier {
             }
             DuplicateAction::Cancel => Vec::new(),
         };
+        self.start_import(files, choice.append);
+    }
+
+    fn start_import(&mut self, files: Vec<PathBuf>, append: bool) {
         if files.is_empty() {
             return;
         }
-        if choice.append {
+        if let Some((waiting, _)) = &mut self.originals.pending_import {
+            // Mises à jour en cours : l'import suit.
+            *waiting = files;
+        } else if append {
             self.append_now(files);
         } else {
             self.import_now(files);
+        }
+    }
+
+    /// Réponse pour les fichiers déjà importés mais modifiés depuis. Les autres
+    /// fichiers suivent leur chemin : question des doublons, puis import.
+    pub fn resolve_changed(&mut self, action: ChangedAction) {
+        let Some(mut choice) = self.duplicate_choice.take() else { return };
+        let changed = std::mem::take(&mut choice.changed);
+        match action {
+            ChangedAction::Cancel => return,
+            ChangedAction::ImportSeparately => {
+                self.originals
+                    .versions
+                    .extend(changed.iter().map(|c| (c.origin.path.clone(), c.origin.document_id.clone())));
+            }
+            ChangedAction::Update => {
+                choice.files.retain(|file| !changed.iter().any(|c| same_file(&c.origin.path, file)));
+                if self.update_originals(changed) {
+                    self.originals.pending_import = Some((Vec::new(), choice.append));
+                }
+            }
+        }
+        if choice.duplicates.is_empty() {
+            self.start_import(choice.files, choice.append);
+        } else {
+            self.duplicate_choice = Some(choice);
         }
     }
 
@@ -3843,16 +4228,26 @@ impl Papier {
                         self.import_progress = Some(state);
                     }
                 }
-                Event::DuplicatesChecked { files, append, duplicates } => {
+                Event::DuplicatesChecked { files, append, duplicates, changed } => {
                     self.work = Work::Idle;
-                    if duplicates.is_empty() {
-                        if append {
-                            self.append_now(files);
-                        } else {
-                            self.import_now(files);
-                        }
+                    if duplicates.is_empty() && changed.is_empty() {
+                        self.start_import(files, append);
                     } else {
-                        self.duplicate_choice = Some(DuplicateChoice { files, append, duplicates });
+                        self.duplicate_choice = Some(DuplicateChoice { files, append, duplicates, changed });
+                    }
+                }
+                Event::SimilarFound { imported, pairs } => self.similar_found(imported, pairs),
+                Event::OriginalsChecked(result) => self.originals_checked(result),
+                Event::OriginalRead(changed, result) => self.original_read(&changed, result),
+                Event::OriginalsUpdated => self.originals_updated(),
+                Event::OriginalsLinked(result) => {
+                    self.originals.linking = false;
+                    match result {
+                        Ok((linked, examined)) => self.notify(
+                            t!("{examined} file(s) examined, {linked} original file(s) found.", examined = examined, linked = linked),
+                            false,
+                        ),
+                        Err(error) => self.notify(error, true),
                     }
                 }
                 Event::Imported(result) => {
@@ -3896,6 +4291,7 @@ impl Papier {
                             );
                             // Après le message d'import : celui des règles reste visible.
                             self.suggest_tags(&suggest_ids, false);
+                            self.check_similar(&suggest_ids);
                         }
                         Err(e) => self.notify(e, true),
                     }
@@ -3941,7 +4337,8 @@ impl Papier {
                             self.add_new_to_active_collection(&[id.clone()]);
                             self.scan_modal = false;
                             self.notify(t!("Document scanned and added to your documents."), false);
-                            self.suggest_tags(&[id], false);
+                            self.suggest_tags(std::slice::from_ref(&id), false);
+                            self.check_similar(&[id]);
                             if std::env::args().any(|arg| arg == "--scan-test") {
                                 std::process::exit(0);
                             }
@@ -4172,6 +4569,7 @@ impl eframe::App for Papier {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
         self.thumb_results(ctx);
+        self.watch_originals_tick(ctx);
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
         // Installation de Tesseract pendant que Papier tourne : nouvelle vérification
         // toutes les 5 s tant que les Préférences sont ouvertes ou après le lien de téléchargement.
@@ -4287,6 +4685,11 @@ impl eframe::App for Papier {
             }
         }
     }
+}
+
+/// Deux écritures du même emplacement (casse, chemin relatif).
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 fn real_scan_test() -> eframe::Result {

@@ -578,6 +578,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     update_banner(app, ctx);
     elsewhere_banner(app, ctx);
     deadline_banner(app, ctx);
+    originals_banner(app, ctx);
     // Mode lecture (plein écran) : le document occupe toute la fenêtre.
     let focus = app.fullscreen && !app.editor && !app.ocr_view;
     if !focus {
@@ -632,7 +633,9 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
         advanced_search_window(app, ctx);
     }
     drop_choice(app, ctx);
+    changed_choice(app, ctx);
     duplicate_choice(app, ctx);
+    original_update_window(app, ctx);
     deadline_editor_window(app, ctx);
     totals_window(app, ctx);
     amount_review_window(app, ctx);
@@ -759,10 +762,192 @@ fn drop_choice(app: &mut Papier, ctx: &egui::Context) {
     }
 }
 
+/// Fichiers déjà importés depuis le même emplacement mais modifiés depuis :
+/// mettre à jour le document existant, ou importer à part.
+fn changed_choice(app: &mut Papier, ctx: &egui::Context) {
+    let Some(changed) = app.duplicate_choice.as_ref().map(|choice| choice.changed.clone()).filter(|c| !c.is_empty()) else {
+        return;
+    };
+    let mut open = true;
+    let mut action = None;
+    let title = if changed.len() > 1 {
+        t!("{count} files changed since their import", count = changed.len())
+    } else {
+        t!("File changed since its import").to_string()
+    };
+    dialog(ctx, &title, &mut open, |ui| {
+        egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+            for item in &changed {
+                label(ui, truncate(&item.file_name(), 60), 13.0, colors::text());
+                muted(ui, original_details(item));
+                space(ui, 8.0);
+            }
+        });
+        space(ui, 12.0);
+        let update = if changed.len() > 1 { t!("Update the existing documents") } else { t!("Update the existing document") };
+        if primary(ui, update, true).clicked() {
+            action = Some(crate::ChangedAction::Update);
+        }
+        space(ui, 10.0);
+        ui.horizontal(|ui| {
+            if outline(ui, t!("Import separately"))
+                .on_hover_text(t!("Keep the previous version as it is and import the new one next to it"))
+                .clicked()
+            {
+                action = Some(crate::ChangedAction::ImportSeparately);
+            }
+            if outline(ui, t!("Cancel")).clicked() {
+                action = Some(crate::ChangedAction::Cancel);
+            }
+        });
+        space(ui, 14.0);
+        original_update_notice(ui);
+    });
+    if action.is_none() && !open {
+        action = Some(crate::ChangedAction::Cancel);
+    }
+    if let Some(action) = action {
+        app.resolve_changed(action);
+    }
+}
+
+/// « Contrat » · modifié le 21 décembre 2026
+fn original_details(changed: &crate::origins::Changed) -> String {
+    t!(
+        "“{title}” · modified on {date}",
+        title = truncate(&changed.title, 40),
+        date = crate::model::long_date(changed.modified_at)
+    )
+}
+
+fn original_update_notice(ui: &mut egui::Ui) {
+    muted(ui, t!("Updating replaces the pages that came from this file, and the copy kept by Papier. The title, tags, collections, deadline and the pages added from elsewhere stay. Corrections made to the replaced pages (rotation, crop, text) are lost."));
+}
+
+/// Bandeau : fichiers d'origine modifiés depuis leur import. Fermé (×), il ne
+/// revient qu'au prochain lancement.
+fn originals_banner(app: &mut Papier, ctx: &egui::Context) {
+    if app.originals.banner_closed || app.fullscreen || !app.watch_originals || app.originals.changed.is_empty() {
+        return;
+    }
+    let total = app.originals.changed.len();
+    let rows: Vec<_> = app.originals.changed.iter().take(3).cloned().collect();
+    let idle = matches!(app.work, Work::Idle);
+    let mut close = false;
+    let mut open = None;
+    let mut ignore = None;
+    let mut update = None;
+    egui::TopBottomPanel::top("originals_banner")
+        .frame(Frame::NONE.fill(colors::banner()).inner_margin(Margin::symmetric(26, 8)))
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                label(ui, t!("Original files changed since the import ({count})", count = total), 13.0, colors::text());
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if subtle(ui, "×").on_hover_text(t!("Hide until next launch")).clicked() {
+                        close = true;
+                    }
+                });
+            });
+            for item in &rows {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    label(ui, truncate(&item.file_name(), 36), 12.5, colors::text())
+                        .on_hover_text(item.origin.path.display().to_string());
+                    label(ui, original_details(item), 12.5, colors::muted());
+                    ui.add_enabled_ui(idle, |ui| {
+                        if subtle(ui, t!("Update…")).clicked() {
+                            update = Some(item.clone());
+                        }
+                    });
+                    if subtle(ui, t!("Open")).on_hover_text(t!("Show the document in Papier")).clicked() {
+                        open = Some(item.origin.document_id.clone());
+                    }
+                    if subtle(ui, t!("Ignore this version"))
+                        .on_hover_text(t!("Proposed again only if the file changes once more"))
+                        .clicked()
+                    {
+                        ignore = Some(item.clone());
+                    }
+                });
+            }
+            if total > rows.len() {
+                muted(ui, t!("and {count} more", count = total - rows.len()));
+            }
+        });
+    if let Some(item) = ignore {
+        app.ignore_original(&item);
+    }
+    if let Some(id) = open {
+        app.show_document(&id);
+    }
+    if update.is_some() {
+        app.originals.confirm = update;
+    }
+    if close {
+        app.originals.banner_closed = true;
+    }
+}
+
+/// Confirmation d'une mise à jour depuis le fichier d'origine.
+fn original_update_window(app: &mut Papier, ctx: &egui::Context) {
+    let Some(item) = app.originals.confirm.clone() else {
+        return;
+    };
+    let mut open = true;
+    // Some(true) : mettre à jour ; Some(false) : importer à part.
+    let mut action = None;
+    let mut view = false;
+    dialog(ctx, t!("Update from the original file"), &mut open, |ui| {
+        label(ui, truncate(&item.file_name(), 60), 14.0, colors::text());
+        space(ui, 4.0);
+        muted(ui, original_details(&item));
+        space(ui, 4.0);
+        muted(ui, item.origin.path.display().to_string());
+        space(ui, 10.0);
+        if outline(ui, t!("View the new version"))
+            .on_hover_text(t!("Opens the file in its usual application"))
+            .clicked()
+        {
+            view = true;
+        }
+        space(ui, 18.0);
+        ui.horizontal(|ui| {
+            if primary(ui, t!("Update the document"), true).clicked() {
+                action = Some(true);
+            }
+            if outline(ui, t!("Import separately"))
+                .on_hover_text(t!("Keep the previous version as it is and import the new one next to it"))
+                .clicked()
+            {
+                action = Some(false);
+            }
+        });
+        space(ui, 16.0);
+        original_update_notice(ui);
+    });
+    if view {
+        if let Err(error) = open::that(&item.origin.path) {
+            app.notify(error.to_string(), true);
+        }
+    }
+    match action {
+        Some(true) => {
+            app.originals.confirm = None;
+            app.update_originals(vec![item]);
+        }
+        Some(false) => {
+            app.originals.confirm = None;
+            app.import_version(&item);
+        }
+        None if !open => app.originals.confirm = None,
+        None => {}
+    }
+}
+
 /// Fichiers déjà importés : importer quand même, seulement les nouveaux,
 /// ouvrir le document existant ou annuler.
 fn duplicate_choice(app: &mut Papier, ctx: &egui::Context) {
-    let Some(choice) = app.duplicate_choice.as_ref() else {
+    let Some(choice) = app.duplicate_choice.as_ref().filter(|choice| choice.changed.is_empty()) else {
         return;
     };
     let total = choice.files.len();
@@ -4019,6 +4204,10 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
+            originals_settings(app, ui);
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 16.0);
             heading(ui, t!("Paperwork library"), 17.0);
             space(ui, 10.0);
             muted(ui, t!("Import the pages, the existing text, the PDFs and the tags. The Paperwork folder is never modified."));
@@ -5006,6 +5195,45 @@ fn duplicate_settings(app: &mut Papier, ui: &mut egui::Ui) {
             app.forget_ignored_duplicates();
         }
     });
+    space(ui, 10.0);
+    let mut similar = app.check_similar_on_import;
+    if ui
+        .checkbox(&mut similar, egui::RichText::new(t!("After each import or scan, check whether a similar document is already in the database")).size(12.5))
+        .changed()
+    {
+        app.check_similar_on_import = similar;
+        app.persist_preferences();
+    }
+}
+
+/// Préférences › Fichiers d'origine : suivi des modifications.
+fn originals_settings(app: &mut Papier, ui: &mut egui::Ui) {
+    heading(ui, t!("Original files"), 17.0);
+    space(ui, 10.0);
+    muted(ui, t!("Papier remembers where each imported file came from. If that file still exists and has changed, an update of the document is proposed. The original file is only read, never modified."));
+    space(ui, 10.0);
+    let mut watch = app.watch_originals;
+    if ui
+        .checkbox(&mut watch, egui::RichText::new(t!("Propose an update when an original file has changed")).size(12.5))
+        .changed()
+    {
+        app.watch_originals = watch;
+        app.persist_preferences();
+    }
+    space(ui, 10.0);
+    ui.horizontal_wrapped(|ui| {
+        let checking = app.originals.checking;
+        if primary(ui, if checking { t!("Checking…") } else { t!("Check now") }, app.watch_originals && !checking).clicked() {
+            app.check_originals(true);
+        }
+        let linking = app.originals.linking;
+        if outline(ui, if linking { t!("Searching…") } else { t!("Find the original files in a folder…") })
+            .on_hover_text(t!("For documents imported before version 0.23.0: files identical to those imported are recognized by their content, subfolders included"))
+            .clicked()
+        {
+            app.link_originals();
+        }
+    });
 }
 
 /// Libellé et couleur d'un indice de ressemblance.
@@ -5141,6 +5369,10 @@ fn duplicates_window(app: &mut Papier, ctx: &egui::Context) {
                             )
                             .on_hover_text(&doc.title);
                             space(ui, 4.0);
+                            if app.duplicates.imported.contains(&doc.id) {
+                                pill(ui, t!("Just added"), colors::primary_dark(), true);
+                                space(ui, 4.0);
+                            }
                             let date = doc
                                 .document_date()
                                 .map(naive_long_date)
@@ -5238,8 +5470,8 @@ fn duplicates_window(app: &mut Papier, ctx: &egui::Context) {
     });
     match action.or(footer_action) {
         Some(DuplicateUi::Cancel) => app.cancel_duplicate_search(),
-        Some(DuplicateUi::Step(step)) => app.next_duplicate(step),
-        Some(DuplicateUi::Later) => app.next_duplicate(1),
+        Some(DuplicateUi::Step(step)) => app.next_duplicate(step, false),
+        Some(DuplicateUi::Later) => app.next_duplicate(1, true),
         Some(DuplicateUi::Page(side, page)) => app.duplicates.pages[side] = page,
         Some(DuplicateUi::Confirm(id)) => app.duplicates.confirm = id,
         Some(DuplicateUi::Delete(doomed, kept)) => app.delete_duplicate(&doomed, &kept),
