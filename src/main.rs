@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{amounts, dates, duplicates, retention, i18n, model, office, ocr_reread, orientation, origins, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{amounts, dates, duplicates, retention, i18n, model, nas, office, ocr_reread, orientation, origins, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -169,6 +169,66 @@ pub enum DuplicateAction {
     Cancel,
 }
 
+/// Formulaire de connexion au NAS (Préférences). Le mot de passe n'y reste que
+/// le temps de la saisie.
+#[derive(Default)]
+pub struct NasDraft {
+    pub address: String,
+    pub folder: String,
+    pub user: String,
+    pub password: String,
+    pub show_password: bool,
+    /// Un mot de passe est déjà mémorisé : champ vide = le garder.
+    pub known: bool,
+    pub connecting: bool,
+    pub error: Option<String>,
+}
+
+/// Sauvegarde sur NAS : seconde copie de la base, en plus du lieu de référence.
+pub struct NasBackup {
+    worker: Option<reference::Worker>,
+    pub folder: Option<PathBuf>,
+    pub connection: Option<nas::Connection>,
+    pub status: reference::Status,
+    /// Sauvegardes datées : dernier résultat, demande à la main, réglages.
+    pub backup: Option<reference::BackupReport>,
+    pub backup_asked: bool,
+    pub backup_active: bool,
+    pub backup_keep: u32,
+    pub error: Option<String>,
+    pub recover_confirm: bool,
+    pub trash_confirm: Option<(usize, u64)>,
+    pub draft: Option<NasDraft>,
+}
+
+/// Ce qu'un fil de synchronisation a signalé depuis la dernière lecture.
+#[derive(Default)]
+struct WorkerNews {
+    latest: Option<reference::Status>,
+    finished: bool,
+    backups: Vec<reference::BackupReport>,
+    elsewhere: Option<reference::Presence>,
+}
+
+fn worker_news(worker: &Option<reference::Worker>) -> WorkerNews {
+    let mut news = WorkerNews::default();
+    let Some(worker) = worker else { return news };
+    loop {
+        match worker.statuses.try_recv() {
+            Ok(reference::Status::Finished) => news.finished = true,
+            Ok(reference::Status::BackupDone(report)) => news.backups.push(report),
+            Ok(status) => news.latest = Some(status),
+            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                news.finished = true;
+                break;
+            }
+        }
+    }
+    news.elsewhere = worker.elsewhere.lock().ok().and_then(|shared| shared.clone());
+    news
+}
+
 enum Event {
     OcrProgress {
         document: String,
@@ -189,6 +249,8 @@ enum Event {
     OriginalRead(Box<papier::origins::Changed>, Result<Option<papier::origins::Update>, String>),
     OriginalsUpdated,
     OriginalsLinked(Result<(usize, usize), String>),
+    /// Connexion au NAS essayée : dossier retenu et connexion mémorisée.
+    NasConnected(Result<(PathBuf, nas::Connection), String>),
     /// Avancement d'un import (fichier, page, étape).
     ImportProgress(pages::ImportProgress),
     Appended {
@@ -576,6 +638,10 @@ pub struct Papier {
     pub reference_trash_confirm: Option<(usize, u64)>,
     /// Papier est aussi ouvert sur un autre PC relié à la même référence.
     pub reference_elsewhere: Option<reference::Presence>,
+    /// Dernier envoi terminé à la fermeture (référence, NAS).
+    reference_finished: bool,
+    nas_finished: bool,
+    pub nas: NasBackup,
     /// Ouvert en lecture seule parce que Papier est ouvert sur cet autre PC.
     pub read_only: Option<reference::Presence>,
     /// Fermeture : dernier envoi vers la référence avant de fermer la fenêtre.
@@ -737,21 +803,39 @@ impl Papier {
         );
         // Lieu de référence : pas de synchronisation d'une base temporaire.
         let reference_settings = reference::Settings::load(&reference::settings_file());
-        let reference_worker = (startup_error.is_none()
+        let synchronize = startup_error.is_none()
             && read_only.is_none()
             && screenshot.is_none()
-            && !storage::forced_by_environment())
-        .then(|| {
+            && !storage::forced_by_environment();
+        let start_worker = |settings_path: PathBuf| {
             let repaint = cc.egui_ctx.clone();
-            reference::start(store.root.clone(), reference::settings_file(), move || {
-                repaint.request_repaint()
+            synchronize.then(|| {
+                reference::start(store.root.clone(), settings_path, move || repaint.request_repaint())
             })
-        });
-        let reference_status = match (&reference_settings.dossier, &reference_worker) {
-            (None, _) => reference::Status::Off,
-            (Some(_), None) if read_only.is_some() => reference::Status::Off,
-            (Some(_), Some(_)) => reference::Status::Checking,
-            (Some(_), None) => reference::Status::Error(t!("temporary database, synchronization paused").into()),
+        };
+        let first_status = |folder: &Option<PathBuf>| match folder {
+            None => reference::Status::Off,
+            Some(_) if read_only.is_some() => reference::Status::Off,
+            Some(_) if synchronize => reference::Status::Checking,
+            Some(_) => reference::Status::Error(t!("temporary database, synchronization paused").into()),
+        };
+        let reference_worker = start_worker(reference::settings_file());
+        let reference_status = first_status(&reference_settings.dossier);
+        // Sauvegarde sur NAS : même mécanique, sur sa propre destination.
+        let nas_settings = reference::Settings::load(&reference::nas_settings_file());
+        let nas = NasBackup {
+            worker: start_worker(reference::nas_settings_file()),
+            status: first_status(&nas_settings.dossier),
+            folder: nas_settings.dossier,
+            connection: nas_settings.connexion,
+            backup: nas_settings.sauvegarde.dernier,
+            backup_asked: false,
+            backup_active: nas_settings.sauvegarde.active,
+            backup_keep: nas_settings.sauvegarde.garder,
+            error: None,
+            recover_confirm: false,
+            trash_confirm: None,
+            draft: None,
         };
         let mut app = Self {
             store,
@@ -916,6 +1000,9 @@ impl Papier {
             reference_recover_confirm: None,
             reference_trash_confirm: None,
             reference_elsewhere: None,
+            reference_finished: false,
+            nas_finished: false,
+            nas,
             read_only,
             closing: Closing::Open,
             check_updates: settings.check_updates,
@@ -3490,31 +3577,19 @@ impl Papier {
 
     /// Nouvel état du fil de synchronisation avec le lieu de référence.
     fn reference_events(&mut self) {
-        let mut latest = None;
-        let mut finished = false;
-        let mut elsewhere = None;
-        let mut backups = Vec::new();
-        if let Some(worker) = &self.reference_worker {
-            loop {
-                match worker.statuses.try_recv() {
-                    Ok(reference::Status::Finished) => finished = true,
-                    Ok(reference::Status::BackupDone(report)) => backups.push(report),
-                    Ok(status) => latest = Some(status),
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        finished = true;
-                        break;
-                    }
-                }
-            }
-            elsewhere = worker.elsewhere.lock().ok().and_then(|shared| shared.clone());
-        }
+        let news = worker_news(&self.reference_worker);
+        let nas_news = worker_news(&self.nas.worker);
+        self.reference_finished |= news.finished || self.reference_worker.is_none();
+        self.nas_finished |= nas_news.finished || self.nas.worker.is_none();
+        let (latest, backups) = (news.latest, news.backups);
+        let elsewhere = news.elsewhere.or(nas_news.elsewhere);
         if elsewhere.is_some() && self.reference_elsewhere.is_none() {
             if let Some(other) = &elsewhere {
                 self.notify(t!("Papier is also open on {computer}.", computer = other.poste), true);
             }
         }
         self.reference_elsewhere = elsewhere;
+        self.nas_events(nas_news.latest, nas_news.backups);
         for report in backups {
             // Un problème est signalé ; une sauvegarde normale reste discrète
             // (sauf si elle a été demandée à la main).
@@ -3526,7 +3601,7 @@ impl Papier {
             self.reference_backup_asked = false;
             self.reference_backup = Some(report);
         }
-        if finished && matches!(self.closing, Closing::Finishing(_)) {
+        if self.reference_finished && self.nas_finished && matches!(self.closing, Closing::Finishing(_)) {
             self.close_now();
         }
         let Some(status) = latest else {
@@ -3545,6 +3620,139 @@ impl Papier {
             }
         }
         self.reference_status = status;
+    }
+
+    /// Nouvel état de la sauvegarde sur NAS.
+    fn nas_events(&mut self, latest: Option<reference::Status>, backups: Vec<reference::BackupReport>) {
+        for report in backups {
+            if !report.healthy() || self.nas.backup_asked {
+                self.notify(t!("NAS: {message}", message = report.text()), !report.healthy());
+            }
+            self.nas.backup_asked = false;
+            self.nas.backup = Some(report);
+        }
+        let Some(status) = latest else { return };
+        if status != self.nas.status {
+            match &status {
+                reference::Status::NewerOnReference => self.notify(
+                    t!("The NAS holds a more recent version of the database: close and reopen Papier to retrieve it."),
+                    false,
+                ),
+                reference::Status::Refused(reason) => self.notify(
+                    t!("Backup on the NAS stopped: {reason}", reason = reason),
+                    true,
+                ),
+                reference::Status::NeedsConfirmation { .. }
+                | reference::Status::Foreign
+                | reference::Status::Unrecognized => self.notify(status.nas_text(), true),
+                _ => {}
+            }
+        }
+        self.nas.status = status;
+    }
+
+    pub fn nas_command(&self, command: reference::Command) {
+        if let Some(worker) = &self.nas.worker {
+            let _ = worker.commands.send(command);
+        }
+    }
+
+    /// Arrête les deux fils de synchronisation (redémarrage, fermeture sans attendre).
+    fn stop_synchronization(&self) {
+        self.reference_command(reference::Command::Stop);
+        self.nas_command(reference::Command::Stop);
+    }
+
+    /// Ouvre le formulaire de connexion, prérempli avec la connexion actuelle.
+    pub fn edit_nas(&mut self) {
+        let mut draft = NasDraft::default();
+        if let (Some(folder), Some(connection)) = (&self.nas.folder, &self.nas.connection) {
+            (draft.address, draft.folder) = nas::split_location(folder);
+            draft.user = connection.utilisateur.clone();
+            draft.known = true;
+        }
+        self.nas.error = None;
+        self.nas.draft = Some(draft);
+    }
+
+    /// « Se connecter » : essai en arrière-plan, puis mémorisation si tout va bien.
+    pub fn connect_nas(&mut self) {
+        let Some(draft) = self.nas.draft.as_mut().filter(|draft| !draft.connecting) else { return };
+        draft.connecting = true;
+        draft.error = None;
+        let (address, folder) = (draft.address.clone(), draft.folder.clone());
+        let (user, password) = (draft.user.clone(), draft.password.clone());
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let repaint = self.egui_context.clone();
+        std::thread::spawn(move || {
+            let result = reference::connect_nas(&root, &address, &folder, &user, &password)
+                .map_err(|error| format!("{error:#}"));
+            let _ = tx.send(Event::NasConnected(result));
+            repaint.request_repaint();
+        });
+    }
+
+    fn nas_connected(&mut self, result: Result<(PathBuf, nas::Connection), String>) {
+        match result {
+            Ok((folder, connection)) => {
+                self.notify(t!("Connected to the NAS: {folder}", folder = folder.display()), false);
+                let settings = reference::Settings::load(&reference::nas_settings_file());
+                self.nas.backup = settings.sauvegarde.dernier;
+                self.nas.folder = Some(folder);
+                self.nas.connection = Some(connection);
+                self.nas.draft = None;
+                self.nas.error = None;
+                self.nas.status = reference::Status::Checking;
+                self.nas_command(reference::Command::Reload);
+            }
+            Err(error) => match self.nas.draft.as_mut() {
+                Some(draft) => {
+                    draft.connecting = false;
+                    draft.error = Some(error);
+                }
+                None => self.nas.error = Some(error),
+            },
+        }
+    }
+
+    /// « Ne plus utiliser » : la copie reste sur le NAS, la connexion est oubliée.
+    pub fn disable_nas(&mut self) {
+        self.nas.error = None;
+        self.nas.recover_confirm = false;
+        self.nas.trash_confirm = None;
+        match reference::configure(&reference::nas_settings_file(), None) {
+            Ok(()) => {
+                self.nas.folder = None;
+                self.nas.connection = None;
+                self.nas.backup = None;
+                self.nas.status = reference::Status::Off;
+                self.nas_command(reference::Command::Reload);
+            }
+            Err(error) => self.nas.error = Some(format!("{error:#}")),
+        }
+    }
+
+    /// Corbeille du NAS : mesure, puis suppression confirmée.
+    pub fn empty_nas_trash(&mut self, confirmed: bool) {
+        self.nas.error = None;
+        self.nas.trash_confirm = None;
+        let Some(folder) = self.nas.folder.clone() else { return };
+        if confirmed {
+            match reference::empty_trash(&folder) {
+                Ok((files, bytes)) => self.notify(
+                    t!("Trash of the NAS emptied: {files} file(s), {size}.", files = files, size = reference::size_text(bytes)),
+                    false,
+                ),
+                Err(error) => self.nas.error = Some(t!("Trash not emptied: {error}", error = format!("{error:#}"))),
+            }
+            return;
+        }
+        match reference::trash_contents(&folder) {
+            Ok((0, _)) => self.notify(t!("The trash of the NAS is already empty."), false),
+            Ok(contents) => self.nas.trash_confirm = Some(contents),
+            Err(error) => self.nas.error = Some(format!("{error:#}")),
+        }
     }
 
     pub fn reference_command(&self, command: reference::Command) {
@@ -3621,15 +3829,21 @@ impl Papier {
 
     /// Remplace la base locale par celle du lieu de référence : Papier
     /// redémarre et fait la copie avant d'ouvrir la base.
-    pub fn recover_reference(&mut self, other_library: bool) {
+    /// `from_nas` : depuis la copie du NAS au lieu du lieu de référence.
+    pub fn recover_reference(&mut self, other_library: bool, from_nas: bool) {
         self.reference_recover_confirm = None;
+        self.nas.recover_confirm = false;
         if let Some(reason) = self.storage_busy() {
-            self.reference_error = Some(reason.to_string());
+            let error = if from_nas { &mut self.nas.error } else { &mut self.reference_error };
+            *error = Some(reason.to_string());
             return;
         }
         let _ = self.watch_commands.send(watch_import::WatchCommand::Stop);
-        self.reference_command(reference::Command::Stop);
+        self.stop_synchronization();
         let mut arguments = vec![std::ffi::OsString::from("--recuperer-reference")];
+        if from_nas {
+            arguments.push("--depuis-nas".into());
+        }
         if other_library {
             arguments.push("--autre-base".into());
         }
@@ -3644,13 +3858,16 @@ impl Papier {
             Closing::Done => false,
             Closing::Finishing(_) => true,
             Closing::Open => {
-                if self.reference_worker.is_none() || self.reference_folder.is_none() {
+                let reference = self.reference_worker.is_some() && self.reference_folder.is_some();
+                let nas = self.nas.worker.is_some() && self.nas.folder.is_some();
+                if !reference && !nas {
                     self.closing = Closing::Done;
                     return false;
                 }
                 // Plus d'import automatique pendant le dernier envoi.
                 let _ = self.watch_commands.send(watch_import::WatchCommand::Stop);
                 self.reference_command(reference::Command::Finish);
+                self.nas_command(reference::Command::Finish);
                 self.closing = Closing::Finishing(std::time::Instant::now());
                 true
             }
@@ -3660,7 +3877,7 @@ impl Papier {
     /// Ferme la fenêtre sans attendre (ou une fois l'envoi terminé).
     pub fn close_now(&mut self) {
         if matches!(self.closing, Closing::Finishing(_)) {
-            self.reference_command(reference::Command::Stop);
+            self.stop_synchronization();
         }
         self.closing = Closing::Done;
         self.egui_context.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -3695,7 +3912,7 @@ impl Papier {
             self.notify(t!("Could not restart ({error}): start Papier again.", error = error), true);
             return;
         }
-        self.reference_command(reference::Command::Stop);
+        self.stop_synchronization();
         self.closing = Closing::Done;
         self.egui_context.send_viewport_cmd(egui::ViewportCommand::Close);
     }
@@ -4240,6 +4457,7 @@ impl Papier {
                 Event::OriginalsChecked(result) => self.originals_checked(result),
                 Event::OriginalRead(changed, result) => self.original_read(&changed, result),
                 Event::OriginalsUpdated => self.originals_updated(),
+                Event::NasConnected(result) => self.nas_connected(result),
                 Event::OriginalsLinked(result) => {
                     self.originals.linking = false;
                     match result {
@@ -4890,6 +5108,7 @@ fn main() -> eframe::Result {
     let mut moved_from: Option<PathBuf> = None;
     let mut recover = false;
     let mut other_library = false;
+    let mut from_nas = false;
     while let Some(arg) = args.next() {
         if arg == "--moved-from" {
             moved_from = args.next().map(PathBuf::from);
@@ -4899,6 +5118,8 @@ fn main() -> eframe::Result {
             recover = true;
         } else if arg == "--autre-base" {
             other_library = true;
+        } else if arg == "--depuis-nas" {
+            from_nas = true;
         }
         if arg == "--screenshot" {
             screenshot = args.next().map(PathBuf::from);
@@ -4922,7 +5143,8 @@ fn main() -> eframe::Result {
     // vérification qu'aucun autre PC n'utilise Papier.
     let mut read_only = None;
     let recovery = if recover {
-        Some(recover_from_reference(other_library, None))
+        let settings_path = if from_nas { reference::nas_settings_file() } else { reference::settings_file() };
+        Some(recover_from_reference(settings_path, other_library, None))
     } else if !automatic && !storage::forced_by_environment() {
         match startup_with_reference() {
             Some(Startup { recovery, read_only: presence }) => {
@@ -5012,21 +5234,33 @@ fn startup_with_reference() -> Option<Startup> {
     if !storage::contains_database(&root) {
         return Some(nothing);
     }
-    let Some(check) = reference::startup_check(&root, &reference::settings_file()) else {
-        return Some(nothing);
-    };
-    let mut read_only = None;
-    if let Some(other) = &check.elsewhere {
-        match ask_open_elsewhere(other) {
-            ElsewhereChoice::Quit => return None,
-            ElsewhereChoice::ReadOnly => read_only = Some(other.clone()),
-            ElsewhereChoice::OpenAnyway => {
-                let _ = reference::claim_presence(&check.reference);
+    let mut startup = nothing;
+    let mut asked = false;
+    // Le lieu de référence d'abord, puis la copie du NAS (si elle est encore plus récente).
+    for settings_path in [reference::settings_file(), reference::nas_settings_file()] {
+        let Some(check) = reference::startup_check(&root, &settings_path) else {
+            continue;
+        };
+        if let Some(other) = &check.elsewhere {
+            let choice = match (&startup.read_only, asked) {
+                (Some(_), _) => ElsewhereChoice::ReadOnly,
+                (None, true) => ElsewhereChoice::OpenAnyway,
+                (None, false) => ask_open_elsewhere(other),
+            };
+            asked = true;
+            match choice {
+                ElsewhereChoice::Quit => return None,
+                ElsewhereChoice::ReadOnly => startup.read_only = Some(other.clone()),
+                ElsewhereChoice::OpenAnyway => {
+                    let _ = reference::claim_presence(&check.reference);
+                }
             }
         }
+        if let Some(conflict) = check.pull {
+            startup.recovery = Some(recover_from_reference(settings_path, false, Some(conflict)));
+        }
     }
-    let recovery = check.pull.map(|conflict| recover_from_reference(false, Some(conflict)));
-    Some(Startup { recovery, read_only })
+    Some(startup)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -5153,20 +5387,25 @@ impl eframe::App for RecoveryWindow {
 /// avec une fenêtre de progression. Renvoie le message à afficher ensuite.
 /// `automatic` : mise à jour faite à l'ouverture parce que la référence est
 /// plus récente (`Some(true)` : la base locale avait aussi changé).
-fn recover_from_reference(other_library: bool, automatic: Option<bool>) -> Result<String, String> {
-    let settings_path = reference::settings_file();
-    let Some(folder) = reference::Settings::load(&settings_path).dossier else {
+fn recover_from_reference(settings_path: PathBuf, other_library: bool, automatic: Option<bool>) -> Result<String, String> {
+    let settings = reference::Settings::load(&settings_path);
+    let Some(folder) = settings.dossier.clone() else {
         return Err(t!("Could not retrieve: no reference location is set up.").into());
     };
     let root = storage::resolve_root();
     let progress: RecoveryProgress = Arc::new(Mutex::new((reference::Progress::default(), None)));
     let shared = progress.clone();
     let worker = std::thread::spawn(move || {
-        let result = reference::pull(&root, &folder, &settings_path, other_library, &mut |state| {
+        let access = match settings.open_access() {
+            nas::Access::Refused(reason) => Err(anyhow::anyhow!(reason)),
+            // Injoignable : la copie l'explique elle-même.
+            nas::Access::Ready | nas::Access::Unreachable => Ok(()),
+        };
+        let result = access.and_then(|()| reference::pull(&root, &folder, &settings_path, other_library, &mut |state| {
             if let Ok(mut p) = shared.lock() {
                 p.0 = state;
             }
-        })
+        }))
         .map(|report| match (automatic, report.kept) {
             (Some(true), Some(kept)) => t!(
                 "Database updated from the more recent reference location. The changes made here while offline are kept in {folder}.",

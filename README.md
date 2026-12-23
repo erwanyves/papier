@@ -101,6 +101,7 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 
 - Import several PDFs or images, or drag them into the window; each file becomes a document. A progress bar follows the imports in progress.
 - Word, ODT and RTF documents are imported too.
+- SVG drawings (`.svg`, `.svgz`) become one page; text stored as text in the drawing is searchable without OCR.
 - Add pages to the open document from the “Actions” menu.
 - “Open the Windows Scan app” button: Microsoft's Scan app saves the file, which you then drag into Papier.
 - Scan from a flatbed or feeder with the WinRT API `Windows.Devices.Scanners`, with WIA Automation as a fallback.
@@ -168,6 +169,7 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 - Two PCs can share the same reference, one at a time: a marker shows which computer has Papier open. When opening on another computer, Papier offers “Open read-only”, “Open anyway” or “Quit”; a banner then offers to “Reopen normally”.
 - If the reference is more recent, Papier retrieves it when opening (the previous local database is kept aside). When closing, the latest changes are sent, with a “Close without waiting” button.
 - Once a day, Papier checks the reference (sound database, no missing page) and makes a dated zip of the database in its `_sauvegardes` folder: the 10 most recent are kept, plus one per month for a year (Preferences › Reference location, “Back up and check now”).
+- Backup on a NAS (Windows): a second copy, in addition to the reference location. Enter the address, shared folder, user name and password once in Preferences; Papier then opens the connection by itself, sends the changes, and makes the same dated zips. The password is kept by the Windows Credential Manager, never in Papier's files. After a refusal, Papier waits for you instead of retrying, so that the NAS does not block the PC. The copy can also replace the local database on a new PC.
 
 ### Miscellaneous
 

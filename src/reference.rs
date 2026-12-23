@@ -20,6 +20,10 @@
 //! Papier à la fois : chacun pose un témoin « en cours d'utilisation » sur la
 //! référence pendant qu'il travaille, récupère la référence à l'ouverture si
 //! elle est plus récente et envoie ses derniers changements à la fermeture.
+//!
+//! La sauvegarde sur NAS (depuis la 0.24.0) est une seconde copie, en plus du
+//! lieu de référence : même mécanique, avec ses propres réglages (`nas.json`),
+//! son propre fil, et la connexion au partage ouverte par Papier (voir `nas`).
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OpenFlags};
@@ -29,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+use crate::nas;
 use crate::t;
 
 /// Fichier posé à la racine du lieu de référence : identité de la base et
@@ -190,6 +195,9 @@ pub struct Settings {
     /// Sauvegardes datées de la référence (voir `backup`).
     #[serde(default)]
     pub sauvegarde: BackupSettings,
+    /// Connexion au NAS à ouvrir avant d'utiliser le dossier (sauvegarde sur NAS).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connexion: Option<nas::Connection>,
 }
 
 /// Réglages des sauvegardes datées, et résultat de la dernière.
@@ -227,7 +235,20 @@ pub fn settings_file() -> PathBuf {
         .join("reference.json")
 }
 
+/// Réglages de la sauvegarde sur NAS : `%APPDATA%\Papier\nas.json`.
+pub fn nas_settings_file() -> PathBuf {
+    settings_file().with_file_name("nas.json")
+}
+
 impl Settings {
+    /// Rend le dossier accessible : ouvre la connexion au NAS si elle est mémorisée.
+    pub fn open_access(&self) -> nas::Access {
+        match (&self.connexion, &self.dossier) {
+            (Some(connection), Some(folder)) => nas::open(connection, folder),
+            _ => nas::Access::Ready,
+        }
+    }
+
     pub fn load(path: &Path) -> Self {
         std::fs::read_to_string(path)
             .ok()
@@ -672,6 +693,9 @@ pub struct StartupCheck {
 /// référence, référence injoignable ou base locale illisible.
 pub fn startup_check(root: &Path, settings_path: &Path) -> Option<StartupCheck> {
     let settings = Settings::load(settings_path);
+    if settings.open_access() != nas::Access::Ready {
+        return None;
+    }
     let reference = settings.dossier?;
     if !reference.is_dir() {
         return None;
@@ -759,15 +783,26 @@ fn suspicious_push(local: &DatabaseInfo, remote: Option<&DatabaseInfo>) -> Optio
     })
 }
 
-pub fn inspect(root: &Path, reference: &Path, state: Option<&SyncedState>) -> Result<Inspection> {
-    let local = read_database_info(&root.join(DATABASE))?;
+/// La base locale ou ses préférences ont-elles changé depuis `state` ?
+fn changed_since(root: &Path, local: &DatabaseInfo, state: Option<&SyncedState>) -> bool {
     let local_preferences = file_signature(&root.join(PREFERENCES)).map(|(_, date)| date);
-    let local_changed = match state {
+    match state {
         Some(state) if state.bibliotheque == local.bibliotheque => {
             state.compteur != local.compteur || state.preferences_date_ms != local_preferences
         }
         _ => true,
-    };
+    }
+}
+
+/// Des modifications attendent-elles ? (sans toucher au lieu de référence)
+fn pending_changes(root: &Path, state: Option<&SyncedState>) -> bool {
+    read_database_info(&root.join(DATABASE)).map(|local| changed_since(root, &local, state)).unwrap_or(false)
+}
+
+pub fn inspect(root: &Path, reference: &Path, state: Option<&SyncedState>) -> Result<Inspection> {
+    let local = read_database_info(&root.join(DATABASE))?;
+    let local_preferences = file_signature(&root.join(PREFERENCES)).map(|(_, date)| date);
+    let local_changed = changed_since(root, &local, state);
     if !reference.is_dir() {
         return Ok(Inspection { plan: Plan::Unreachable { pending: local_changed }, local, remote: None });
     }
@@ -1320,6 +1355,8 @@ pub enum Status {
     NeedsConfirmation { local: i64, remote: i64 },
     Foreign,
     Unrecognized,
+    /// Le NAS répond mais refuse la connexion mémorisée (explication).
+    Refused(String),
     Error(String),
     /// Dernier envoi terminé (ou impossible) : Papier peut se fermer.
     Finished,
@@ -1360,10 +1397,38 @@ impl Status {
             ),
             Status::Foreign => t!("The reference contains another database").into(),
             Status::Unrecognized => t!("Reference folder not recognized").into(),
+            Status::Refused(_) => t!("Connection to the NAS refused").into(),
             Status::Error(error) => t!("Synchronization failed: {error}", error = error),
             Status::Finished => t!("Synchronization finished").into(),
             Status::BackingUp => t!("Backing up the reference…").into(),
             Status::BackupDone(report) => report.text(),
+        }
+    }
+
+    /// Même texte pour la sauvegarde sur NAS (qui n'est pas la référence).
+    pub fn nas_text(&self) -> String {
+        match self {
+            Status::Off => t!("No backup on a NAS").into(),
+            Status::Checking => t!("Connecting to the NAS…").into(),
+            Status::Sending(state) if state.total() > 0 => t!(
+                "Sending to the NAS: {done}/{total} files ({detail})",
+                done = state.done,
+                total = state.total(),
+                detail = state.detail()
+            ),
+            Status::Sending(_) => t!("Sending to the NAS…").into(),
+            Status::Offline { pending: true } => t!("NAS offline · changes waiting").into(),
+            Status::Offline { pending: false } => t!("NAS offline").into(),
+            Status::NewerOnReference => t!("The copy on the NAS is more recent").into(),
+            Status::NeedsConfirmation { local, remote } => t!(
+                "Sending paused: {local} document(s) here against {remote} on the NAS",
+                local = local,
+                remote = remote
+            ),
+            Status::Foreign => t!("The NAS folder contains another database").into(),
+            Status::Unrecognized => t!("NAS folder not recognized").into(),
+            Status::BackingUp => t!("Dated backup on the NAS…").into(),
+            _ => self.text(),
         }
     }
 }
@@ -1427,6 +1492,7 @@ fn run(
     let mut pending_since: Option<Instant> = None;
     let mut force = false;
     let mut immediate = true;
+    let mut first = true;
     let mut backup_requested = false;
     loop {
         let settings = Settings::load(&settings_path);
@@ -1437,7 +1503,29 @@ fn run(
         }
         match settings.dossier.clone() {
             None => send(Status::Off),
-            Some(reference) => {
+            Some(reference) => 'access: {
+                // NAS : connexion mémorisée. Un refus n'est pas retenté tout seul,
+                // seulement quand l'utilisateur le demande.
+                if settings.connexion.is_some() {
+                    if immediate && !finishing && !first {
+                        nas::retry();
+                    }
+                    match settings.open_access() {
+                        nas::Access::Ready if reference.is_dir() => {}
+                        nas::Access::Ready => {
+                            send(Status::Error(t!("the folder {folder} no longer exists on the NAS", folder = reference.display())));
+                            break 'access;
+                        }
+                        nas::Access::Unreachable => {
+                            send(Status::Offline { pending: pending_changes(&root, settings.etat.as_ref()) });
+                            break 'access;
+                        }
+                        nas::Access::Refused(message) => {
+                            send(Status::Refused(message));
+                            break 'access;
+                        }
+                    }
+                }
                 let inspection = inspect(&root, &reference, settings.etat.as_ref());
                 match inspection {
                     Err(error) => send(Status::Error(format!("{error:#}"))),
@@ -1532,6 +1620,7 @@ fn run(
             }
         }
         immediate = false;
+        first = false;
         if finishing {
             if let Some(reference) = present_on.take() {
                 release_presence(&reference);
@@ -1585,16 +1674,69 @@ fn backup_if_due(reference: &Path, settings_path: &Path, requested: &mut bool, s
 /// Enregistre `reference` comme lieu de référence (`None` : désactivé) et crée
 /// le dossier. Un nouveau dossier efface l'état mémorisé.
 pub fn configure(settings_path: &Path, reference: Option<&Path>) -> Result<()> {
+    configure_with(settings_path, reference, None)
+}
+
+/// Comme [`configure`], avec la connexion au NAS à mémoriser. Une connexion qui
+/// ne sert plus est oubliée (mot de passe compris).
+pub fn configure_with(settings_path: &Path, reference: Option<&Path>, connection: Option<&nas::Connection>) -> Result<()> {
     if let Some(folder) = reference {
         std::fs::create_dir_all(folder)
             .with_context(|| t!("Could not create {folder}", folder = folder.display()))?;
     }
     let mut settings = Settings::load(settings_path);
     if settings.dossier.as_deref() != reference {
-        settings.etat = None;
+        // Même dossier sous une autre adresse (nom du NAS, puis son IP) : le
+        // jeton du dernier envoi le prouve, l'état reste valable.
+        let same_place = reference.and_then(read_marker).is_some_and(|marker| {
+            settings.etat.as_ref().is_some_and(|state| state.jeton == marker.jeton)
+        });
+        if !same_place {
+            settings.etat = None;
+            settings.sauvegarde.dernier = None;
+        }
     }
+    let old = std::mem::replace(&mut settings.connexion, connection.cloned());
     settings.dossier = reference.map(Path::to_path_buf);
-    settings.save(settings_path)
+    settings.save(settings_path)?;
+    if let Some(old) = old {
+        let replaced = connection.is_some_and(|new| new.partage.eq_ignore_ascii_case(&old.partage));
+        if !replaced {
+            nas::forget(&old);
+        }
+    }
+    Ok(())
+}
+
+/// Connecte Papier au NAS avec ce que l'utilisateur a saisi, choisit le dossier
+/// et mémorise le tout. Peut durer : à appeler hors du fil de l'interface.
+/// `password` vide : garder le mot de passe déjà mémorisé.
+pub fn connect_nas(root: &Path, address: &str, folder: &str, user: &str, password: &str) -> Result<(PathBuf, nas::Connection)> {
+    let (partage, chosen) = nas::parse_location(address, folder)?;
+    let connection = nas::Connection { partage, utilisateur: user.trim().to_string() };
+    let password = nas::try_connection(&connection, password)?;
+    let target = nas_target(root, &chosen, &Settings::load(&settings_file()))?;
+    nas::remember(&connection, &password)?;
+    configure_with(&nas_settings_file(), Some(&target), Some(&connection))?;
+    Ok((target, connection))
+}
+
+/// Dossier à utiliser sur le NAS. Une copie d'une autre base est acceptée : rien
+/// n'y est envoyé, mais on peut la récupérer (nouveau PC, réinstallation).
+fn nas_target(root: &Path, chosen: &Path, reference: &Settings) -> Result<PathBuf> {
+    let known = [chosen.to_path_buf(), chosen.join(SUBFOLDER)]
+        .into_iter()
+        .find_map(|folder| read_marker(&folder).map(|marker| (folder, marker)));
+    let Some((folder, marker)) = known else {
+        return reference_target(root, chosen, &local_identity(root)?);
+    };
+    // Chaque envoi a son jeton : le même des deux côtés désigne le même dossier.
+    let is_reference = reference.dossier.is_some()
+        && reference.etat.as_ref().is_some_and(|state| state.jeton == marker.jeton);
+    if is_reference {
+        bail!(t!("This folder is already the reference location. Choose another folder, or stop using it as the reference location first."));
+    }
+    Ok(folder)
 }
 
 /// Les deux côtés sont identiques mais ce PC ne le savait pas (première
@@ -1947,5 +2089,58 @@ mod tests {
         let empty = dir.path().join("vide");
         assert_eq!(reference_target(&root, &empty, "id").unwrap(), empty);
         assert!(reference_target(&root, &root.join("x"), "id").is_err());
+    }
+
+    #[test]
+    fn nas_copy_beside_the_reference() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().join("local");
+        let disk = temporary.path().join("disque");
+        let share = temporary.path().join("partage");
+        std::fs::create_dir_all(&share).unwrap();
+        std::fs::write(share.join("autre.txt"), "x").unwrap();
+        let conn = library(&root);
+        add_document(&root, &conn, "a");
+        let (disk_settings, nas_settings) = (temporary.path().join("reference.json"), temporary.path().join("nas.json"));
+        configure(&disk_settings, Some(&disk)).unwrap();
+        push(&root, &disk, &disk_settings, false, &mut |_| {}).unwrap();
+
+        // Le disque de référence est refusé ; un partage déjà utilisé reçoit un sous-dossier.
+        let reference = Settings::load(&disk_settings);
+        assert!(nas_target(&root, &disk, &reference).is_err());
+        let target = nas_target(&root, &share, &reference).unwrap();
+        assert_eq!(target, share.join(SUBFOLDER));
+
+        // Deux copies indépendantes, chacune avec son état.
+        let connection = nas::Connection { partage: "\\\\nas\\essai".into(), utilisateur: "yves".into() };
+        configure_with(&nas_settings, Some(&target), Some(&connection)).unwrap();
+        push(&root, &target, &nas_settings, false, &mut |_| {}).unwrap();
+        assert_eq!(plan(&root, &disk, &disk_settings), Plan::UpToDate);
+        assert_eq!(plan(&root, &target, &nas_settings), Plan::UpToDate);
+        add_document(&root, &conn, "b");
+        push(&root, &disk, &disk_settings, false, &mut |_| {}).unwrap();
+        assert_eq!(plan(&root, &target, &nas_settings), Plan::Push { conflict: false });
+        assert!(pending_changes(&root, Settings::load(&nas_settings).etat.as_ref()));
+        push(&root, &target, &nas_settings, false, &mut |_| {}).unwrap();
+
+        // Même dossier sous une autre adresse : l'état est gardé.
+        let moved = share.join("..").join("partage").join(SUBFOLDER);
+        configure_with(&nas_settings, Some(&moved), Some(&connection)).unwrap();
+        assert!(Settings::load(&nas_settings).etat.is_some());
+
+        // Rien de secret dans les réglages ; l'arrêt oublie la connexion.
+        let text = std::fs::read_to_string(&nas_settings).unwrap();
+        assert!(text.contains("yves") && !text.contains("passe"));
+        configure(&nas_settings, None).unwrap();
+        assert_eq!(Settings::load(&nas_settings).connexion, None);
+        assert_eq!(Settings::load(&disk_settings).dossier, Some(disk));
+
+        // Copie d'une autre base sur le NAS : acceptée, mais rien n'y est envoyé.
+        let fresh = temporary.path().join("neuf");
+        library(&fresh);
+        assert_eq!(nas_target(&fresh, &share, &Settings::default()).unwrap(), target);
+        assert_eq!(plan(&fresh, &target, &nas_settings), Plan::Foreign);
+        pull(&fresh, &target, &nas_settings, true, &mut |_| {}).unwrap();
+        assert_eq!(titles(&fresh.join(DATABASE)).len(), 2);
     }
 }

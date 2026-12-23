@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 pub const EXTENSIONS: &[&str] = &["docx", "docm", "odt", "doc", "rtf", "txt", "text", "md", "csv", "log"];
 /// Extensions acceptées par les boîtes d'import (PDF, images et bureautique).
 pub const ALL_IMPORT_EXTENSIONS: &[&str] = &[
-    "pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "docx", "docm", "odt", "doc", "rtf", "txt", "text", "md", "csv", "log",
+    "pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "svg", "svgz", "docx", "docm", "odt", "doc", "rtf", "txt", "text", "md", "csv", "log",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

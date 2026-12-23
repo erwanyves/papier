@@ -43,6 +43,9 @@ pub fn load_raster(path: &Path) -> Result<RasterPage> {
             .next()
             .context(crate::t!("This document contains no page."));
     }
+    if crate::svg::is_svg(path) {
+        return crate::svg::load(path);
+    }
     let image = image::open(path)
         .with_context(|| crate::t!("Could not read the image {file}", file = path.display()))?;
     Ok(RasterPage {

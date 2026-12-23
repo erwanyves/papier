@@ -6991,3 +6991,397 @@ fr: Pour les documents importés avant la version 0.23.0 : les fichiers identiqu
 de: Für Dokumente, die vor Version 0.23.0 importiert wurden: Dateien, die mit den importierten identisch sind, werden am Inhalt erkannt, einschließlich Unterordnern
 es: Para los documentos importados antes de la versión 0.23.0: los archivos idénticos a los importados se reconocen por su contenido, subcarpetas incluidas
 it: Per i documenti importati prima della versione 0.23.0: i file identici a quelli importati sono riconosciuti dal contenuto, sottocartelle comprese
+
+# src/nas.rs (0.24.0, sauvegarde sur NAS)
+
+en: Enter the address of the NAS (its name or IP address).
+fr: Indiquez l'adresse du NAS (son nom ou son adresse IP).
+de: Geben Sie die Adresse des NAS ein (Name oder IP-Adresse).
+es: Indique la dirección del NAS (su nombre o su dirección IP).
+it: Indica l'indirizzo del NAS (nome o indirizzo IP).
+
+en: The address of the NAS is not valid (examples: NAS or 192.168.1.20).
+fr: L'adresse du NAS n'est pas valable (exemples : NAS ou 192.168.1.20).
+de: Die Adresse des NAS ist ungültig (Beispiele: NAS oder 192.168.1.20).
+es: La dirección del NAS no es válida (ejemplos: NAS o 192.168.1.20).
+it: L'indirizzo del NAS non è valido (esempi: NAS o 192.168.1.20).
+
+en: Enter the shared folder of the NAS (example: documents/Papier).
+fr: Indiquez le dossier partagé du NAS (exemple : documents/Papier).
+de: Geben Sie den freigegebenen Ordner des NAS ein (Beispiel: documents/Papier).
+es: Indique la carpeta compartida del NAS (ejemplo: documents/Papier).
+it: Indica la cartella condivisa del NAS (esempio: documents/Papier).
+
+en: The name of the shared folder is not valid.
+fr: Le nom du dossier partagé n'est pas valable.
+de: Der Name des freigegebenen Ordners ist ungültig.
+es: El nombre de la carpeta compartida no es válido.
+it: Il nome della cartella condivisa non è valido.
+
+en: Enter the user name of the NAS account.
+fr: Indiquez l'identifiant du compte sur le NAS.
+de: Geben Sie den Benutzernamen des NAS-Kontos ein.
+es: Indique el usuario de la cuenta del NAS.
+it: Indica il nome utente dell'account del NAS.
+
+en: Enter the password of the NAS account.
+fr: Indiquez le mot de passe du compte sur le NAS.
+de: Geben Sie das Passwort des NAS-Kontos ein.
+es: Indique la contraseña de la cuenta del NAS.
+it: Indica la password dell'account del NAS.
+
+en: {host} does not answer. Check that the NAS is on, that this PC is on the same network and that file sharing (SMB) is enabled on the NAS.
+fr: {host} ne répond pas. Vérifiez que le NAS est allumé, que ce PC est sur le même réseau et que le partage de fichiers (SMB) est activé sur le NAS.
+de: {host} antwortet nicht. Prüfen Sie, ob das NAS eingeschaltet ist, dieser PC im selben Netzwerk ist und die Dateifreigabe (SMB) auf dem NAS aktiviert ist.
+es: {host} no responde. Compruebe que el NAS está encendido, que este PC está en la misma red y que el uso compartido de archivos (SMB) está activado en el NAS.
+it: {host} non risponde. Verifica che il NAS sia acceso, che questo PC sia sulla stessa rete e che la condivisione dei file (SMB) sia attiva sul NAS.
+
+en: The password of the NAS is no longer stored in Windows: enter it again.
+fr: Le mot de passe du NAS n'est plus enregistré dans Windows : saisissez-le à nouveau.
+de: Das Passwort des NAS ist nicht mehr in Windows gespeichert: Geben Sie es erneut ein.
+es: La contraseña del NAS ya no está guardada en Windows: introdúzcala de nuevo.
+it: La password del NAS non è più memorizzata in Windows: inseriscila di nuovo.
+
+en: Windows could not store the password of the NAS
+fr: Windows n'a pas pu enregistrer le mot de passe du NAS
+de: Windows konnte das Passwort des NAS nicht speichern
+es: Windows no pudo guardar la contraseña del NAS
+it: Windows non è riuscito a memorizzare la password del NAS
+
+en: The NAS refused the user name or the password.
+fr: Le NAS a refusé l'identifiant ou le mot de passe.
+de: Das NAS hat den Benutzernamen oder das Passwort abgelehnt.
+es: El NAS ha rechazado el usuario o la contraseña.
+it: Il NAS ha rifiutato il nome utente o la password.
+
+en: This account is not allowed to open {share} on the NAS.
+fr: Ce compte n'a pas le droit d'ouvrir {share} sur le NAS.
+de: Dieses Konto darf {share} auf dem NAS nicht öffnen.
+es: Esta cuenta no tiene permiso para abrir {share} en el NAS.
+it: Questo account non è autorizzato ad aprire {share} sul NAS.
+
+en: The password of this NAS account has expired.
+fr: Le mot de passe de ce compte du NAS a expiré.
+de: Das Passwort dieses NAS-Kontos ist abgelaufen.
+es: La contraseña de esta cuenta del NAS ha caducado.
+it: La password di questo account del NAS è scaduta.
+
+en: This NAS account is disabled or locked. Check it on the NAS, then try again.
+fr: Ce compte du NAS est désactivé ou bloqué. Vérifiez-le sur le NAS, puis réessayez.
+de: Dieses NAS-Konto ist deaktiviert oder gesperrt. Prüfen Sie es auf dem NAS und versuchen Sie es erneut.
+es: Esta cuenta del NAS está desactivada o bloqueada. Compruébela en el NAS y vuelva a intentarlo.
+it: Questo account del NAS è disattivato o bloccato. Controllalo sul NAS, poi riprova.
+
+en: Windows is already connected to this NAS with another account. Disconnect it in the Explorer, or enter the IP address of the NAS instead of its name.
+fr: Windows est déjà connecté à ce NAS avec un autre compte. Déconnectez-le dans l'Explorateur, ou indiquez l'adresse IP du NAS au lieu de son nom.
+de: Windows ist bereits mit einem anderen Konto mit diesem NAS verbunden. Trennen Sie die Verbindung im Explorer oder geben Sie statt des Namens die IP-Adresse des NAS ein.
+es: Windows ya está conectado a este NAS con otra cuenta. Desconéctela en el Explorador o indique la dirección IP del NAS en lugar de su nombre.
+it: Windows è già connesso a questo NAS con un altro account. Disconnettilo in Esplora file oppure indica l'indirizzo IP del NAS al posto del nome.
+
+en: The shared folder {share} does not exist on the NAS.
+fr: Le dossier partagé {share} n'existe pas sur le NAS.
+de: Der freigegebene Ordner {share} existiert nicht auf dem NAS.
+es: La carpeta compartida {share} no existe en el NAS.
+it: La cartella condivisa {share} non esiste sul NAS.
+
+en: The NAS cannot be reached (Windows error {code}).
+fr: Le NAS est injoignable (erreur Windows {code}).
+de: Das NAS ist nicht erreichbar (Windows-Fehler {code}).
+es: No se puede acceder al NAS (error de Windows {code}).
+it: Il NAS non è raggiungibile (errore di Windows {code}).
+
+en: Connection to the NAS failed: {error}
+fr: La connexion au NAS a échoué : {error}
+de: Verbindung zum NAS fehlgeschlagen: {error}
+es: Error de conexión con el NAS: {error}
+it: Connessione al NAS non riuscita: {error}
+
+# src/reference.rs (0.24.0, sauvegarde sur NAS)
+
+en: No backup on a NAS
+fr: Pas de sauvegarde sur NAS
+de: Keine Sicherung auf einem NAS
+es: Sin copia en un NAS
+it: Nessun backup su NAS
+
+en: Connecting to the NAS…
+fr: Connexion au NAS…
+de: Verbindung zum NAS…
+es: Conectando con el NAS…
+it: Connessione al NAS…
+
+en: Connection to the NAS refused
+fr: Connexion au NAS refusée
+de: Verbindung zum NAS abgelehnt
+es: Conexión con el NAS rechazada
+it: Connessione al NAS rifiutata
+
+en: Sending to the NAS: {done}/{total} files ({detail})
+fr: Envoi vers le NAS : {done}/{total} fichiers ({detail})
+de: Senden an das NAS: {done}/{total} Dateien ({detail})
+es: Envío al NAS: {done}/{total} archivos ({detail})
+it: Invio al NAS: {done}/{total} file ({detail})
+
+en: Sending to the NAS…
+fr: Envoi vers le NAS…
+de: Senden an das NAS…
+es: Enviando al NAS…
+it: Invio al NAS…
+
+en: NAS offline · changes waiting
+fr: NAS hors ligne · modifications en attente
+de: NAS offline · Änderungen warten
+es: NAS sin conexión · cambios pendientes
+it: NAS non in linea · modifiche in attesa
+
+en: NAS offline
+fr: NAS hors ligne
+de: NAS offline
+es: NAS sin conexión
+it: NAS non in linea
+
+en: The copy on the NAS is more recent
+fr: La copie du NAS est plus récente
+de: Die Kopie auf dem NAS ist neuer
+es: La copia del NAS es más reciente
+it: La copia sul NAS è più recente
+
+en: Sending paused: {local} document(s) here against {remote} on the NAS
+fr: Envoi suspendu : {local} document(s) ici contre {remote} sur le NAS
+de: Senden angehalten: {local} Dokument(e) hier gegenüber {remote} auf dem NAS
+es: Envío en pausa: {local} documento(s) aquí frente a {remote} en el NAS
+it: Invio sospeso: {local} documento/i qui contro {remote} sul NAS
+
+en: The NAS folder contains another database
+fr: Le dossier du NAS contient une autre base
+de: Der NAS-Ordner enthält eine andere Datenbank
+es: La carpeta del NAS contiene otra base
+it: La cartella del NAS contiene un altro archivio
+
+en: NAS folder not recognized
+fr: Dossier du NAS non reconnu
+de: NAS-Ordner nicht erkannt
+es: Carpeta del NAS no reconocida
+it: Cartella del NAS non riconosciuta
+
+en: Dated backup on the NAS…
+fr: Sauvegarde datée sur le NAS…
+de: Datierte Sicherung auf dem NAS…
+es: Copia fechada en el NAS…
+it: Backup datato sul NAS…
+
+en: the folder {folder} no longer exists on the NAS
+fr: le dossier {folder} n'existe plus sur le NAS
+de: der Ordner {folder} existiert nicht mehr auf dem NAS
+es: la carpeta {folder} ya no existe en el NAS
+it: la cartella {folder} non esiste più sul NAS
+
+en: This folder is already the reference location. Choose another folder, or stop using it as the reference location first.
+fr: Ce dossier est déjà le lieu de référence. Choisissez un autre dossier, ou cessez d'abord de l'utiliser comme lieu de référence.
+de: Dieser Ordner ist bereits der Referenzort. Wählen Sie einen anderen Ordner oder verwenden Sie ihn zuerst nicht mehr als Referenzort.
+es: Esta carpeta ya es la ubicación de referencia. Elija otra carpeta o deje primero de usarla como ubicación de referencia.
+it: Questa cartella è già la posizione di riferimento. Scegli un'altra cartella oppure smetti prima di usarla come posizione di riferimento.
+
+# src/main.rs (0.24.0, sauvegarde sur NAS)
+
+en: NAS: {message}
+fr: NAS : {message}
+de: NAS: {message}
+es: NAS: {message}
+it: NAS: {message}
+
+en: The NAS holds a more recent version of the database: close and reopen Papier to retrieve it.
+fr: Le NAS contient une version plus récente de la base : fermez puis rouvrez Papier pour la récupérer.
+de: Das NAS enthält eine neuere Version der Datenbank: Schließen Sie Papier und öffnen Sie es erneut, um sie zu übernehmen.
+es: El NAS contiene una versión más reciente de la base: cierre y vuelva a abrir Papier para recuperarla.
+it: Il NAS contiene una versione più recente dell'archivio: chiudi e riapri Papier per recuperarla.
+
+en: Backup on the NAS stopped: {reason}
+fr: Sauvegarde sur le NAS arrêtée : {reason}
+de: Sicherung auf dem NAS angehalten: {reason}
+es: Copia en el NAS detenida: {reason}
+it: Backup sul NAS interrotto: {reason}
+
+en: Connected to the NAS: {folder}
+fr: Connecté au NAS : {folder}
+de: Mit dem NAS verbunden: {folder}
+es: Conectado al NAS: {folder}
+it: Connesso al NAS: {folder}
+
+en: Trash of the NAS emptied: {files} file(s), {size}.
+fr: Corbeille du NAS vidée : {files} fichier(s), {size}.
+de: Papierkorb des NAS geleert: {files} Datei(en), {size}.
+es: Papelera del NAS vaciada: {files} archivo(s), {size}.
+it: Cestino del NAS svuotato: {files} file, {size}.
+
+en: The trash of the NAS is already empty.
+fr: La corbeille du NAS est déjà vide.
+de: Der Papierkorb des NAS ist bereits leer.
+es: La papelera del NAS ya está vacía.
+it: Il cestino del NAS è già vuoto.
+
+# src/ui.rs (0.24.0, sauvegarde sur NAS)
+
+en: Backup on a NAS
+fr: Sauvegarde sur NAS
+de: Sicherung auf einem NAS
+es: Copia en un NAS
+it: Backup su NAS
+
+en: A second copy of the database, in addition to the reference location. Papier opens the connection to the NAS by itself; the password is kept by Windows (Credential Manager), never in the files of Papier.
+fr: Une seconde copie de la base, en plus du lieu de référence. Papier ouvre lui-même la connexion au NAS ; le mot de passe est gardé par Windows (Gestionnaire d'identification), jamais dans les fichiers de Papier.
+de: Eine zweite Kopie der Datenbank, zusätzlich zum Referenzort. Papier stellt die Verbindung zum NAS selbst her; das Passwort bewahrt Windows auf (Anmeldeinformationsverwaltung), nie die Dateien von Papier.
+es: Una segunda copia de la base, además de la ubicación de referencia. Papier abre por sí mismo la conexión con el NAS; la contraseña la guarda Windows (Administrador de credenciales), nunca los archivos de Papier.
+it: Una seconda copia dell'archivio, oltre alla posizione di riferimento. Papier apre da solo la connessione al NAS; la password è conservata da Windows (Gestione credenziali), mai nei file di Papier.
+
+en: Connect to a NAS…
+fr: Se connecter à un NAS…
+de: Mit einem NAS verbinden…
+es: Conectar con un NAS…
+it: Connetti a un NAS…
+
+en: Edit the connection…
+fr: Modifier la connexion…
+de: Verbindung bearbeiten…
+es: Modificar la conexión…
+it: Modifica la connessione…
+
+en: Account: {user} · password stored in Windows
+fr: Compte : {user} · mot de passe enregistré dans Windows
+de: Konto: {user} · Passwort in Windows gespeichert
+es: Cuenta: {user} · contraseña guardada en Windows
+it: Account: {user} · password memorizzata in Windows
+
+en: Stops the backup on the NAS and erases the stored password. The copy on the NAS is left as is.
+fr: Arrête la sauvegarde sur le NAS et efface le mot de passe enregistré. La copie du NAS est laissée telle quelle.
+de: Beendet die Sicherung auf dem NAS und löscht das gespeicherte Passwort. Die Kopie auf dem NAS bleibt unverändert.
+es: Detiene la copia en el NAS y borra la contraseña guardada. La copia del NAS se deja tal cual.
+it: Interrompe il backup sul NAS e cancella la password memorizzata. La copia sul NAS resta com'è.
+
+en: Papier does not try again by itself, so that the NAS does not block this PC. Correct the connection, or click “Synchronize now” to try again.
+fr: Papier ne réessaie pas tout seul, pour que le NAS ne bloque pas ce PC. Corrigez la connexion, ou cliquez sur « Synchroniser maintenant » pour réessayer.
+de: Papier versucht es nicht von selbst erneut, damit das NAS diesen PC nicht sperrt. Korrigieren Sie die Verbindung oder klicken Sie auf „Jetzt synchronisieren“, um es erneut zu versuchen.
+es: Papier no lo vuelve a intentar por sí mismo, para que el NAS no bloquee este PC. Corrija la conexión o haga clic en «Sincronizar ahora» para volver a intentarlo.
+it: Papier non riprova da solo, per evitare che il NAS blocchi questo PC. Correggi la connessione o fai clic su «Sincronizza ora» per riprovare.
+
+en: The NAS holds a more recent version of the database. Papier will restart to retrieve it; the current local database is kept in the “_avant-recuperation” folder of the database.
+fr: Le NAS contient une version plus récente de la base. Papier va redémarrer pour la récupérer ; la base locale actuelle est conservée dans le dossier « _avant-recuperation » de la base.
+de: Das NAS enthält eine neuere Version der Datenbank. Papier startet neu, um sie zu übernehmen; die aktuelle lokale Datenbank wird im Ordner „_avant-recuperation“ der Datenbank aufbewahrt.
+es: El NAS contiene una versión más reciente de la base. Papier se reiniciará para recuperarla; la base local actual se conserva en la carpeta «_avant-recuperation» de la base.
+it: Il NAS contiene una versione più recente dell'archivio. Papier si riavvierà per recuperarla; l'archivio locale attuale viene conservato nella cartella «_avant-recuperation» dell'archivio.
+
+en: As a precaution, automatic sending is paused: the local database contains far fewer documents than the copy on the NAS. If this is intended, send it; the current version on the NAS will be kept in its “_conflits” folder.
+fr: Par prudence, l'envoi automatique est suspendu : la base locale contient beaucoup moins de documents que la copie du NAS. Si c'est voulu, envoyez-la ; la version actuelle du NAS sera conservée dans son dossier « _conflits ».
+de: Vorsichtshalber ist das automatische Senden angehalten: Die lokale Datenbank enthält viel weniger Dokumente als die Kopie auf dem NAS. Wenn das gewollt ist, senden Sie sie; die aktuelle Version auf dem NAS wird in ihrem Ordner „_conflits“ aufbewahrt.
+es: Por precaución, el envío automático está en pausa: la base local contiene muchos menos documentos que la copia del NAS. Si es intencionado, envíela; la versión actual del NAS se conservará en su carpeta «_conflits».
+it: Per prudenza, l'invio automatico è sospeso: l'archivio locale contiene molti meno documenti della copia sul NAS. Se è voluto, invialo; la versione attuale sul NAS sarà conservata nella sua cartella «_conflits».
+
+en: This NAS folder contains the copy of another Papier database: nothing is sent to it. On a new PC or after a reinstallation, you can replace the local database with this copy; otherwise, choose another folder.
+fr: Ce dossier du NAS contient la copie d'une autre base Papier : rien n'y est envoyé. Sur un nouveau PC ou après une réinstallation, vous pouvez remplacer la base locale par cette copie ; sinon, choisissez un autre dossier.
+de: Dieser NAS-Ordner enthält die Kopie einer anderen Papier-Datenbank: Es wird nichts dorthin gesendet. Auf einem neuen PC oder nach einer Neuinstallation können Sie die lokale Datenbank durch diese Kopie ersetzen; andernfalls wählen Sie einen anderen Ordner.
+es: Esta carpeta del NAS contiene la copia de otra base Papier: no se envía nada a ella. En un PC nuevo o tras una reinstalación, puede sustituir la base local por esta copia; si no, elija otra carpeta.
+it: Questa cartella del NAS contiene la copia di un altro archivio Papier: non vi viene inviato nulla. Su un nuovo PC o dopo una reinstallazione, puoi sostituire l'archivio locale con questa copia; altrimenti, scegli un'altra cartella.
+
+en: Once a day, after a synchronization, Papier checks the copy on the NAS (sound database, no missing page) and saves a dated zip of the database in its “_sauvegardes” folder.
+fr: Une fois par jour, après une synchronisation, Papier contrôle la copie du NAS (base saine, aucune page manquante) et range un zip daté de la base dans son dossier « _sauvegardes ».
+de: Einmal täglich prüft Papier nach einer Synchronisierung die Kopie auf dem NAS (Datenbank intakt, keine fehlende Seite) und legt ein datiertes Zip der Datenbank in ihrem Ordner „_sauvegardes“ ab.
+es: Una vez al día, tras una sincronización, Papier comprueba la copia del NAS (base sana, ninguna página ausente) y guarda un zip fechado de la base en su carpeta «_sauvegardes».
+it: Una volta al giorno, dopo una sincronizzazione, Papier controlla la copia sul NAS (archivio integro, nessuna pagina mancante) e salva uno zip datato dell'archivio nella sua cartella «_sauvegardes».
+
+en: Papier will restart and replace the local database with the copy on the NAS. The current local database is not erased: it is kept in the “_avant-recuperation” folder of the database.
+fr: Papier va redémarrer et remplacer la base locale par la copie du NAS. La base locale actuelle n'est pas effacée : elle est conservée dans le dossier « _avant-recuperation » de la base.
+de: Papier startet neu und ersetzt die lokale Datenbank durch die Kopie auf dem NAS. Die aktuelle lokale Datenbank wird nicht gelöscht: Sie wird im Ordner „_avant-recuperation“ der Datenbank aufbewahrt.
+es: Papier se reiniciará y sustituirá la base local por la copia del NAS. La base local actual no se borra: se conserva en la carpeta «_avant-recuperation» de la base.
+it: Papier si riavvierà e sostituirà l'archivio locale con la copia sul NAS. L'archivio locale attuale non viene cancellato: viene conservato nella cartella «_avant-recuperation» dell'archivio.
+
+en: Replace my local database with the copy on the NAS…
+fr: Remplacer ma base locale par la copie du NAS…
+de: Meine lokale Datenbank durch die Kopie auf dem NAS ersetzen…
+es: Sustituir mi base local por la copia del NAS…
+it: Sostituisci il mio archivio locale con la copia sul NAS…
+
+en: Empty the trash of the NAS…
+fr: Vider la corbeille du NAS…
+de: Papierkorb des NAS leeren…
+es: Vaciar la papelera del NAS…
+it: Svuota il cestino del NAS…
+
+en: Files removed from the copy by synchronizations, stored in its “_corbeille” folder.
+fr: Fichiers retirés de la copie par les synchronisations, rangés dans son dossier « _corbeille ».
+de: Durch Synchronisierungen aus der Kopie entfernte Dateien, abgelegt in ihrem Ordner „_corbeille“.
+es: Archivos retirados de la copia por las sincronizaciones, guardados en su carpeta «_corbeille».
+it: File rimossi dalla copia dalle sincronizzazioni, conservati nella sua cartella «_corbeille».
+
+en: The trash of the NAS contains {files} file(s), {size}. They will be deleted permanently; your documents are not affected.
+fr: La corbeille du NAS contient {files} fichier(s), {size}. Ils seront supprimés définitivement ; vos documents ne sont pas touchés.
+de: Der Papierkorb des NAS enthält {files} Datei(en), {size}. Sie werden endgültig gelöscht; Ihre Dokumente sind nicht betroffen.
+es: La papelera del NAS contiene {files} archivo(s), {size}. Se eliminarán definitivamente; sus documentos no se ven afectados.
+it: Il cestino del NAS contiene {files} file, {size}. Verranno eliminati definitivamente; i tuoi documenti non vengono toccati.
+
+en: Sending the latest changes to the NAS…
+fr: Envoi des derniers changements vers le NAS…
+de: Die letzten Änderungen werden an das NAS gesendet…
+es: Enviando los últimos cambios al NAS…
+it: Invio delle ultime modifiche al NAS…
+
+en: Checking the NAS…
+fr: Vérification du NAS…
+de: NAS wird geprüft…
+es: Comprobando el NAS…
+it: Controllo del NAS…
+
+en: NAS ADDRESS
+fr: ADRESSE DU NAS
+de: ADRESSE DES NAS
+es: DIRECCIÓN DEL NAS
+it: INDIRIZZO DEL NAS
+
+en: Name or IP address: NAS, 192.168.1.20…
+fr: Nom ou adresse IP : NAS, 192.168.1.20…
+de: Name oder IP-Adresse: NAS, 192.168.1.20…
+es: Nombre o dirección IP: NAS, 192.168.1.20…
+it: Nome o indirizzo IP: NAS, 192.168.1.20…
+
+en: SHARED FOLDER
+fr: DOSSIER PARTAGÉ
+de: FREIGEGEBENER ORDNER
+es: CARPETA COMPARTIDA
+it: CARTELLA CONDIVISA
+
+en: USER NAME ON THE NAS
+fr: IDENTIFIANT SUR LE NAS
+de: BENUTZERNAME AUF DEM NAS
+es: USUARIO EN EL NAS
+it: NOME UTENTE SUL NAS
+
+en: PASSWORD
+fr: MOT DE PASSE
+de: PASSWORT
+es: CONTRASEÑA
+it: PASSWORD
+
+en: Leave empty to keep the stored password
+fr: Laisser vide pour garder le mot de passe enregistré
+de: Leer lassen, um das gespeicherte Passwort zu behalten
+es: Dejar vacío para conservar la contraseña guardada
+it: Lascia vuoto per mantenere la password memorizzata
+
+en: Show the password
+fr: Afficher le mot de passe
+de: Passwort anzeigen
+es: Mostrar la contraseña
+it: Mostra la password
+
+en: Connect and remember
+fr: Se connecter et mémoriser
+de: Verbinden und merken
+es: Conectar y recordar
+it: Connetti e memorizza
+
+# src/svg.rs (0.25.0, images SVG)
+
+en: This SVG image is empty, or Papier cannot display its content: {file}
+fr: Cette image SVG est vide, ou Papier ne peut pas afficher son contenu : {file}
+de: Dieses SVG-Bild ist leer, oder Papier kann seinen Inhalt nicht anzeigen: {file}
+es: Esta imagen SVG está vacía o Papier no puede mostrar su contenido: {file}
+it: Questa immagine SVG è vuota oppure Papier non può mostrarne il contenuto: {file}

@@ -1303,24 +1303,42 @@ fn closing_window(app: &mut Papier, ctx: &egui::Context) {
                     ui.set_width(520.0);
                     heading(ui, t!("Closing Papier"), 20.0);
                     space(ui, 14.0);
-                    match app.reference_status {
-                        Status::Sending(state) if state.total() > 0 => {
-                            muted(ui, t!("Sending the latest changes to the reference location…"));
-                            space(ui, 8.0);
-                            progress_bar(ui, state.done, state.total(), t!("files"));
-                            muted(ui, state.detail());
+                    let mut first = true;
+                    for (active, status, nas) in [
+                        (app.reference_folder.is_some(), &app.reference_status, false),
+                        (app.nas.folder.is_some(), &app.nas.status, true),
+                    ] {
+                        if !active {
+                            continue;
                         }
-                        Status::Sending(_) => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                muted(ui, t!("Sending the latest changes to the reference location…"));
-                            });
+                        if !first {
+                            space(ui, 12.0);
                         }
-                        _ => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                muted(ui, t!("Checking the reference location…"));
-                            });
+                        first = false;
+                        let sending = if nas {
+                            t!("Sending the latest changes to the NAS…")
+                        } else {
+                            t!("Sending the latest changes to the reference location…")
+                        };
+                        match status {
+                            Status::Sending(state) if state.total() > 0 => {
+                                muted(ui, sending);
+                                space(ui, 8.0);
+                                progress_bar(ui, state.done, state.total(), t!("files"));
+                                muted(ui, state.detail());
+                            }
+                            Status::Sending(_) => {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    muted(ui, sending);
+                                });
+                            }
+                            _ => {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    muted(ui, if nas { t!("Checking the NAS…") } else { t!("Checking the reference location…") });
+                                });
+                            }
                         }
                     }
                     space(ui, 12.0);
@@ -1445,6 +1463,29 @@ fn topbar(app: &mut Papier, ui: &mut egui::Ui) {
                 ui.add_space(4.0);
                 label(ui, "•", 10.0, color);
             }
+            // Sauvegarde sur NAS : discrète quand tout va bien.
+            if !matches!(app.nas.status, crate::reference::Status::Off) {
+                ui.add_space(12.0);
+                let state = app.nas.status.nas_text();
+                let text = match app.nas.status {
+                    crate::reference::Status::UpToDate { .. } => "NAS".to_string(),
+                    _ => state.clone(),
+                };
+                let response = ui
+                    .add(
+                        egui::Label::new(egui::RichText::new(text).size(11.5).color(colors::muted()))
+                            .sense(Sense::click()),
+                    )
+                    .on_hover_text(match &app.nas.folder {
+                        Some(folder) => format!("{state}\n{}", folder.display()),
+                        None => state,
+                    });
+                if response.clicked() {
+                    app.settings_modal = true;
+                }
+                ui.add_space(4.0);
+                label(ui, "•", 10.0, reference_color(&app.nas.status));
+            }
         });
     });
 }
@@ -1463,6 +1504,7 @@ fn reference_color(status: &crate::reference::Status) -> Color32 {
         | Status::NeedsConfirmation { .. }
         | Status::Foreign
         | Status::Unrecognized
+        | Status::Refused(_)
         | Status::Error(_) => colors::error(),
     }
 }
@@ -1501,7 +1543,7 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
         {
             if let Some(paths) = rfd::FileDialog::new()
                 .add_filter(t!("Documents, PDF and images"), crate::office::ALL_IMPORT_EXTENSIONS)
-                .add_filter(t!("PDF and images"), &["pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"])
+                .add_filter(t!("PDF and images"), &["pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "svg", "svgz"])
                 .add_filter(t!("Word, OpenDocument and text"), crate::office::EXTENSIONS)
                 .pick_files()
             {
@@ -4163,6 +4205,12 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             line(ui);
             space(ui, 16.0);
             reference_settings(app, ui, &mut storage_action);
+            if crate::nas::supported() {
+                space(ui, 20.0);
+                line(ui);
+                space(ui, 16.0);
+                nas_settings(app, ui, &mut storage_action);
+            }
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
@@ -4301,7 +4349,30 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 app.storage_switch_target = None;
                 app.reference_recover_confirm = None;
                 app.reference_trash_confirm = None;
+                app.nas.recover_confirm = false;
+                app.nas.trash_confirm = None;
             }
+            Some("nas-formulaire") => app.edit_nas(),
+            Some("nas-connecter") => app.connect_nas(),
+            Some("nas-abandonner") => app.nas.draft = None,
+            Some("nas-sync") => {
+                app.nas.error = None;
+                app.nas_command(crate::reference::Command::Now);
+            }
+            Some("nas-retirer") => app.disable_nas(),
+            Some("nas-forcer") => app.nas_command(crate::reference::Command::ForcePush),
+            Some("nas-sauvegarder") => {
+                app.nas.backup_asked = true;
+                app.nas_command(crate::reference::Command::BackupNow);
+            }
+            Some("nas-demande") => app.nas.recover_confirm = true,
+            Some("nas-recuperer") => app.recover_reference(false, true),
+            Some("nas-confirmer") => {
+                let other = matches!(app.nas.status, crate::reference::Status::Foreign | crate::reference::Status::Error(_));
+                app.recover_reference(other, true);
+            }
+            Some("nas-corbeille") => app.empty_nas_trash(false),
+            Some("nas-corbeille-ok") => app.empty_nas_trash(true),
             Some("ref-choisir") => app.choose_reference(),
             Some("ref-sync") => {
                 app.reference_error = None;
@@ -4313,7 +4384,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 app.reference_backup_asked = true;
                 app.reference_command(crate::reference::Command::BackupNow);
             }
-            Some("ref-recuperer") => app.recover_reference(false),
+            Some("ref-recuperer") => app.recover_reference(false, false),
             Some("ref-demande") => {
                 let other = matches!(
                     app.reference_status,
@@ -4325,7 +4396,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             Some("ref-corbeille-ok") => app.empty_reference_trash(),
             Some("ref-confirmer") => {
                 let other = app.reference_recover_confirm.unwrap_or(false);
-                app.recover_reference(other);
+                app.recover_reference(other, false);
             }
             _ => {}
         }
@@ -4341,6 +4412,12 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             app.storage_move_target = None;
             app.storage_switch_target = None;
             app.reference_recover_confirm = None;
+            app.nas.recover_confirm = false;
+            app.nas.trash_confirm = None;
+            // Saisie abandonnée, mot de passe compris (sauf essai en cours).
+            if app.nas.draft.as_ref().is_some_and(|draft| !draft.connecting) {
+                app.nas.draft = None;
+            }
         }
     }
     if app.help_modal {
@@ -4645,7 +4722,14 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
         _ => {}
     }
     space(ui, 14.0);
-    backup_settings(app, ui, &folder, action);
+    let changed = backup_settings(
+        ui, &folder, &mut app.backup_active, &mut app.backup_keep, app.reference_backup.as_ref(), "ref-sauvegarder", action,
+    );
+    if changed {
+        if let Err(error) = crate::reference::configure_backups(&crate::reference::settings_file(), app.backup_active, app.backup_keep) {
+            app.reference_error = Some(format!("{error:#}"));
+        }
+    }
     space(ui, 12.0);
     match app.reference_recover_confirm {
         None => {
@@ -4700,27 +4784,36 @@ fn reference_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&
 }
 
 /// Sauvegardes datées du lieu de référence et contrôle « base saine ».
-fn backup_settings(app: &mut Papier, ui: &mut egui::Ui, folder: &std::path::Path, action: &mut Option<&'static str>) {
+/// (lieu de référence ou NAS). `true` si un réglage a changé.
+fn backup_settings(
+    ui: &mut egui::Ui,
+    folder: &std::path::Path,
+    active: &mut bool,
+    keep: &mut u32,
+    last: Option<&crate::reference::BackupReport>,
+    back_up_now: &'static str,
+    action: &mut Option<&'static str>,
+) -> bool {
+    let nas = back_up_now == "nas-sauvegarder";
     label(ui, t!("Dated backups"), 13.5, colors::text());
     space(ui, 4.0);
-    muted(ui, t!("Once a day, after a synchronization, Papier checks the reference (sound database, no missing page) and saves a dated zip of the database in its “_sauvegardes” folder. The pages stay in the reference; files removed from it go to its “_corbeille” folder."));
+    muted(ui, if nas {
+        t!("Once a day, after a synchronization, Papier checks the copy on the NAS (sound database, no missing page) and saves a dated zip of the database in its “_sauvegardes” folder.")
+    } else {
+        t!("Once a day, after a synchronization, Papier checks the reference (sound database, no missing page) and saves a dated zip of the database in its “_sauvegardes” folder. The pages stay in the reference; files removed from it go to its “_corbeille” folder.")
+    });
     space(ui, 8.0);
     let mut changed = false;
-    changed |= ui.checkbox(&mut app.backup_active, t!("Daily backup and check")).changed();
+    changed |= ui.checkbox(active, t!("Daily backup and check")).changed();
     ui.horizontal(|ui| {
         muted(ui, t!("Keep the last"));
         changed |= ui
-            .add(egui::DragValue::new(&mut app.backup_keep).range(1..=100).speed(0.2))
+            .add(egui::DragValue::new(keep).range(1..=100).speed(0.2))
             .changed();
         muted(ui, t!("backups, plus one per month for a year"));
     });
-    if changed {
-        if let Err(error) = crate::reference::configure_backups(&crate::reference::settings_file(), app.backup_active, app.backup_keep) {
-            app.reference_error = Some(format!("{error:#}"));
-        }
-    }
     space(ui, 6.0);
-    match &app.reference_backup {
+    match last {
         Some(report) => {
             let color = if report.healthy() { colors::text() } else { colors::error() };
             label(ui, report.text(), 12.0, color);
@@ -4738,12 +4831,192 @@ fn backup_settings(app: &mut Papier, ui: &mut egui::Ui, folder: &std::path::Path
             .on_hover_text(t!("Synchronizes first if needed, then backs up and checks the reference"))
             .clicked()
         {
-            *action = Some("ref-sauvegarder");
+            *action = Some(back_up_now);
         }
         if subtle(ui, t!("Open the backups folder")).clicked() {
             let backups = folder.join(crate::reference::BACKUPS);
             let _ = std::fs::create_dir_all(&backups);
             let _ = open::that(backups);
+        }
+    });
+    changed
+}
+
+/// Préférences › Sauvegarde sur NAS : seconde copie, connexion mémorisée.
+fn nas_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&'static str>) {
+    use crate::reference::Status;
+    heading(ui, t!("Backup on a NAS"), 17.0);
+    space(ui, 10.0);
+    muted(ui, t!("A second copy of the database, in addition to the reference location. Papier opens the connection to the NAS by itself; the password is kept by Windows (Credential Manager), never in the files of Papier."));
+    space(ui, 10.0);
+    if app.nas.draft.is_some() {
+        nas_form(app, ui, action);
+        return;
+    }
+    let (Some(folder), Some(connection)) = (app.nas.folder.clone(), app.nas.connection.clone()) else {
+        if outline(ui, t!("Connect to a NAS…")).clicked() {
+            *action = Some("nas-formulaire");
+        }
+        if let Some(error) = &app.nas.error {
+            space(ui, 10.0);
+            label(ui, error.clone(), 12.0, colors::error());
+        }
+        return;
+    };
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(folder.to_string_lossy()).size(13.0).color(colors::text()).monospace(),
+        )
+        .selectable(true)
+        .wrap(),
+    );
+    space(ui, 4.0);
+    muted(ui, t!("Account: {user} · password stored in Windows", user = connection.utilisateur));
+    space(ui, 6.0);
+    ui.horizontal(|ui| {
+        label(ui, "•", 10.0, reference_color(&app.nas.status));
+        label(ui, app.nas.status.nas_text(), 12.5, colors::text());
+    });
+    space(ui, 10.0);
+    ui.horizontal(|ui| {
+        if outline(ui, t!("Synchronize now")).clicked() {
+            *action = Some("nas-sync");
+        }
+        if outline(ui, t!("Edit the connection…")).clicked() {
+            *action = Some("nas-formulaire");
+        }
+        if outline(ui, t!("Stop using"))
+            .on_hover_text(t!("Stops the backup on the NAS and erases the stored password. The copy on the NAS is left as is."))
+            .clicked()
+        {
+            *action = Some("nas-retirer");
+        }
+    });
+    match &app.nas.status {
+        Status::Refused(reason) => {
+            space(ui, 12.0);
+            label(ui, reason.clone(), 12.0, colors::error());
+            muted(ui, t!("Papier does not try again by itself, so that the NAS does not block this PC. Correct the connection, or click “Synchronize now” to try again."));
+        }
+        Status::NewerOnReference => {
+            space(ui, 12.0);
+            muted(ui, t!("The NAS holds a more recent version of the database. Papier will restart to retrieve it; the current local database is kept in the “_avant-recuperation” folder of the database."));
+            space(ui, 8.0);
+            if primary(ui, t!("Retrieve and restart"), true).clicked() {
+                *action = Some("nas-recuperer");
+            }
+        }
+        Status::NeedsConfirmation { .. } => {
+            space(ui, 12.0);
+            muted(ui, t!("As a precaution, automatic sending is paused: the local database contains far fewer documents than the copy on the NAS. If this is intended, send it; the current version on the NAS will be kept in its “_conflits” folder."));
+            space(ui, 8.0);
+            if outline(ui, t!("Send anyway")).clicked() {
+                *action = Some("nas-forcer");
+            }
+        }
+        Status::Foreign => {
+            space(ui, 12.0);
+            muted(ui, t!("This NAS folder contains the copy of another Papier database: nothing is sent to it. On a new PC or after a reinstallation, you can replace the local database with this copy; otherwise, choose another folder."));
+        }
+        Status::Unrecognized => {
+            space(ui, 12.0);
+            muted(ui, t!("This folder contains a Papier database that is not a reference location: Papier leaves it alone. Choose another folder."));
+        }
+        _ => {}
+    }
+    space(ui, 14.0);
+    let changed = backup_settings(
+        ui, &folder, &mut app.nas.backup_active, &mut app.nas.backup_keep, app.nas.backup.as_ref(), "nas-sauvegarder", action,
+    );
+    if changed {
+        if let Err(error) = crate::reference::configure_backups(&crate::reference::nas_settings_file(), app.nas.backup_active, app.nas.backup_keep) {
+            app.nas.error = Some(format!("{error:#}"));
+        }
+    }
+    space(ui, 12.0);
+    if app.nas.recover_confirm {
+        muted(ui, t!("Papier will restart and replace the local database with the copy on the NAS. The current local database is not erased: it is kept in the “_avant-recuperation” folder of the database."));
+        space(ui, 8.0);
+        ui.horizontal(|ui| {
+            if primary(ui, t!("Replace and restart"), true).clicked() {
+                *action = Some("nas-confirmer");
+            }
+            if outline(ui, t!("Cancel")).clicked() {
+                *action = Some("annuler");
+            }
+        });
+    } else if subtle(ui, t!("Replace my local database with the copy on the NAS…")).clicked() {
+        *action = Some("nas-demande");
+    }
+    space(ui, 8.0);
+    match app.nas.trash_confirm {
+        None => {
+            if subtle(ui, t!("Empty the trash of the NAS…"))
+                .on_hover_text(t!("Files removed from the copy by synchronizations, stored in its “_corbeille” folder."))
+                .clicked()
+            {
+                *action = Some("nas-corbeille");
+            }
+        }
+        Some((files, bytes)) => {
+            muted(ui, t!(
+                "The trash of the NAS contains {files} file(s), {size}. They will be deleted permanently; your documents are not affected.",
+                files = files,
+                size = crate::reference::size_text(bytes)
+            ));
+            space(ui, 8.0);
+            ui.horizontal(|ui| {
+                if primary(ui, t!("Empty the trash"), true).clicked() {
+                    *action = Some("nas-corbeille-ok");
+                }
+                if outline(ui, t!("Cancel")).clicked() {
+                    *action = Some("annuler");
+                }
+            });
+        }
+    }
+    if let Some(error) = &app.nas.error {
+        space(ui, 10.0);
+        label(ui, error.clone(), 12.0, colors::error());
+    }
+}
+
+/// Formulaire : adresse du NAS, dossier partagé, identifiant, mot de passe.
+fn nas_form(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&'static str>) {
+    let Some(draft) = app.nas.draft.as_mut() else { return };
+    let mut submit = false;
+    ui.add_enabled_ui(!draft.connecting, |ui| {
+        let mut field = |ui: &mut egui::Ui, title: &str, value: &mut String, hint: &str, hidden: bool| {
+            label(ui, title, 10.0, colors::muted());
+            space(ui, 4.0);
+            let response = ui.add(
+                egui::TextEdit::singleline(value).desired_width(340.0).margin(Margin::symmetric(8, 6)).hint_text(hint).password(hidden),
+            );
+            submit |= response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            space(ui, 10.0);
+        };
+        field(ui, t!("NAS ADDRESS"), &mut draft.address, t!("Name or IP address: NAS, 192.168.1.20…"), false);
+        field(ui, t!("SHARED FOLDER"), &mut draft.folder, "documents/Papier", false);
+        field(ui, t!("USER NAME ON THE NAS"), &mut draft.user, "", false);
+        let hint = if draft.known { t!("Leave empty to keep the stored password") } else { "" };
+        field(ui, t!("PASSWORD"), &mut draft.password, hint, !draft.show_password);
+        ui.checkbox(&mut draft.show_password, t!("Show the password"));
+    });
+    if let Some(error) = &draft.error {
+        space(ui, 10.0);
+        label(ui, error.clone(), 12.0, colors::error());
+    }
+    space(ui, 12.0);
+    let connecting = draft.connecting;
+    ui.horizontal(|ui| {
+        if primary(ui, t!("Connect and remember"), !connecting).clicked() || (submit && !connecting) {
+            *action = Some("nas-connecter");
+        }
+        if connecting {
+            ui.spinner();
+            muted(ui, t!("Connecting to the NAS…"));
+        } else if outline(ui, t!("Cancel")).clicked() {
+            *action = Some("nas-abandonner");
         }
     });
 }
@@ -4757,7 +5030,7 @@ fn more_menu(app: &mut Papier, ctx: &egui::Context) {
         if outline(ui, t!("+  Add pages (PDF, images, documents)")).clicked() {
             if let Some(paths) = rfd::FileDialog::new()
                 .add_filter(t!("Documents, PDF and images"), crate::office::ALL_IMPORT_EXTENSIONS)
-                .add_filter(t!("PDF and images"), &["pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"])
+                .add_filter(t!("PDF and images"), &["pdf", "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "svg", "svgz"])
                 .add_filter(t!("Word, OpenDocument and text"), crate::office::EXTENSIONS)
                 .pick_files()
             {

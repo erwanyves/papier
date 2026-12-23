@@ -4,6 +4,14 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.25.0](https://github.com/erwanyves/papier/releases/tag/v0.25.0) – 2026-12-23
+
+SVG images: .svg and .svgz drawings can now be imported like any other image, with the “+” button, by dragging them into the window, or as added pages. Each drawing becomes a sharp page on a white background (dark if the drawing is white). Text stored as text in the drawing is searchable at once, without OCR; otherwise OCR reads the page. The original SVG file is kept and can be recovered with “Export native format”.
+
+## [0.24.0](https://github.com/erwanyves/papier/releases/tag/v0.24.0)
+
+Backup on a NAS: Preferences now offers a second copy of the database on a NAS, in addition to the reference location (external drive or other), which does not change. Enter the address, shared folder, user name and password once: Papier then opens the connection by itself, sends each change, and makes a dated backup every day. The password is kept by Windows (Credential Manager), never in Papier's files. If the NAS is off, changes are sent later; if it refuses the connection, Papier says why and waits for you. On a new PC, this copy can replace the local database. Windows only.
+
 ## [0.23.0](https://github.com/erwanyves/papier/releases/tag/v0.23.0) – 2026-12-22
 
 Duplicates and changed originals: after each import or scan, Papier checks whether a similar document (same paper scanned twice, for example) is already in the database and shows the two side by side: delete one, keep both, or decide later (can be turned off in Preferences › Duplicates). Papier now also remembers where each imported file came from: if that file still exists and has changed, a banner proposes to update the document. The pages of that file are replaced in place; title, tags, collections, deadline and pages added from elsewhere stay. You can also import the new version separately or ignore it. Importing again a file that has changed offers the same choice. For documents already in the database, Preferences › Original files › “Find the original files in a folder…” finds their files by content.
