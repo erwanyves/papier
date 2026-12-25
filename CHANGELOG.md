@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.26.0](https://github.com/erwanyves/papier/releases/tag/v0.26.0) – 2026-12-25
+
+Backup on a NAS, now on macOS and Linux too: the same form as on Windows (address, shared folder, user name, password), entered once in Preferences. Papier opens the connection by itself, sends each change and makes a dated backup every day. The password is kept by the system: Windows Credential Manager, macOS Keychain or the keyring of the Linux desktop. On Linux, the packages gvfs-backends and gvfs-fuse are needed. Nothing changes on Windows.
+
 ## [0.25.0](https://github.com/erwanyves/papier/releases/tag/v0.25.0) – 2026-12-23
 
 SVG images: .svg and .svgz drawings can now be imported like any other image, with the “+” button, by dragging them into the window, or as added pages. Each drawing becomes a sharp page on a white background (dark if the drawing is white). Text stored as text in the drawing is searchable at once, without OCR; otherwise OCR reads the page. The original SVG file is kept and can be recovered with “Export native format”.

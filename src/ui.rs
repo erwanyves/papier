@@ -4205,12 +4205,10 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             line(ui);
             space(ui, 16.0);
             reference_settings(app, ui, &mut storage_action);
-            if crate::nas::supported() {
-                space(ui, 20.0);
-                line(ui);
-                space(ui, 16.0);
-                nas_settings(app, ui, &mut storage_action);
-            }
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 16.0);
+            nas_settings(app, ui, &mut storage_action);
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
@@ -4847,7 +4845,7 @@ fn nas_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&'stati
     use crate::reference::Status;
     heading(ui, t!("Backup on a NAS"), 17.0);
     space(ui, 10.0);
-    muted(ui, t!("A second copy of the database, in addition to the reference location. Papier opens the connection to the NAS by itself; the password is kept by Windows (Credential Manager), never in the files of Papier."));
+    muted(ui, t!("A second copy of the database, in addition to the reference location. Papier opens the connection to the NAS by itself; the password is kept by the system (Windows Credential Manager, macOS Keychain, Linux keyring), never in the files of Papier."));
     space(ui, 10.0);
     if app.nas.draft.is_some() {
         nas_form(app, ui, action);
@@ -4865,13 +4863,13 @@ fn nas_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&'stati
     };
     ui.add(
         egui::Label::new(
-            egui::RichText::new(folder.to_string_lossy()).size(13.0).color(colors::text()).monospace(),
+            egui::RichText::new(crate::nas::display(&folder)).size(13.0).color(colors::text()).monospace(),
         )
         .selectable(true)
         .wrap(),
     );
     space(ui, 4.0);
-    muted(ui, t!("Account: {user} · password stored in Windows", user = connection.utilisateur));
+    muted(ui, t!("Account: {user} · password kept by the system", user = connection.utilisateur));
     space(ui, 6.0);
     ui.horizontal(|ui| {
         label(ui, "•", 10.0, reference_color(&app.nas.status));

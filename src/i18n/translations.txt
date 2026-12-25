@@ -7036,11 +7036,11 @@ de: {host} antwortet nicht. Prüfen Sie, ob das NAS eingeschaltet ist, dieser PC
 es: {host} no responde. Compruebe que el NAS está encendido, que este PC está en la misma red y que el uso compartido de archivos (SMB) está activado en el NAS.
 it: {host} non risponde. Verifica che il NAS sia acceso, che questo PC sia sulla stessa rete e che la condivisione dei file (SMB) sia attiva sul NAS.
 
-en: The password of the NAS is no longer stored in Windows: enter it again.
-fr: Le mot de passe du NAS n'est plus enregistré dans Windows : saisissez-le à nouveau.
-de: Das Passwort des NAS ist nicht mehr in Windows gespeichert: Geben Sie es erneut ein.
-es: La contraseña del NAS ya no está guardada en Windows: introdúzcala de nuevo.
-it: La password del NAS non è più memorizzata in Windows: inseriscila di nuovo.
+en: The password of the NAS is no longer stored on this computer: enter it again.
+fr: Le mot de passe du NAS n'est plus enregistré sur cet ordinateur : saisissez-le à nouveau.
+de: Das Passwort des NAS ist auf diesem Computer nicht mehr gespeichert: Geben Sie es erneut ein.
+es: La contraseña del NAS ya no está guardada en este ordenador: introdúzcala de nuevo.
+it: La password del NAS non è più memorizzata su questo computer: inseriscila di nuovo.
 
 en: Windows could not store the password of the NAS
 fr: Windows n'a pas pu enregistrer le mot de passe du NAS
@@ -7228,11 +7228,11 @@ de: Sicherung auf einem NAS
 es: Copia en un NAS
 it: Backup su NAS
 
-en: A second copy of the database, in addition to the reference location. Papier opens the connection to the NAS by itself; the password is kept by Windows (Credential Manager), never in the files of Papier.
-fr: Une seconde copie de la base, en plus du lieu de référence. Papier ouvre lui-même la connexion au NAS ; le mot de passe est gardé par Windows (Gestionnaire d'identification), jamais dans les fichiers de Papier.
-de: Eine zweite Kopie der Datenbank, zusätzlich zum Referenzort. Papier stellt die Verbindung zum NAS selbst her; das Passwort bewahrt Windows auf (Anmeldeinformationsverwaltung), nie die Dateien von Papier.
-es: Una segunda copia de la base, además de la ubicación de referencia. Papier abre por sí mismo la conexión con el NAS; la contraseña la guarda Windows (Administrador de credenciales), nunca los archivos de Papier.
-it: Una seconda copia dell'archivio, oltre alla posizione di riferimento. Papier apre da solo la connessione al NAS; la password è conservata da Windows (Gestione credenziali), mai nei file di Papier.
+en: A second copy of the database, in addition to the reference location. Papier opens the connection to the NAS by itself; the password is kept by the system (Windows Credential Manager, macOS Keychain, Linux keyring), never in the files of Papier.
+fr: Une seconde copie de la base, en plus du lieu de référence. Papier ouvre lui-même la connexion au NAS ; le mot de passe est gardé par le système (Gestionnaire d'identification de Windows, trousseau de macOS ou de Linux), jamais dans les fichiers de Papier.
+de: Eine zweite Kopie der Datenbank, zusätzlich zum Referenzort. Papier stellt die Verbindung zum NAS selbst her; das Passwort bewahrt das System auf (Windows-Anmeldeinformationsverwaltung, macOS-Schlüsselbund, Linux-Schlüsselbund), nie die Dateien von Papier.
+es: Una segunda copia de la base, además de la ubicación de referencia. Papier abre por sí mismo la conexión con el NAS; la contraseña la guarda el sistema (Administrador de credenciales de Windows, llavero de macOS o de Linux), nunca los archivos de Papier.
+it: Una seconda copia dell'archivio, oltre alla posizione di riferimento. Papier apre da solo la connessione al NAS; la password è conservata dal sistema (Gestione credenziali di Windows, portachiavi di macOS o di Linux), mai nei file di Papier.
 
 en: Connect to a NAS…
 fr: Se connecter à un NAS…
@@ -7246,11 +7246,11 @@ de: Verbindung bearbeiten…
 es: Modificar la conexión…
 it: Modifica la connessione…
 
-en: Account: {user} · password stored in Windows
-fr: Compte : {user} · mot de passe enregistré dans Windows
-de: Konto: {user} · Passwort in Windows gespeichert
-es: Cuenta: {user} · contraseña guardada en Windows
-it: Account: {user} · password memorizzata in Windows
+en: Account: {user} · password kept by the system
+fr: Compte : {user} · mot de passe gardé par le système
+de: Konto: {user} · Passwort vom System aufbewahrt
+es: Cuenta: {user} · contraseña guardada por el sistema
+it: Account: {user} · password conservata dal sistema
 
 en: Stops the backup on the NAS and erases the stored password. The copy on the NAS is left as is.
 fr: Arrête la sauvegarde sur le NAS et efface le mot de passe enregistré. La copie du NAS est laissée telle quelle.
@@ -7385,3 +7385,41 @@ fr: Cette image SVG est vide, ou Papier ne peut pas afficher son contenu : {file
 de: Dieses SVG-Bild ist leer, oder Papier kann seinen Inhalt nicht anzeigen: {file}
 es: Esta imagen SVG está vacía o Papier no puede mostrar su contenido: {file}
 it: Questa immagine SVG è vuota oppure Papier non può mostrarne il contenuto: {file}
+
+# src/nas_linux.rs, src/nas_macos.rs (0.26.0, NAS sous Linux et macOS)
+
+en: The NAS did not answer in time.
+fr: Le NAS n'a pas répondu à temps.
+de: Das NAS hat nicht rechtzeitig geantwortet.
+es: El NAS no ha respondido a tiempo.
+it: Il NAS non ha risposto in tempo.
+
+en: Papier opens the NAS with GVfs, which is missing or incomplete on this computer: install the packages gvfs-backends and gvfs-fuse (their names may vary), then try again.
+fr: Papier ouvre le NAS avec GVfs, absent ou incomplet sur cet ordinateur : installez les paquets gvfs-backends et gvfs-fuse (leurs noms peuvent varier), puis réessayez.
+de: Papier öffnet das NAS mit GVfs, das auf diesem Computer fehlt oder unvollständig ist: Installieren Sie die Pakete gvfs-backends und gvfs-fuse (die Namen können abweichen) und versuchen Sie es erneut.
+es: Papier abre el NAS con GVfs, que falta o está incompleto en este ordenador: instale los paquetes gvfs-backends y gvfs-fuse (los nombres pueden variar) y vuelva a intentarlo.
+it: Papier apre il NAS con GVfs, che manca o è incompleto su questo computer: installa i pacchetti gvfs-backends e gvfs-fuse (i nomi possono variare), poi riprova.
+
+en: The NAS refused the user name or the password, or this account is not allowed to open {share}.
+fr: Le NAS a refusé l'identifiant ou le mot de passe, ou ce compte n'a pas le droit d'ouvrir {share}.
+de: Das NAS hat den Benutzernamen oder das Passwort abgelehnt, oder dieses Konto darf {share} nicht öffnen.
+es: El NAS ha rechazado el usuario o la contraseña, o esta cuenta no tiene permiso para abrir {share}.
+it: Il NAS ha rifiutato il nome utente o la password, oppure questo account non può aprire {share}.
+
+en: Could not store the password of the NAS: this desktop needs a keyring (GNOME Keyring or KWallet)
+fr: Impossible d'enregistrer le mot de passe du NAS : ce bureau a besoin d'un trousseau (GNOME Keyring ou KWallet)
+de: Das Passwort des NAS konnte nicht gespeichert werden: Dieser Desktop braucht einen Schlüsselbund (GNOME Keyring oder KWallet)
+es: No se pudo guardar la contraseña del NAS: este escritorio necesita un llavero (GNOME Keyring o KWallet)
+it: Impossibile memorizzare la password del NAS: questo desktop ha bisogno di un portachiavi (GNOME Keyring o KWallet)
+
+en: This Mac is already connected to this shared folder with another account. Eject it in the Finder, then try again.
+fr: Ce Mac est déjà connecté à ce dossier partagé avec un autre compte. Éjectez-le dans le Finder, puis réessayez.
+de: Dieser Mac ist mit diesem freigegebenen Ordner bereits über ein anderes Konto verbunden. Werfen Sie ihn im Finder aus und versuchen Sie es erneut.
+es: Este Mac ya está conectado a esta carpeta compartida con otra cuenta. Expúlsela en el Finder y vuelva a intentarlo.
+it: Questo Mac è già connesso a questa cartella condivisa con un altro account. Espellila nel Finder, poi riprova.
+
+en: The keychain of macOS could not store the password of {share}
+fr: Le trousseau de macOS n'a pas pu enregistrer le mot de passe de {share}
+de: Der Schlüsselbund von macOS konnte das Passwort von {share} nicht speichern
+es: El llavero de macOS no pudo guardar la contraseña de {share}
+it: Il portachiavi di macOS non ha potuto memorizzare la password di {share}

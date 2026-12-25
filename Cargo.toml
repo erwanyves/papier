@@ -1,6 +1,6 @@
 [package]
 name = "papier"
-version = "0.25.0"
+version = "0.26.0"
 edition = "2021"
 description = "Local filing of scanned documents"
 license = "MIT"
@@ -43,6 +43,15 @@ windows-future = "0.2.1"
 windows = { version = "0.61", features = ["Devices_Scanners", "Devices_Enumeration", "Storage", "Storage_Streams", "Storage_Search", "Foundation", "Foundation_Collections", "Win32_System_Com", "Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_System_Ole", "Win32_Security_Credentials", "Win32_NetworkManagement_WNet"] }
 # Fenêtre Windows de Papier (suivi de l'écran).
 raw-window-handle = "0.6"
+
+# Connexion au NAS (src/nas_linux.rs) : mot de passe dans le trousseau du bureau.
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
+
+# Connexion au NAS (src/nas_macos.rs) : NetFS et trousseau d'accès.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+security-framework = "3"
 
 [build-dependencies]
 winresource = "0.1"

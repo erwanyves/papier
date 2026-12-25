@@ -316,6 +316,18 @@ fn file_signature(path: &Path) -> Option<(u64, i64)> {
     metadata.is_file().then(|| (metadata.len(), mtime_ms(&metadata)))
 }
 
+/// Copie le contenu d'un fichier. Hors de Windows, `std::fs::copy` recopie aussi
+/// les droits, ce qu'un partage réseau peut refuser (GVfs : « Operation not
+/// supported »).
+fn copy_content(from: &Path, to: &Path) -> std::io::Result<u64> {
+    if cfg!(windows) {
+        return std::fs::copy(from, to);
+    }
+    let mut source = std::fs::File::open(from)?;
+    let mut target = std::fs::File::create(to)?;
+    std::io::copy(&mut source, &mut target)
+}
+
 /// Copie `from` vers `to` via un fichier temporaire, en gardant la date de
 /// modification de l'original, puis vérifie la taille.
 fn copy_file(from: &Path, to: &Path) -> Result<()> {
@@ -323,7 +335,7 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let temporary = temporary_name(to);
-    std::fs::copy(from, &temporary)
+    copy_content(from, &temporary)
         .with_context(|| t!("Could not copy {file}", file = from.display()))?;
     let source = std::fs::metadata(from)?;
     if let Ok(modified) = source.modified() {
@@ -347,7 +359,7 @@ fn move_to_trash(path: &Path, trash: &Path, relative: &Path) -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     if std::fs::rename(path, &target).is_err() {
-        std::fs::copy(path, &target)
+        copy_content(path, &target)
             .with_context(|| t!("Could not move {file} to the trash", file = path.display()))?;
         std::fs::remove_file(path)?;
     }
@@ -1064,7 +1076,7 @@ pub fn pull(
             drop(conn);
             let preferences = root.join(PREFERENCES);
             if preferences.is_file() {
-                std::fs::copy(&preferences, folder.join(PREFERENCES))?;
+                copy_content(&preferences, &folder.join(PREFERENCES))?;
             }
             kept = Some(folder);
         }
@@ -1513,7 +1525,7 @@ fn run(
                     match settings.open_access() {
                         nas::Access::Ready if reference.is_dir() => {}
                         nas::Access::Ready => {
-                            send(Status::Error(t!("the folder {folder} no longer exists on the NAS", folder = reference.display())));
+                            send(Status::Error(t!("the folder {folder} no longer exists on the NAS", folder = nas::display(&reference))));
                             break 'access;
                         }
                         nas::Access::Unreachable => {

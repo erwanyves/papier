@@ -3696,7 +3696,7 @@ impl Papier {
     fn nas_connected(&mut self, result: Result<(PathBuf, nas::Connection), String>) {
         match result {
             Ok((folder, connection)) => {
-                self.notify(t!("Connected to the NAS: {folder}", folder = folder.display()), false);
+                self.notify(t!("Connected to the NAS: {folder}", folder = nas::display(&folder)), false);
                 let settings = reference::Settings::load(&reference::nas_settings_file());
                 self.nas.backup = settings.sauvegarde.dernier;
                 self.nas.folder = Some(folder);
