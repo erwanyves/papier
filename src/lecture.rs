@@ -13,6 +13,8 @@
 //! - `v_etiquettes` : document_id, etiquette, couleur ;
 //! - `v_pages` : document_id, position, image (relatif au dossier `pages`), texte.
 //!
+//! Les documents mis à la corbeille n'apparaissent dans aucune vue.
+//!
 //! La table `schema_lecture` donne la version de ce contrat. Papier s'engage
 //! à ne pas retirer ni renommer de colonne sans augmenter cette version.
 //! Ouvrir la base en lecture seule (`SQLITE_OPEN_READ_ONLY`, ou
@@ -22,7 +24,8 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// Version du contrat de lecture.
-pub const VERSION: i64 = 1;
+/// 2 : mêmes colonnes, documents de la corbeille écartés.
+pub const VERSION: i64 = 2;
 
 const VIEWS: &str = "
 DROP VIEW IF EXISTS v_collections;
@@ -33,19 +36,23 @@ DROP VIEW IF EXISTS v_pages;
 CREATE VIEW v_collections AS
     SELECT c.id, c.name AS nom, c.color AS couleur, c.description, c.position,
         c.created_at AS cree_le,
-        (SELECT COUNT(*) FROM collection_documents m WHERE m.collection_id=c.id) AS nb_documents
+        (SELECT COUNT(*) FROM collection_documents m JOIN documents d ON d.id=m.document_id
+            WHERE m.collection_id=c.id AND d.deleted_at='') AS nb_documents
     FROM collections c;
 CREATE VIEW v_pages AS
-    SELECT document_id, position, image, ocr AS texte FROM pages;
+    SELECT document_id, position, image, ocr AS texte FROM pages
+    WHERE document_id IN (SELECT id FROM documents WHERE deleted_at='');
 CREATE VIEW v_etiquettes AS
     SELECT dt.document_id, t.name AS etiquette, t.color AS couleur
-    FROM document_tags dt JOIN tags t ON t.id=dt.tag_id;
+    FROM document_tags dt JOIN tags t ON t.id=dt.tag_id
+    WHERE dt.document_id IN (SELECT id FROM documents WHERE deleted_at='');
 CREATE VIEW v_documents_collection AS
     SELECT c.id AS collection_id, c.name AS collection, d.id AS document_id,
         d.title AS titre, d.created_at AS cree_le, m.added_at AS ajoute_le
     FROM collection_documents m
     JOIN collections c ON c.id=m.collection_id
-    JOIN documents d ON d.id=m.document_id;
+    JOIN documents d ON d.id=m.document_id
+    WHERE d.deleted_at='';
 CREATE VIEW v_documents AS
     SELECT d.id, d.title AS titre, d.created_at AS cree_le, d.modified_at AS modifie_le,
         (SELECT COUNT(*) FROM pages p WHERE p.document_id=d.id) AS nb_pages,
@@ -56,7 +63,7 @@ CREATE VIEW v_documents AS
         d.source_pdf AS fichier_origine,
         COALESCE((SELECT group_concat(ocr, char(10)) FROM (SELECT p.ocr FROM pages p
             WHERE p.document_id=d.id ORDER BY p.position)), '') AS texte
-    FROM documents d;
+    FROM documents d WHERE d.deleted_at='';
 ";
 
 /// Crée ou met à jour les vues de lecture (seulement si leur version a changé,

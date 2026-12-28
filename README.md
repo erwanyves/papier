@@ -120,6 +120,7 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 
 - Colored tags, grouping by month, thumbnails and navigation between pages.
 - Collections: “Collections” tab of the left panel, right-click a document to add or remove it, “Limited to: …” banner to see only one collection. An import made while a collection is active is added to it.
+- Trash: a deleted document stays 30 days in the trash with its pages, original files, tags and collections. “· trash: N” under MY DOCUMENTS opens it, to restore a document, delete it permanently or empty the trash. Deleting a single page and merging documents are final.
 - Multiple selection of documents (Ctrl+click, Shift+click, Esc to cancel) to add tags or a collection, delete, or merge.
 - Merge documents: right-click a selection → “Merge the N documents…”. The order is set by dragging in the confirmation window; the first document keeps its title and date and receives the pages of the others, their originals, and all their tags and collections.
 - Tooltip when hovering a document: full title and tags.
@@ -147,7 +148,7 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 - Search in titles, tags and recognized texts, fast even with thousands of documents, ignoring accents (“electricite” finds “électricité”). In the bar: words combined with AND, `OR` (or `OU`), `"exact phrase"`, `#tag`, `@collection`, `-exclude`, parentheses, `date:2024`, `deadline:2027` and `discard:`.
 - Date field under the search (from … to …; dd/mm/yy, mm/yy or yy). With a search active, the side lists only show the tags and collections that contain the documents found, with their counts.
 - Found words are highlighted in the page and the thumbnails.
-- “Advanced search…” opens a window the height of Papier's window: click a tag to keep only the documents that have it, click its × to leave them out; words work the same way; a collection, date shortcuts (this year, last year, last 12 months), and choices that would find no document are greyed out. The button shows the number of documents found.
+- “Advanced search…” opens a window the height of Papier's window: click a tag to keep only the documents that have it, click its × to leave them out; words work the same way; a collection, an issuer, an amount range, date shortcuts (this year, last year, last 12 months), and choices that would find no document are greyed out. The button shows the number of documents found.
 - Saved searches: “☆ Save…” under the search, or “Save the search…” in the advanced search, keeps the words, tags, collection and dates under a name. The “Searches” tab lists them with their number of documents: one click applies a search, right-click to export, modify, rename, replace or delete it. New documents that match appear in it.
 - “Filter” checkbox above the page thumbnails: shows only the pages found by the search.
 

@@ -608,13 +608,52 @@ pub fn form_terms(input: &str) -> Vec<(String, bool)> {
     out
 }
 
-/// Inverse de [`compose`] : la recherche de la barre en étiquettes et mots
-/// (avec, sans), pour la reprendre dans la recherche avancée. `None` si elle
-/// utilise ce que la fenêtre ne sait pas montrer (OU, parenthèses, collection,
-/// période, échéance…).
-pub fn decompose(input: &str) -> Option<(Vec<(String, bool)>, Vec<(String, bool)>)> {
-    let mut tags = Vec::new();
-    let mut words = Vec::new();
+/// Ce que la fenêtre « Recherche avancée » sait montrer d'une recherche.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Form {
+    /// (nom, exclue).
+    pub tags: Vec<(String, bool)>,
+    /// (mot écrit comme dans la barre, exclu).
+    pub words: Vec<(String, bool)>,
+    /// Émetteur (vide : tous).
+    pub issuer: String,
+    /// Montant « de … à … », bornes incluses, en centimes.
+    pub amount: (Option<i64>, Option<i64>),
+}
+
+/// Émetteur et montant écrits comme dans la barre, dans la langue de Papier :
+/// `émetteur:"Cuisines Dupont" montant:50,00..100,00`. `None` si rien n'est choisi.
+pub fn expense_text(issuer: &str, amount: (Option<i64>, Option<i64>)) -> Option<String> {
+    let mut parts = Vec::new();
+    let issuer = issuer.trim().replace(is_quote, "");
+    if !issuer.is_empty() {
+        let plain = issuer.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_');
+        parts.push(if plain { format!("{}{issuer}", crate::t!("issuer:")) } else { format!("{}\"{issuer}\"", crate::t!("issuer:")) });
+    }
+    let decimal = if crate::i18n::current() == crate::i18n::Lang::En { '.' } else { ',' };
+    // « 50 » plutôt que « 50,00 ».
+    let write = |cents: i64| {
+        let text = crate::amounts::plain_amount(cents, decimal);
+        text.strip_suffix(&format!("{decimal}00")).map(str::to_string).unwrap_or(text)
+    };
+    let word = crate::t!("amount");
+    match amount {
+        (Some(low), Some(high)) if low == high => parts.push(format!("{word}:{}", write(low))),
+        (Some(low), Some(high)) => parts.push(format!("{word}:{}..{}", write(low.min(high)), write(low.max(high)))),
+        (Some(low), None) => parts.push(format!("{word}>={}", write(low))),
+        (None, Some(high)) => parts.push(format!("{word}<={}", write(high))),
+        (None, None) => {}
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// Inverse de [`compose`] et de [`expense_text`] : la recherche de la barre en
+/// étiquettes, mots, émetteur et montant, pour la reprendre dans la recherche
+/// avancée. `None` si elle utilise ce que la fenêtre ne sait pas montrer (OU,
+/// parenthèses, collection, période, échéance…).
+pub fn decompose(input: &str) -> Option<Form> {
+    let mut form = Form::default();
+    let Form { tags, words, issuer, amount } = &mut form;
     let mut excluded = false;
     for token in tokens(input) {
         match token {
@@ -626,11 +665,22 @@ pub fn decompose(input: &str) -> Option<(Vec<(String, bool)>, Vec<(String, bool)
             Token::Tag(name) => tags.push((name, excluded)),
             Token::Text(text) if text.contains(' ') => words.push((format!("\"{text}\""), excluded)),
             Token::Text(text) => words.push((text, excluded)),
+            Token::Issuer(name) if !excluded && issuer.is_empty() && !name.trim().is_empty() => *issuer = name,
+            Token::Amount(test) if !excluded && *amount == (None, None) => {
+                *amount = match test {
+                    AmountTest::Any => return None,
+                    AmountTest::Equal(value) => (Some(value), Some(value)),
+                    AmountTest::Above(value) => (Some(value + 1), None),
+                    AmountTest::Below(value) => (None, Some(value - 1)),
+                    AmountTest::Between(low, i64::MAX) => (Some(low), None),
+                    AmountTest::Between(low, high) => (Some(low), Some(high)),
+                }
+            }
             _ => return None,
         }
         excluded = false;
     }
-    Some((tags, words))
+    Some(form)
 }
 
 /// Période du champ « Date » (« du 2023 au 2024-06 ») écrite comme dans la barre.
@@ -1038,9 +1088,31 @@ mod decompose_tests {
         let tags = vec![("Impôts".to_string(), false), ("Voiture neuve".to_string(), true)];
         let words = vec![("facture".to_string(), false), ("\"bon de commande\"".to_string(), false), ("devis".to_string(), true)];
         let text = compose(&tags, &words);
-        let (t, w) = decompose(&text).unwrap();
-        assert_eq!(t, vec![("Impôts".to_string(), false), ("Voiture neuve".to_string(), true)]);
-        assert_eq!(w, words);
+        let form = decompose(&text).unwrap();
+        assert_eq!(form.tags, vec![("Impôts".to_string(), false), ("Voiture neuve".to_string(), true)]);
+        assert_eq!(form.words, words);
+    }
+
+    #[test]
+    fn issuer_and_amount_come_back() {
+        for (issuer, amount, text) in [
+            ("EDF", (None, None), "émetteur:EDF"),
+            ("Cuisines Dupont", (Some(5000), Some(10050)), "émetteur:\"Cuisines Dupont\" montant:50..100,50"),
+            ("", (Some(8420), Some(8420)), "montant:84,20"),
+            ("", (Some(10000), None), "montant>=100"),
+            ("", (None, Some(10000)), "montant<=100"),
+        ] {
+            assert_eq!(expense_text(issuer, amount).unwrap(), text);
+            let form = decompose(&format!("facture {text}")).unwrap();
+            assert_eq!((form.issuer.as_str(), form.amount), (issuer, amount), "{text}");
+        }
+        assert_eq!(expense_text(" ", (None, None)), None);
+        // Bornes inversées : remises dans l'ordre.
+        assert_eq!(expense_text("", (Some(200), Some(100))).unwrap(), "montant:1..2");
+        // Ce que la fenêtre ne sait pas montrer.
+        assert!(decompose("montant:").is_none());
+        assert!(decompose("-émetteur:edf").is_none());
+        assert!(decompose("émetteur:edf émetteur:orange").is_none());
     }
 
     #[test]
@@ -1048,6 +1120,6 @@ mod decompose_tests {
         assert!(decompose("facture OR devis").is_none());
         assert!(decompose("(a b)").is_none());
         assert!(decompose("@Maison facture").is_none());
-        assert_eq!(decompose("").unwrap(), (vec![], vec![]));
+        assert_eq!(decompose("").unwrap(), Form::default());
     }
 }

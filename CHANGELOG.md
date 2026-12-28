@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.27.0](https://github.com/erwanyves/papier/releases/tag/v0.27.0) – 2026-12-28
+
+Trash: deleting a document (from the list, the duplicates or “Can be discarded”) no longer erases it at once. It stays 30 days in the trash with its pages, original files, tags and collections. The “· trash” link under MY DOCUMENTS opens it: look at a document, restore it, delete it permanently, or empty the trash. After 30 days, documents are deleted permanently. Deleting a single page and merging documents remain final. Advanced search: new Issuer list and Amount boxes (from … to …), combined with tags, words, collection and dates.
+
 ## [0.26.0](https://github.com/erwanyves/papier/releases/tag/v0.26.0) – 2026-12-25
 
 Backup on a NAS, now on macOS and Linux too: the same form as on Windows (address, shared folder, user name, password), entered once in Preferences. Papier opens the connection by itself, sends each change and makes a dated backup every day. The password is kept by the system: Windows Credential Manager, macOS Keychain or the keyring of the Linux desktop. On Linux, the packages gvfs-backends and gvfs-fuse are needed. Nothing changes on Windows.

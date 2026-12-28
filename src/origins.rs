@@ -189,7 +189,7 @@ impl Store {
     fn titles_and_pages(&self) -> Result<HashMap<String, (String, HashSet<String>)>> {
         let mut documents: HashMap<String, (String, HashSet<String>)> = self
             .conn
-            .prepare("SELECT id,title FROM documents")?
+            .prepare("SELECT id,title FROM documents WHERE deleted_at=''")?
             .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, HashSet::new()))))?
             .collect::<rusqlite::Result<_>>()?;
         let mut statement = self.conn.prepare("SELECT document_id,id FROM pages")?;
@@ -329,7 +329,7 @@ impl Store {
             .map(|origin| (origin.document_id, origin.file))
             .collect();
         let mut wanted: HashMap<i64, Vec<(String, String, String)>> = HashMap::new();
-        let mut statement = self.conn.prepare("SELECT size,hash,document_id,file FROM file_fingerprints")?;
+        let mut statement = self.conn.prepare("SELECT size,hash,document_id,file FROM file_fingerprints WHERE document_id IN (SELECT id FROM documents WHERE deleted_at='')")?;
         let rows = statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, (row.get(1)?, row.get(2)?, row.get(3)?))))?;
         for row in rows {
             let (size, entry): (i64, (String, String, String)) = row?;

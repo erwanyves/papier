@@ -387,10 +387,53 @@ pub struct AdvancedSearch {
     pub words: Vec<(String, bool)>,
     /// Mot en cours de saisie (ajouté par Entrée).
     pub word_input: String,
+    /// Émetteur choisi (vide : tous).
+    pub issuer: String,
+    /// Montant « de » et « à », tels que tapés.
+    pub amount_from: String,
+    pub amount_to: String,
     /// Nombre de documents trouvés, gardé tant que la recherche ne change pas : (clé, nombre).
     pub count: Option<(u64, usize)>,
     /// Recherche enregistrée en cours de modification (son id).
     pub editing: Option<String>,
+}
+
+impl AdvancedSearch {
+    /// Bornes du montant en centimes (un texte illisible ne compte pas).
+    pub fn amount(&self) -> (Option<i64>, Option<i64>) {
+        (papier::amounts::parse_amount(&self.amount_from), papier::amounts::parse_amount(&self.amount_to))
+    }
+
+    /// Recherche écrite comme dans la barre, avec ces mots.
+    pub fn query(&self, words: &[(String, bool)]) -> String {
+        self.with_expense(papier::query::compose(&self.tags, words), &self.issuer)
+    }
+
+    /// `query` complétée par l'émetteur donné et le montant choisi.
+    pub fn with_expense(&self, query: String, issuer: &str) -> String {
+        match papier::query::expense_text(issuer, self.amount()) {
+            Some(expense) if query.is_empty() => expense,
+            Some(expense) => format!("{query} {expense}"),
+            None => query,
+        }
+    }
+}
+
+/// Fenêtre « Corbeille » : document affiché et suppression à confirmer.
+#[derive(Default)]
+pub struct TrashReview {
+    pub modal: bool,
+    /// Document affiché (sinon le premier de la liste).
+    pub selected: Option<String>,
+    pub page: usize,
+    pub confirm: Option<TrashConfirm>,
+}
+
+/// Suppression définitive qui attend la confirmation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrashConfirm {
+    One,
+    All,
 }
 
 pub struct Papier {
@@ -548,6 +591,11 @@ pub struct Papier {
     pub duplicates: DuplicateSearch,
     /// Fenêtre « Peut être jeté » (durées de conservation dépassées).
     pub discard: DiscardReview,
+    /// Documents de la corbeille (le dernier supprimé en tête) et leur fenêtre.
+    pub trash: Vec<papier::store::Trashed>,
+    pub trash_review: TrashReview,
+    /// Le ménage de la corbeille est fait pour cette session.
+    trash_purged: bool,
     /// Documents dont la durée de conservation est dépassée (calcul en cache).
     pub discard_cache: papier::retention::CandidateCache,
     /// Durée de conservation de l'étiquette en cours de modification.
@@ -733,7 +781,9 @@ impl Papier {
             let _ = store.conn.execute_batch("PRAGMA query_only=ON;");
         }
         let mut documents = store.documents().unwrap_or_default();
-        if documents.is_empty() && read_only.is_none() {
+        let trash = store.trashed().unwrap_or_default();
+        // Base neuve : quelques exemples (pas si tout est à la corbeille).
+        if documents.is_empty() && trash.is_empty() && read_only.is_none() {
             for (title, tag_name, color, pages) in [
                 (t!("Filing receipt"), t!("Administrative"), "6B7C93", 3u32),
                 (t!("Tidying notes"), t!("Personal"), "4C8B78", 1u32),
@@ -943,6 +993,9 @@ impl Papier {
             orientation_rereading: None,
             duplicates: DuplicateSearch::default(),
             discard: DiscardReview::default(),
+            trash,
+            trash_review: TrashReview::default(),
+            trash_purged: false,
             discard_cache: Default::default(),
             tag_edit_retention: Default::default(),
             usual_retention_unchecked: HashSet::new(),
@@ -1910,18 +1963,12 @@ impl Papier {
                 *doc = keep;
             }
         }
-        if let Err(error) = self.store.delete_document(&gone) {
-            self.notify(t!("The document could not be deleted: {error}", error = error), true);
+        let was_selected = self.selected.as_deref() == Some(doomed);
+        if !self.trash_documents(std::slice::from_ref(&gone.id)) {
             return;
         }
-        for page in &gone.pages {
-            self.invalidate(&page.id);
-        }
-        self.documents.retain(|doc| doc.id != doomed);
-        self.multi.retain(|id| id != doomed);
-        if self.selected.as_deref() == Some(doomed) {
+        if was_selected {
             self.selected = Some(kept.to_string());
-            self.page_index = 0;
         }
         self.duplicates.deleted += 1;
         // Les autres paires qui citaient le document supprimé n'ont plus lieu d'être.
@@ -1939,9 +1986,126 @@ impl Papier {
         self.duplicates.index = if new_index < self.duplicates.pairs.len() { new_index } else { 0 };
         self.duplicates.pages = [0, 0];
         self.duplicates.confirm = None;
-        self.originals.changed.retain(|c| c.origin.document_id != doomed);
         self.close_reviewed_import();
-        self.notify(t!("“{title}” deleted.", title = gone.title), false);
+    }
+
+    /// Met des documents à la corbeille et le dit. Ils y gardent tout (pages,
+    /// fichiers d'origine, étiquettes, collections) pendant 30 jours.
+    pub fn trash_documents(&mut self, ids: &[String]) -> bool {
+        if self.refuse_in_read_only() {
+            return false;
+        }
+        if let Err(error) = self.store.trash_documents(ids) {
+            self.notify(t!("The document could not be deleted: {error}", error = error), true);
+            return false;
+        }
+        let message = match self.documents.iter().find(|doc| ids.len() == 1 && doc.id == ids[0]) {
+            Some(doc) => t!("“{title}” moved to the trash.", title = doc.title),
+            None => t!("{count} documents moved to the trash.", count = ids.len()),
+        };
+        self.documents.retain(|doc| !ids.contains(&doc.id));
+        self.multi.retain(|id| !ids.contains(id));
+        self.originals.changed.retain(|c| !ids.contains(&c.origin.document_id));
+        if self.selected.as_ref().is_none_or(|id| ids.contains(id)) {
+            self.selected = self.documents.first().map(|doc| doc.id.clone());
+            self.page_index = 0;
+            self.editor = false;
+        }
+        self.trash = self.store.trashed().unwrap_or_default();
+        self.notify(message, false);
+        true
+    }
+
+    /// Sort des documents de la corbeille ; un seul : il est montré.
+    pub fn restore_documents(&mut self, ids: &[String]) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let next = self.trash_neighbour(ids);
+        if let Err(error) = self.store.restore_documents(ids) {
+            self.notify(t!("Could not restore: {error}", error = error), true);
+            return;
+        }
+        self.documents = self.store.documents().unwrap_or_default();
+        self.trash = self.store.trashed().unwrap_or_default();
+        self.trash_review.selected = next;
+        self.trash_review.page = 0;
+        self.trash_review.confirm = None;
+        let title = self.documents.iter().find(|doc| ids.len() == 1 && doc.id == ids[0]).map(|doc| doc.title.clone());
+        if let Some(first) = ids.first() {
+            self.selected = Some(first.clone());
+            self.page_index = 0;
+            self.editor = false;
+            self.scroll_to_selected_doc = true;
+        }
+        self.notify(
+            match title {
+                Some(title) => t!("“{title}” restored.", title = title),
+                None => t!("{count} documents restored.", count = ids.len()),
+            },
+            false,
+        );
+    }
+
+    /// Supprime définitivement des documents de la corbeille, après confirmation.
+    pub fn delete_from_trash(&mut self, ids: &[String]) {
+        if self.refuse_in_read_only() {
+            return;
+        }
+        let next = self.trash_neighbour(ids);
+        let mut failed = 0;
+        for id in ids {
+            let Some(document) = self.trash.iter().map(|t| &t.document).find(|doc| &doc.id == id).cloned() else { continue };
+            if self.store.delete_document(&document).is_err() {
+                failed += 1;
+                continue;
+            }
+            for page in &document.pages {
+                self.invalidate(&page.id);
+            }
+        }
+        self.trash = self.store.trashed().unwrap_or_default();
+        self.trash_review.selected = next;
+        self.trash_review.page = 0;
+        self.trash_review.confirm = None;
+        if failed > 0 {
+            self.notify(t!("{count} document(s) could not be deleted.", count = failed), true);
+        } else {
+            self.notify(t!("{count} document(s) deleted permanently.", count = ids.len()), false);
+        }
+    }
+
+    /// Document de la corbeille à montrer une fois `ids` partis.
+    fn trash_neighbour(&self, ids: &[String]) -> Option<String> {
+        let shown = self.trash_review.selected.as_ref().filter(|id| ids.contains(id)).or(ids.first())?;
+        let index = self.trash.iter().position(|t| &t.document.id == shown)?;
+        let left = |t: &&papier::store::Trashed| !ids.contains(&t.document.id);
+        self.trash[index..].iter().find(left).or_else(|| self.trash[..index].iter().rfind(left)).map(|t| t.document.id.clone())
+    }
+
+    /// Ménage de la corbeille (plus de 30 jours), une fois par session et
+    /// seulement quand la base est la plus récente : sinon ce ménage passerait
+    /// pour une modification et l'emporterait sur celles d'un autre PC.
+    fn purge_trash_once(&mut self) {
+        let settled = |status: &reference::Status| matches!(status, reference::Status::Off | reference::Status::UpToDate { .. });
+        if self.trash_purged
+            || self.read_only.is_some()
+            || self.screenshot.is_some()
+            || self.trash_review.modal
+            || !settled(&self.reference_status)
+            || !settled(&self.nas.status)
+        {
+            return;
+        }
+        self.trash_purged = true;
+        let now = chrono::Utc::now();
+        if self.trash.iter().all(|t| t.days_left(now) > 0) {
+            return;
+        }
+        if let Err(error) = self.store.purge_trash(now) {
+            eprintln!("corbeille : {error:#}");
+        }
+        self.trash = self.store.trashed().unwrap_or_default();
     }
 
     /// Documents dont la durée de conservation est dépassée aujourd'hui.
@@ -2104,26 +2268,14 @@ impl Papier {
         if self.refuse_in_read_only() {
             return;
         }
-        let Some(gone) = self.documents.iter().find(|doc| doc.id == id).cloned() else { return };
         let next = self.discard_neighbour(id);
-        if let Err(error) = self.store.delete_document(&gone) {
-            self.notify(t!("The document could not be deleted: {error}", error = error), true);
+        if !self.trash_documents(&[id.to_string()]) {
             return;
-        }
-        for page in &gone.pages {
-            self.invalidate(&page.id);
-        }
-        self.documents.retain(|doc| doc.id != id);
-        self.multi.retain(|other| other != id);
-        if self.selected.as_deref() == Some(id) {
-            self.selected = self.documents.first().map(|doc| doc.id.clone());
-            self.page_index = 0;
         }
         self.discard.deleted += 1;
         self.discard.selected = next;
         self.discard.page = 0;
         self.discard.confirm = false;
-        self.notify(t!("“{title}” deleted.", title = gone.title), false);
     }
 
     /// « Le garder » : ce document ne sera plus proposé (`keep`), ou l'inverse.
@@ -2656,8 +2808,9 @@ impl Papier {
     pub fn edit_saved_search(&mut self, saved: &model::SavedSearch) {
         self.apply_saved_search(saved);
         match papier::query::decompose(&saved.search) {
-            Some((tags, words)) => {
-                let tags = tags
+            Some(form) => {
+                let tags = form
+                    .tags
                     .into_iter()
                     .map(|(name, ex)| {
                         let folded = papier::query::tag_key(&name);
@@ -2665,7 +2818,26 @@ impl Papier {
                         (real.unwrap_or(name), ex)
                     })
                     .collect();
-                self.advanced = AdvancedSearch { open: true, tags, words, editing: Some(saved.id.clone()), ..AdvancedSearch::default() };
+                // L'écriture de l'émetteur dans la base, s'il y est.
+                let key = papier::query::tag_key(&form.issuer);
+                let issuer = self
+                    .known_issuers()
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .find(|name| papier::query::tag_key(name) == key)
+                    .unwrap_or(form.issuer);
+                let decimal = if papier::i18n::current() == papier::i18n::Lang::En { '.' } else { ',' };
+                let amount = |cents: Option<i64>| cents.map(|c| papier::amounts::plain_amount(c, decimal)).unwrap_or_default();
+                self.advanced = AdvancedSearch {
+                    open: true,
+                    tags,
+                    words: form.words,
+                    issuer,
+                    amount_from: amount(form.amount.0),
+                    amount_to: amount(form.amount.1),
+                    editing: Some(saved.id.clone()),
+                    ..AdvancedSearch::default()
+                };
             }
             None => self.notify(
                 t!("This search uses OR or parentheses: change it in the search bar, then click Update above the list."),
@@ -4788,6 +4960,7 @@ impl eframe::App for Papier {
         }
         self.thumb_results(ctx);
         self.watch_originals_tick(ctx);
+        self.purge_trash_once();
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
         // Installation de Tesseract pendant que Papier tourne : nouvelle vérification
         // toutes les 5 s tant que les Préférences sont ouvertes ou après le lien de téléchargement.

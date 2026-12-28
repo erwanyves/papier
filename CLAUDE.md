@@ -42,3 +42,13 @@ Les deux outils régénèrent aussi `CHANGELOG.md` (libellés anglais, lien vers
 ## Vérifier sans Windows
 
 `cargo check` sous Linux, et `cargo check --release --target x86_64-pc-windows-gnu` (avec `gcc-mingw-w64-x86-64`) pour le code `#[cfg(windows)]`.
+
+## Nettoyage à chaque nouvelle version (demande d'Yves)
+
+Après avoir copié une nouvelle version, supprimer de ce dossier ce qui ne sert plus :
+
+- les fichiers de travail déposés par Claude (archives `.tgz`, `_*.txt`, copies de fichiers, essais). Ne pas en laisser : les effacer dès qu'ils ont servi ;
+- `target/debug`, et dans `target/release/deps` les anciens `papier-*` et `libpapier-*` (sauf les plus récents), quand aucune compilation ni publication n'est en cours ;
+- les anciens installeurs de `dist` (garder le dernier).
+
+Ne jamais supprimer sans demander : `_sauvegardes`, `tools`, les fichiers de Craft Anything (`craft.json`, `transcript.json`, `investigation.cany`…), ni un fichier dont l'origine n'est pas claire. Garder `target/release/papier.exe`. Dire à Yves ce qui a été supprimé.

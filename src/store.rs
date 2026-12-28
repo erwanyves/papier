@@ -4,6 +4,23 @@ use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 
+/// Durée de séjour dans la corbeille, en jours.
+pub const TRASH_DAYS: i64 = 30;
+
+/// Document de la corbeille.
+#[derive(Clone)]
+pub struct Trashed {
+    pub document: Document,
+    pub deleted_at: DateTime<Utc>,
+}
+
+impl Trashed {
+    /// Jours restants avant la suppression définitive (0 : au prochain ménage).
+    pub fn days_left(&self, now: DateTime<Utc>) -> i64 {
+        (TRASH_DAYS - (now - self.deleted_at).num_days()).clamp(0, TRASH_DAYS)
+    }
+}
+
 pub struct Store {
     pub conn: Connection,
     pub root: PathBuf,
@@ -106,6 +123,8 @@ impl Store {
             // 'none' = proposition écartée), voir `amounts`.
             ("issuer", "TEXT NOT NULL DEFAULT ''"),
             ("amount", "TEXT NOT NULL DEFAULT ''"),
+            // Mis à la corbeille le ('' = non), voir `trash_documents`.
+            ("deleted_at", "TEXT NOT NULL DEFAULT ''"),
         ] {
             if conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name=?1", [column], |row| row.get::<_, usize>(0))? == 0 {
                 conn.execute(&format!("ALTER TABLE documents ADD COLUMN {column} {definition}"), [])?;
@@ -129,11 +148,75 @@ impl Store {
     /// Tous les documents, du plus récent au plus ancien, avec leurs pages,
     /// étiquettes et collections. Quatre requêtes en tout (et non trois par
     /// document) : le chargement reste rapide quand la base grossit.
+    /// Les documents de la corbeille n'y sont pas (voir `trashed`).
     pub fn documents(&self) -> Result<Vec<Document>> {
+        self.load_documents(false)
+    }
+
+    /// Documents de la corbeille, le dernier supprimé en tête. Ils gardent
+    /// leurs pages, étiquettes et collections : les restaurer remet tout.
+    pub fn trashed(&self) -> Result<Vec<Trashed>> {
+        let dates: std::collections::HashMap<String, String> = self
+            .conn
+            .prepare("SELECT id,deleted_at FROM documents WHERE deleted_at<>''")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        if dates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut list: Vec<Trashed> = self
+            .load_documents(true)?
+            .into_iter()
+            .map(|document| Trashed {
+                // Date illisible : comptée à partir d'aujourd'hui (jamais effacé trop tôt).
+                deleted_at: dates
+                    .get(&document.id)
+                    .and_then(|text| DateTime::parse_from_rfc3339(text).ok())
+                    .map(|date| date.with_timezone(&Utc))
+                    .unwrap_or_else(Utc::now),
+                document,
+            })
+            .collect();
+        list.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
+        Ok(list)
+    }
+
+    /// Met des documents à la corbeille. Rien n'est effacé ni déplacé sur le
+    /// disque : ils disparaissent seulement des listes et des recherches.
+    pub fn trash_documents(&self, ids: &[String]) -> Result<()> {
+        self.set_deleted_at(ids, &Utc::now().to_rfc3339())
+    }
+
+    /// Sort des documents de la corbeille.
+    pub fn restore_documents(&self, ids: &[String]) -> Result<()> {
+        self.set_deleted_at(ids, "")
+    }
+
+    fn set_deleted_at(&self, ids: &[String], value: &str) -> Result<()> {
+        let transaction = self.conn.unchecked_transaction()?;
+        for id in ids {
+            transaction.execute("UPDATE documents SET deleted_at=?1 WHERE id=?2", params![value, id])?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Supprime définitivement les documents mis à la corbeille depuis plus de
+    /// `TRASH_DAYS` jours à la date `now`. Renvoie leur nombre.
+    pub fn purge_trash(&self, now: DateTime<Utc>) -> Result<usize> {
+        let mut count = 0;
+        for trashed in self.trashed()?.iter().filter(|t| t.days_left(now) <= 0) {
+            self.delete_document(&trashed.document)?;
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    fn load_documents(&self, trashed: bool) -> Result<Vec<Document>> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT id,title,created_at,modified_at,source_pdf,document_date,deadline,deadline_label,deadline_notice,deadline_snooze,retention_keep,issuer,amount FROM documents ORDER BY created_at DESC",
+            "SELECT id,title,created_at,modified_at,source_pdf,document_date,deadline,deadline_label,deadline_notice,deadline_snooze,retention_keep,issuer,amount FROM documents WHERE (deleted_at<>'')=?1 ORDER BY created_at DESC",
         )?;
-        let rows = statement.query_map([], |row| {
+        let rows = statement.query_map([trashed], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -490,6 +573,8 @@ impl Store {
         Ok(())
     }
 
+    /// Suppression définitive : base, pages et fichiers d'origine (un document
+    /// supprimé par l'utilisateur passe d'abord par la corbeille).
     pub fn delete_document(&self, doc: &Document) -> Result<()> {
         self.conn
             .execute("DELETE FROM documents WHERE id=?", [&doc.id])?;
@@ -1028,7 +1113,7 @@ impl Store {
         let mut found = Vec::new();
         let mut statement = self.conn.prepare(
             "SELECT d.id,d.title,d.created_at FROM file_fingerprints f JOIN documents d ON d.id=f.document_id
-            WHERE f.hash=?1 AND f.size=?2 ORDER BY d.created_at LIMIT 1",
+            WHERE f.hash=?1 AND f.size=?2 AND d.deleted_at='' ORDER BY d.created_at LIMIT 1",
         )?;
         for path in paths {
             let Ok((hash, size)) = crate::fingerprint::of_file(path) else { continue };
@@ -1057,7 +1142,8 @@ impl Store {
             .conn
             .prepare(
                 "SELECT DISTINCT a.document_id, b.document_id FROM file_fingerprints a
-                JOIN file_fingerprints b ON a.hash=b.hash AND a.size=b.size AND a.document_id<b.document_id",
+                JOIN file_fingerprints b ON a.hash=b.hash AND a.size=b.size AND a.document_id<b.document_id
+                WHERE NOT EXISTS(SELECT 1 FROM documents d WHERE d.id IN (a.document_id,b.document_id) AND d.deleted_at<>'')",
             )?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
@@ -1598,5 +1684,55 @@ mod merge_tests {
         doc.deadline = crate::model::Deadline { proposal_dismissed: true, ..Default::default() };
         store.save_document(&doc).unwrap();
         assert_eq!(store.documents().unwrap()[0].deadline, doc.deadline);
+    }
+
+    #[test]
+    fn trash_keeps_everything_until_the_delay_is_over() {
+        use super::{Page, Store, Utc, TRASH_DAYS};
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().to_path_buf()).unwrap();
+        let mut doc = store.new_document("Facture EDF").unwrap();
+        let image = format!("{}/p1.png", doc.id);
+        store.save_page_image(&doc, "p1.png", b"image").unwrap();
+        doc.pages.push(Page { id: "p1".into(), image: image.clone(), ocr: "42 euros".into(), rotation: 0, crop: [0.0, 0.0, 1.0, 1.0], width: 1, height: 1 });
+        let tag = store.create_tag("Factures", "B39654").unwrap();
+        doc.tags.push(tag);
+        store.save_document(&doc).unwrap();
+        let maison = store.create_collection("Maison", "B39654").unwrap();
+        store.add_to_collection(&maison.id, std::slice::from_ref(&doc.id)).unwrap();
+        let other = store.new_document("Autre").unwrap();
+        // Le même fichier dans les deux documents.
+        for id in [&doc.id, &other.id] {
+            store.conn.execute("INSERT INTO file_fingerprints(document_id,file,hash,size) VALUES(?1,'f','h',1)", [id]).unwrap();
+        }
+        assert_eq!(store.same_file_documents().unwrap().len(), 1);
+
+        store.trash_documents(std::slice::from_ref(&doc.id)).unwrap();
+        assert_eq!(store.documents().unwrap().iter().map(|d| d.title.as_str()).collect::<Vec<_>>(), ["Autre"]);
+        assert!(store.same_file_documents().unwrap().is_empty());
+        let seen = |sql: &str| store.conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(seen("SELECT COUNT(*) FROM v_documents"), 1);
+        assert_eq!(seen("SELECT COUNT(*) FROM v_pages"), 0);
+        assert_eq!(seen("SELECT COUNT(*) FROM v_etiquettes"), 0);
+        assert_eq!(seen("SELECT nb_documents FROM v_collections"), 0);
+        assert_eq!(seen("SELECT COUNT(*) FROM v_documents_collection"), 0);
+        // Un travail d'arrière-plan qui enregistre le document ne l'en sort pas.
+        store.save_document(&doc).unwrap();
+        let trash = store.trashed().unwrap();
+        assert_eq!(trash.len(), 1);
+        assert_eq!(trash[0].days_left(Utc::now()), TRASH_DAYS);
+
+        store.restore_documents(std::slice::from_ref(&doc.id)).unwrap();
+        assert!(store.trashed().unwrap().is_empty());
+        let back = store.documents().unwrap().into_iter().find(|d| d.id == doc.id).unwrap();
+        assert_eq!((back.pages.len(), back.tags.len(), back.collections.len()), (1, 1, 1));
+
+        store.trash_documents(std::slice::from_ref(&doc.id)).unwrap();
+        assert_eq!(store.purge_trash(Utc::now() + chrono::Duration::days(29)).unwrap(), 0);
+        assert!(dir.path().join("pages").join(&image).is_file());
+        assert_eq!(store.purge_trash(Utc::now() + chrono::Duration::days(31)).unwrap(), 1);
+        assert!(!dir.path().join("pages").join(&image).exists());
+        assert!(store.trashed().unwrap().is_empty());
+        assert_eq!(store.documents().unwrap().len(), 1);
     }
 }

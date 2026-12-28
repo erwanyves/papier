@@ -628,6 +628,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     orientation_window(app, ctx);
     duplicates_window(app, ctx);
     discard_window(app, ctx);
+    trash_window(app, ctx);
     tesseract_ready_window(app, ctx);
     if !focus {
         advanced_search_window(app, ctx);
@@ -1931,6 +1932,20 @@ fn document_list(app: &mut Papier, ui: &mut egui::Ui) {
         {
             app.totals.open = true;
             app.totals.cell = None;
+        }
+        // Corbeille : seulement s'il y a quelque chose.
+        if !app.trash.is_empty()
+            && ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new(t!("· trash: {count}", count = app.trash.len())).size(10.0).color(colors::primary_dark()),
+                    )
+                    .frame(false),
+                )
+                .on_hover_text(t!("Deleted documents, kept for 30 days. Click to restore them."))
+                .clicked()
+        {
+            app.trash_review = crate::TrashReview { modal: true, ..Default::default() };
         }
     });
     space(ui, 8.0);
@@ -4505,9 +4520,15 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 muted(
                     ui,
                     if page_mode {
-                        t!("This page and its text will be removed from the document.")
+                        t!("This page and its text will be removed from the document. This cannot be undone.")
                     } else {
-                        t!("The document, its pages, its original files and its tag and collection links will be deleted. This cannot be undone.")
+                        {
+                        if many.is_empty() {
+                            t!("It goes to the trash with its pages, original files, tags and collections. You can restore it for 30 days; after that it is deleted permanently.")
+                        } else {
+                            t!("They go to the trash with their pages, original files, tags and collections. You can restore them for 30 days; after that they are deleted permanently.")
+                        }
+                    }
                     },
                 );
                 if !page_mode && !many.is_empty() {
@@ -4564,31 +4585,9 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                             }
                             app.editor = false;
                         } else if !many.is_empty() {
-                            let doomed: Vec<Document> =
-                                app.documents.iter().filter(|d| many.contains(&d.id)).cloned().collect();
-                            let mut failed = 0;
-                            for doc in &doomed {
-                                if app.store.delete_document(doc).is_ok() {
-                                    app.documents.retain(|d| d.id != doc.id);
-                                } else {
-                                    failed += 1;
-                                }
-                            }
-                            app.multi.clear();
-                            if app.selected.as_ref().is_none_or(|id| !app.documents.iter().any(|d| &d.id == id)) {
-                                app.selected = app.documents.first().map(|d| d.id.clone());
-                            }
-                            app.page_index = 0;
-                            if failed > 0 {
-                                app.notify(t!("{count} document(s) could not be deleted.", count = failed), true);
-                            } else {
-                                app.notify(t!("{count} documents deleted.", count = doomed.len()), false);
-                            }
-                        } else if let Some(doc) = app.selected_doc().cloned() {
-                            let _ = app.store.delete_document(&doc);
-                            app.documents.retain(|d| d.id != doc.id);
-                            app.selected = app.documents.first().map(|d| d.id.clone());
-                            app.page_index = 0;
+                            app.trash_documents(&many);
+                        } else if let Some(id) = app.selected.clone() {
+                            app.trash_documents(&[id]);
                         }
                         app.delete_modal = false;
                         app.delete_page_modal = false;
@@ -5663,7 +5662,7 @@ fn duplicates_window(app: &mut Papier, ctx: &egui::Context) {
                             }
                             space(ui, 8.0);
                             if confirm.as_deref() == Some(doc.id.as_str()) {
-                                label(ui, t!("Delete this document? Its pages and original files are deleted; the other one is kept."), 12.5, colors::error());
+                                label(ui, t!("Delete this document? It stays in the trash for 30 days; the other one is kept."), 12.5, colors::error());
                                 space(ui, 6.0);
                                 ui.horizontal(|ui| {
                                     let delete = egui::Button::new(egui::RichText::new(t!("Delete")).color(Color32::WHITE).size(13.0))
@@ -6636,6 +6635,17 @@ fn advanced_summary(app: &Papier, words: &[(String, bool)]) -> String {
     if !without.is_empty() {
         parts.push(t!("without {items}", items = spoken_list(&without, true)));
     }
+    if !app.advanced.issuer.is_empty() {
+        parts.push(t!("issued by {issuer}", issuer = app.advanced.issuer));
+    }
+    let money = crate::amounts::format_amount;
+    match app.advanced.amount() {
+        (Some(low), Some(high)) if low == high => parts.push(t!("of {amount}", amount = money(low))),
+        (Some(low), Some(high)) => parts.push(t!("from {low} to {high}", low = money(low.min(high)), high = money(low.max(high)))),
+        (Some(low), None) => parts.push(t!("of at least {amount}", amount = money(low))),
+        (None, Some(high)) => parts.push(t!("of at most {amount}", amount = money(high))),
+        (None, None) => {}
+    }
     if crate::query::period_text(&app.date_from, &app.date_to).is_some() {
         let (from, to) = (app.date_from.trim(), app.date_to.trim());
         parts.push(match (from.is_empty(), to.is_empty()) {
@@ -6775,7 +6785,8 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                     current_words.push(term);
                 }
             }
-            let composed = crate::query::compose(&app.advanced.tags, &current_words);
+            let without_issuer = app.advanced.with_expense(crate::query::compose(&app.advanced.tags, &current_words), "");
+            let composed = app.advanced.query(&current_words);
             let with_period = |query: &str, from: &str, to: &str| match crate::query::period_text(from, to) {
                 Some(period) if query.is_empty() => period,
                 Some(period) => format!("{query} {period}"),
@@ -6810,7 +6821,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
             let mut tag_click: Option<(String, Option<bool>)> = None;
             egui::ScrollArea::vertical()
                 .id_salt("recherche_avancee_etiquettes")
-                .max_height((max_height - 600.0).max(140.0))
+                .max_height((max_height - 730.0).max(140.0))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -6911,6 +6922,69 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                     app.collection_filter = chosen;
                     app.page_index = 0;
                 }
+            }
+
+            // — Émetteur et montant —
+            space(ui, 12.0);
+            section(ui, t!("ISSUER"), "");
+            space(ui, 4.0);
+            let issuers = app.known_issuers();
+            if issuers.is_empty() && app.advanced.issuer.is_empty() {
+                muted(ui, t!("No issuer yet."));
+            } else {
+                // Documents trouvés avec les autres critères, par émetteur.
+                let others: Vec<String> = {
+                    let search = with_period(&without_issuer, &app.date_from, &app.date_to);
+                    let found = app
+                        .filter_cache
+                        .filter(&app.documents, &search, app.tag_filter.as_deref(), app.collection_filter.as_deref(), app.list_view);
+                    found.iter().map(|&i| crate::query::tag_key(&app.documents[i].expense.issuer)).collect()
+                };
+                let current = app.advanced.issuer.clone();
+                egui::ComboBox::from_id_salt("recherche_avancee_emetteur")
+                    .width(ui.available_width() - 8.0)
+                    .height(300.0)
+                    .selected_text(if current.is_empty() { t!("All issuers").to_string() } else { current.clone() })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut app.advanced.issuer, String::new(), format!("{} ({})", t!("All issuers"), others.len()));
+                        for (name, _) in &issuers {
+                            let key = crate::query::tag_key(name);
+                            // Même règle que la recherche : une partie du nom suffit.
+                            let n = others.iter().filter(|issuer| !issuer.is_empty() && issuer.contains(&key)).count();
+                            ui.add_enabled_ui(n > 0 || *name == current, |ui| {
+                                ui.selectable_value(&mut app.advanced.issuer, name.clone(), format!("{name} ({n})"));
+                            });
+                        }
+                    });
+            }
+            space(ui, 12.0);
+            section(ui, t!("AMOUNT"), "");
+            space(ui, 4.0);
+            let mut amount_ok = true;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (value, hint, salt) in [
+                    (&mut app.advanced.amount_from, t!("from 50"), "montant_de"),
+                    (&mut app.advanced.amount_to, t!("to 100"), "montant_a"),
+                ] {
+                    let ok = value.trim().is_empty() || crate::amounts::parse_amount(value).is_some();
+                    amount_ok &= ok;
+                    let mut edit = egui::TextEdit::singleline(value)
+                        .id_salt(salt)
+                        .hint_text(hint)
+                        .desired_width(110.0)
+                        .margin(Vec2::new(8.0, 6.0));
+                    if !ok {
+                        edit = edit.text_color(colors::error());
+                    }
+                    if ui.add(edit).lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        launch = true;
+                    }
+                }
+                label(ui, "€", 13.0, colors::muted());
+            });
+            if !amount_ok {
+                label(ui, t!("This amount cannot be read (example: 84,20)."), 11.0, colors::error());
             }
 
             // — Mots —
@@ -7043,7 +7117,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
             // — Boutons —
             space(ui, 4.0);
             line(ui);
-            let query = crate::query::compose(&app.advanced.tags, &words);
+            let query = app.advanced.query(&words);
             let full = match crate::query::period_text(&app.date_from, &app.date_to) {
                 Some(period) if query.is_empty() => period,
                 Some(period) => format!("{query} {period}"),
@@ -7116,6 +7190,8 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
                 let something = app.collection_filter.is_some()
                     || !app.advanced.tags.is_empty()
                     || !app.advanced.words.is_empty()
+                    || !app.advanced.issuer.is_empty()
+                    || app.advanced.amount() != (None, None)
                     || !app.advanced.word_input.trim().is_empty()
                     || !app.date_from.trim().is_empty()
                     || !app.date_to.trim().is_empty();
@@ -7149,7 +7225,7 @@ fn advanced_search_window(app: &mut Papier, ctx: &egui::Context) {
         });
     if launch {
         add_typed_words(&mut app.advanced);
-        app.search = crate::query::compose(&app.advanced.tags, &app.advanced.words);
+        app.search = app.advanced.query(&app.advanced.words);
         app.page_index = 0;
         if app.side_tab == SideTab::Searches {
             app.side_tab = SideTab::Documents;
@@ -8443,7 +8519,7 @@ fn discard_window(app: &mut Papier, ctx: &egui::Context) {
                 });
                 space(ui, 10.0);
                 if app.discard.confirm {
-                    label(ui, t!("Delete this document? Its pages and original files are deleted."), 12.5, colors::error());
+                    label(ui, t!("Delete this document? It stays in the trash for 30 days."), 12.5, colors::error());
                     space(ui, 6.0);
                     ui.horizontal(|ui| {
                         let delete = egui::Button::new(egui::RichText::new(t!("Delete")).color(Color32::WHITE).size(13.0))
@@ -8572,6 +8648,225 @@ enum DiscardUi {
     Open(String),
     Tags,
     Forget,
+}
+
+enum TrashUi {
+    Select(String),
+    Page(usize),
+    Confirm(Option<crate::TrashConfirm>),
+    Restore(Vec<String>),
+    Delete(Vec<String>),
+}
+
+/// Bouton rouge d'une suppression confirmée.
+fn danger(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(egui::RichText::new(text).color(Color32::WHITE).size(13.0))
+            .fill(colors::error())
+            .corner_radius(7)
+            .min_size(Vec2::new(96.0, 36.0)),
+    )
+}
+
+/// Fenêtre « Corbeille » : documents supprimés depuis moins de 30 jours ;
+/// liste à gauche, aperçu et décision à droite.
+fn trash_window(app: &mut Papier, ctx: &egui::Context) {
+    if !app.trash_review.modal {
+        return;
+    }
+    let now = chrono::Utc::now();
+    let mut open = true;
+    let mut action: Option<TrashUi> = None;
+    let mut footer_action: Option<TrashUi> = None;
+    let rows: Vec<(String, String, String, bool)> = app
+        .trash
+        .iter()
+        .map(|t| {
+            let days = t.days_left(now);
+            let left = match days {
+                0 => t!("deleted permanently soon").to_string(),
+                1 => t!("1 day left").to_string(),
+                n => t!("{count} days left", count = n),
+            };
+            (t.document.id.clone(), t.document.title.clone(), left, days <= 3)
+        })
+        .collect();
+    let all: Vec<String> = rows.iter().map(|row| row.0.clone()).collect();
+    let current = app
+        .trash_review
+        .selected
+        .as_ref()
+        .and_then(|id| app.trash.iter().find(|t| &t.document.id == id))
+        .or(app.trash.first())
+        .cloned();
+    let confirm = app.trash_review.confirm;
+    let width = ctx.input(|input| input.viewport().inner_rect.unwrap_or(input.screen_rect()).width());
+    let width = (width - 64.0).clamp(560.0, 1060.0);
+    let body = |ui: &mut egui::Ui| {
+        let Some(trashed) = &current else {
+            label(ui, t!("The trash is empty."), 13.0, colors::text());
+            return;
+        };
+        let doc = &trashed.document;
+        muted(ui, t!("Deleted documents stay here for 30 days with their pages, original files, tags and collections, then they are deleted permanently."));
+        space(ui, 14.0);
+        let list_width = 330.0_f32.min(ui.available_width() * 0.4);
+        let height = (ui.available_height() - 8.0).clamp(300.0, 600.0);
+        let ctx = ui.ctx().clone();
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(Vec2::new(list_width, height), egui::Layout::top_down(Align::LEFT), |ui| {
+                ui.set_width(list_width);
+                Frame::NONE
+                    .fill(colors::sunken())
+                    .stroke(Stroke::new(1.0_f32, colors::border()))
+                    .corner_radius(10)
+                    .inner_margin(Margin::same(6))
+                    .show(ui, |ui| {
+                        ui.set_width(list_width - 14.0);
+                        egui::ScrollArea::vertical().id_salt("corbeille").max_height(height - 14.0).auto_shrink([false, false]).show(ui, |ui| {
+                            for (id, title, left, soon) in &rows {
+                                let chosen = id == &doc.id;
+                                let row = Frame::NONE
+                                    .fill(if chosen { colors::primary_pale() } else { Color32::TRANSPARENT })
+                                    .corner_radius(7)
+                                    .inner_margin(Margin::symmetric(8, 5))
+                                    .show(ui, |ui| {
+                                        ui.set_width(list_width - 46.0);
+                                        ui.add(egui::Label::new(egui::RichText::new(title).size(12.5).color(colors::text())).truncate().selectable(false));
+                                        let color = if *soon { colors::warning() } else { colors::muted() };
+                                        ui.add(egui::Label::new(egui::RichText::new(left).size(11.0).color(color)).truncate().selectable(false));
+                                    })
+                                    .response;
+                                let response = ui
+                                    .interact(row.rect, ui.id().with(("corbeille", id)), Sense::click())
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(title);
+                                if response.clicked() && !chosen {
+                                    action = Some(TrashUi::Select(id.clone()));
+                                }
+                            }
+                        });
+                    });
+            });
+            ui.add_space(16.0);
+            ui.vertical(|ui| {
+                let column = ui.available_width();
+                ui.add(egui::Label::new(egui::RichText::new(&doc.title).font(strong_font(15.0)).color(colors::text())).truncate())
+                    .on_hover_text(&doc.title);
+                space(ui, 3.0);
+                muted(ui, format!(
+                    "{} · {} · {}",
+                    card_date(doc),
+                    page_count(doc.pages.len()),
+                    t!("Deleted on {date}", date = long_date(trashed.deleted_at))
+                ));
+                if !doc.tags.is_empty() || !doc.collections.is_empty() {
+                    space(ui, 6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        for tag in &doc.tags {
+                            pill(ui, &tag.name, tag_color(tag), true);
+                        }
+                        for collection in &doc.collections {
+                            pill(ui, &collection.name, collection_color(collection), true);
+                        }
+                    });
+                }
+                space(ui, 10.0);
+                if confirm == Some(crate::TrashConfirm::One) {
+                    label(ui, t!("Delete this document permanently? This cannot be undone."), 12.5, colors::error());
+                    space(ui, 6.0);
+                    ui.horizontal(|ui| {
+                        if danger(ui, t!("Delete permanently")).clicked() {
+                            action = Some(TrashUi::Delete(vec![doc.id.clone()]));
+                        }
+                        if outline(ui, t!("Cancel")).clicked() {
+                            action = Some(TrashUi::Confirm(None));
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        if primary(ui, t!("Restore"), true)
+                            .on_hover_text(t!("Put it back among the documents, with its tags and collections"))
+                            .clicked()
+                        {
+                            action = Some(TrashUi::Restore(vec![doc.id.clone()]));
+                        }
+                        if outline(ui, t!("Delete permanently…")).clicked() {
+                            action = Some(TrashUi::Confirm(Some(crate::TrashConfirm::One)));
+                        }
+                    });
+                }
+                space(ui, 10.0);
+                let page = app.trash_review.page.min(doc.pages.len().saturating_sub(1));
+                let area = Vec2::new(column, (ui.available_height() - 40.0).clamp(220.0, 460.0));
+                let (rect, _) = ui.allocate_exact_size(area, Sense::hover());
+                ui.painter().rect_filled(rect, 6.0, colors::sunken());
+                match page_texture(app, doc, page, &ctx, 700) {
+                    Some(texture) => {
+                        let image = fit_rect(rect.shrink(6.0), &texture);
+                        egui::Image::new(&texture).fit_to_exact_size(image.size()).paint_at(ui, image);
+                    }
+                    None if doc.pages.is_empty() => {
+                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, t!("No page"), FontId::proportional(12.0), colors::muted());
+                    }
+                    None => {
+                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "…", FontId::proportional(16.0), colors::muted());
+                    }
+                }
+                if doc.pages.len() > 1 {
+                    space(ui, 4.0);
+                    ui.horizontal(|ui| {
+                        if subtle(ui, "‹").clicked() && page > 0 {
+                            action = Some(TrashUi::Page(page - 1));
+                        }
+                        muted(ui, t!("page {number} of {count}", number = page + 1, count = doc.pages.len()));
+                        if subtle(ui, "›").clicked() && page + 1 < doc.pages.len() {
+                            action = Some(TrashUi::Page(page + 1));
+                        }
+                    });
+                }
+            });
+        });
+    };
+    dialog_sized(ctx, t!("Trash"), &mut open, width, body, |ui| {
+        if all.is_empty() {
+            return;
+        }
+        if confirm == Some(crate::TrashConfirm::All) {
+            label(ui, t!("Delete the {count} document(s) of the trash permanently? This cannot be undone.", count = all.len()), 12.5, colors::error());
+            if danger(ui, t!("Empty the trash")).clicked() {
+                footer_action = Some(TrashUi::Delete(all.clone()));
+            }
+            if outline(ui, t!("Cancel")).clicked() {
+                footer_action = Some(TrashUi::Confirm(None));
+            }
+        } else {
+            if all.len() > 1 && outline(ui, t!("Restore all")).clicked() {
+                footer_action = Some(TrashUi::Restore(all.clone()));
+            }
+            if outline(ui, t!("Empty the trash…")).clicked() {
+                footer_action = Some(TrashUi::Confirm(Some(crate::TrashConfirm::All)));
+            }
+        }
+    });
+    match action.or(footer_action) {
+        Some(TrashUi::Select(id)) => {
+            app.trash_review.selected = Some(id);
+            app.trash_review.page = 0;
+            app.trash_review.confirm = None;
+        }
+        Some(TrashUi::Page(page)) => app.trash_review.page = page,
+        Some(TrashUi::Confirm(confirm)) => {
+            app.trash_review.confirm = confirm;
+            app.trash_review.selected = current.map(|t| t.document.id);
+        }
+        Some(TrashUi::Restore(ids)) => app.restore_documents(&ids),
+        Some(TrashUi::Delete(ids)) => app.delete_from_trash(&ids),
+        None => {}
+    }
+    if !open {
+        app.trash_review.modal = false;
+    }
 }
 
 /// Étoile à cinq branches dessinée (le glyphe manque dans Inter) : pleine

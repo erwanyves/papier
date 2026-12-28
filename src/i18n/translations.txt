@@ -1273,12 +1273,6 @@ de: Seite {number} von {count}
 es: página {number} de {count}
 it: pagina {number} di {count}
 
-en: Delete this document? Its pages and original files are deleted; the other one is kept.
-fr: Supprimer ce document ? Ses pages et ses fichiers d'origine sont supprimés ; l'autre est gardé.
-de: Dieses Dokument löschen? Seine Seiten und Originaldateien werden gelöscht; das andere bleibt erhalten.
-es: ¿Eliminar este documento? Se eliminan sus páginas y sus archivos originales; el otro se conserva.
-it: Eliminare questo documento? Le sue pagine e i suoi file originali vengono eliminati; l'altro viene conservato.
-
 en: Delete this one…
 fr: Supprimer celui-ci…
 de: Dieses löschen…
@@ -2697,18 +2691,6 @@ de: Dieses Dokument löschen?
 es: ¿Eliminar este documento?
 it: Eliminare questo documento?
 
-en: This page and its text will be removed from the document.
-fr: Cette page et son texte associé seront retirés du document.
-de: Diese Seite und ihr Text werden aus dem Dokument entfernt.
-es: Esta página y su texto se quitarán del documento.
-it: Questa pagina e il suo testo verranno rimossi dal documento.
-
-en: The document, its pages, its original files and its tag and collection links will be deleted. This cannot be undone.
-fr: Le document, ses pages, ses fichiers d’origine et ses associations d’étiquettes et de collections seront supprimés. Cette action est définitive.
-de: Das Dokument, seine Seiten, seine Originaldateien und seine Etiketten- und Sammlungszuordnungen werden gelöscht. Dies kann nicht rückgängig gemacht werden.
-es: Se eliminarán el documento, sus páginas, sus archivos originales y sus vínculos con etiquetas y colecciones. Esta acción es definitiva.
-it: Verranno eliminati il documento, le sue pagine, i suoi file originali e i suoi collegamenti a etichette e raccolte. L'azione è definitiva.
-
 en: “{title}”
 fr: « {title} »
 de: „{title}“
@@ -2732,12 +2714,6 @@ fr: {count} document(s) n’ont pas pu être supprimés.
 de: {count} Dokument(e) konnten nicht gelöscht werden.
 es: No se pudieron eliminar {count} documento(s).
 it: Impossibile eliminare {count} documento/i.
-
-en: {count} documents deleted.
-fr: {count} documents supprimés.
-de: {count} Dokumente gelöscht.
-es: {count} documentos eliminados.
-it: {count} documenti eliminati.
 
 en: Language
 fr: Langue
@@ -4499,12 +4475,6 @@ de: Das Dokument konnte nicht gelöscht werden: {error}
 es: No se pudo eliminar el documento: {error}
 it: Non è stato possibile eliminare il documento: {error}
 
-en: “{title}” deleted.
-fr: « {title} » supprimé.
-de: „{title}“ gelöscht.
-es: «{title}» eliminado.
-it: «{title}» eliminato.
-
 # src/reference.rs
 
 en: Backing up the reference…
@@ -5845,12 +5815,6 @@ fr: {tag} : {rule} → jusqu'au {date}
 de: {tag}: {rule} → bis {date}
 es: {tag}: {rule} → hasta el {date}
 it: {tag}: {rule} → fino al {date}
-
-en: Delete this document? Its pages and original files are deleted.
-fr: Supprimer ce document ? Ses pages et ses fichiers d'origine sont supprimés.
-de: Dieses Dokument löschen? Seine Seiten und Originaldateien werden gelöscht.
-es: ¿Eliminar este documento? Se eliminan sus páginas y sus archivos originales.
-it: Eliminare questo documento? Le sue pagine e i file originali vengono eliminati.
 
 en: Delete this document…
 fr: Supprimer ce document…
@@ -7423,3 +7387,235 @@ fr: Le trousseau de macOS n'a pas pu enregistrer le mot de passe de {share}
 de: Der Schlüsselbund von macOS konnte das Passwort von {share} nicht speichern
 es: El llavero de macOS no pudo guardar la contraseña de {share}
 it: Il portachiavi di macOS non ha potuto memorizzare la password di {share}
+
+# Corbeille des documents (src/main.rs, src/ui.rs)
+
+en: It goes to the trash with its pages, original files, tags and collections. You can restore it for 30 days; after that it is deleted permanently.
+fr: Il va à la corbeille avec ses pages, ses fichiers d’origine, ses étiquettes et ses collections. Vous pouvez le restaurer pendant 30 jours ; ensuite, il est supprimé définitivement.
+de: Es kommt mit seinen Seiten, Originaldateien, Etiketten und Sammlungen in den Papierkorb. Sie können es 30 Tage lang wiederherstellen; danach wird es endgültig gelöscht.
+es: Va a la papelera con sus páginas, archivos originales, etiquetas y colecciones. Puede restaurarlo durante 30 días; después se elimina definitivamente.
+it: Va nel cestino con le sue pagine, i file originali, le etichette e le raccolte. Può ripristinarlo per 30 giorni; poi viene eliminato definitivamente.
+
+en: They go to the trash with their pages, original files, tags and collections. You can restore them for 30 days; after that they are deleted permanently.
+fr: Ils vont à la corbeille avec leurs pages, leurs fichiers d’origine, leurs étiquettes et leurs collections. Vous pouvez les restaurer pendant 30 jours ; ensuite, ils sont supprimés définitivement.
+de: Sie kommen mit ihren Seiten, Originaldateien, Etiketten und Sammlungen in den Papierkorb. Sie können sie 30 Tage lang wiederherstellen; danach werden sie endgültig gelöscht.
+es: Van a la papelera con sus páginas, archivos originales, etiquetas y colecciones. Puede restaurarlos durante 30 días; después se eliminan definitivamente.
+it: Vanno nel cestino con le loro pagine, i file originali, le etichette e le raccolte. Può ripristinarli per 30 giorni; poi vengono eliminati definitivamente.
+
+en: This page and its text will be removed from the document. This cannot be undone.
+fr: Cette page et son texte seront retirés du document. Cette action est définitive.
+de: Diese Seite und ihr Text werden aus dem Dokument entfernt. Dies kann nicht rückgängig gemacht werden.
+es: Esta página y su texto se quitarán del documento. Esta acción es definitiva.
+it: Questa pagina e il suo testo verranno rimossi dal documento. Questa azione è definitiva.
+
+en: Delete this document? It stays in the trash for 30 days; the other one is kept.
+fr: Supprimer ce document ? Il reste 30 jours dans la corbeille ; l’autre est gardé.
+de: Dieses Dokument löschen? Es bleibt 30 Tage im Papierkorb; das andere bleibt erhalten.
+es: ¿Eliminar este documento? Permanece 30 días en la papelera; el otro se conserva.
+it: Eliminare questo documento? Resta 30 giorni nel cestino; l’altro viene conservato.
+
+en: Delete this document? It stays in the trash for 30 days.
+fr: Supprimer ce document ? Il reste 30 jours dans la corbeille.
+de: Dieses Dokument löschen? Es bleibt 30 Tage im Papierkorb.
+es: ¿Eliminar este documento? Permanece 30 días en la papelera.
+it: Eliminare questo documento? Resta 30 giorni nel cestino.
+
+en: “{title}” moved to the trash.
+fr: « {title} » mis à la corbeille.
+de: „{title}“ in den Papierkorb verschoben.
+es: «{title}» movido a la papelera.
+it: «{title}» spostato nel cestino.
+
+en: {count} documents moved to the trash.
+fr: {count} documents mis à la corbeille.
+de: {count} Dokumente in den Papierkorb verschoben.
+es: {count} documentos movidos a la papelera.
+it: {count} documenti spostati nel cestino.
+
+en: Could not restore: {error}
+fr: Restauration impossible : {error}
+de: Wiederherstellung nicht möglich: {error}
+es: No se pudo restaurar: {error}
+it: Impossibile ripristinare: {error}
+
+en: “{title}” restored.
+fr: « {title} » restauré.
+de: „{title}“ wiederhergestellt.
+es: «{title}» restaurado.
+it: «{title}» ripristinato.
+
+en: {count} documents restored.
+fr: {count} documents restaurés.
+de: {count} Dokumente wiederhergestellt.
+es: {count} documentos restaurados.
+it: {count} documenti ripristinati.
+
+en: {count} document(s) deleted permanently.
+fr: {count} document(s) supprimé(s) définitivement.
+de: {count} Dokument(e) endgültig gelöscht.
+es: {count} documento(s) eliminado(s) definitivamente.
+it: {count} documento/i eliminato/i definitivamente.
+
+en: · trash: {count}
+fr: · corbeille : {count}
+de: · Papierkorb: {count}
+es: · papelera: {count}
+it: · cestino: {count}
+
+en: Deleted documents, kept for 30 days. Click to restore them.
+fr: Documents supprimés, gardés 30 jours. Cliquer pour les restaurer.
+de: Gelöschte Dokumente, 30 Tage aufbewahrt. Zum Wiederherstellen klicken.
+es: Documentos eliminados, conservados 30 días. Haga clic para restaurarlos.
+it: Documenti eliminati, conservati 30 giorni. Fare clic per ripristinarli.
+
+en: deleted permanently soon
+fr: bientôt supprimé définitivement
+de: wird bald endgültig gelöscht
+es: pronto se eliminará definitivamente
+it: presto eliminato definitivamente
+
+en: 1 day left
+fr: encore 1 jour
+de: noch 1 Tag
+es: queda 1 día
+it: ancora 1 giorno
+
+en: {count} days left
+fr: encore {count} jours
+de: noch {count} Tage
+es: quedan {count} días
+it: ancora {count} giorni
+
+en: The trash is empty.
+fr: La corbeille est vide.
+de: Der Papierkorb ist leer.
+es: La papelera está vacía.
+it: Il cestino è vuoto.
+
+en: Deleted documents stay here for 30 days with their pages, original files, tags and collections, then they are deleted permanently.
+fr: Les documents supprimés restent ici 30 jours avec leurs pages, leurs fichiers d’origine, leurs étiquettes et leurs collections, puis ils sont supprimés définitivement.
+de: Gelöschte Dokumente bleiben hier 30 Tage mit ihren Seiten, Originaldateien, Etiketten und Sammlungen, danach werden sie endgültig gelöscht.
+es: Los documentos eliminados permanecen aquí 30 días con sus páginas, archivos originales, etiquetas y colecciones; después se eliminan definitivamente.
+it: I documenti eliminati restano qui 30 giorni con le loro pagine, i file originali, le etichette e le raccolte, poi vengono eliminati definitivamente.
+
+en: Deleted on {date}
+fr: Supprimé le {date}
+de: Gelöscht am {date}
+es: Eliminado el {date}
+it: Eliminato il {date}
+
+en: Delete this document permanently? This cannot be undone.
+fr: Supprimer définitivement ce document ? Cette action est irréversible.
+de: Dieses Dokument endgültig löschen? Dies kann nicht rückgängig gemacht werden.
+es: ¿Eliminar definitivamente este documento? Esta acción es irreversible.
+it: Eliminare definitivamente questo documento? Questa azione è irreversibile.
+
+en: Delete permanently
+fr: Supprimer définitivement
+de: Endgültig löschen
+es: Eliminar definitivamente
+it: Elimina definitivamente
+
+en: Delete permanently…
+fr: Supprimer définitivement…
+de: Endgültig löschen…
+es: Eliminar definitivamente…
+it: Elimina definitivamente…
+
+en: Restore
+fr: Restaurer
+de: Wiederherstellen
+es: Restaurar
+it: Ripristina
+
+en: Put it back among the documents, with its tags and collections
+fr: Le remettre parmi les documents, avec ses étiquettes et ses collections
+de: Wieder zu den Dokumenten legen, mit Etiketten und Sammlungen
+es: Devolverlo a los documentos, con sus etiquetas y colecciones
+it: Rimetterlo tra i documenti, con le sue etichette e raccolte
+
+en: Trash
+fr: Corbeille
+de: Papierkorb
+es: Papelera
+it: Cestino
+
+en: Delete the {count} document(s) of the trash permanently? This cannot be undone.
+fr: Supprimer définitivement les {count} document(s) de la corbeille ? Cette action est irréversible.
+de: Die {count} Dokument(e) im Papierkorb endgültig löschen? Dies kann nicht rückgängig gemacht werden.
+es: ¿Eliminar definitivamente los {count} documento(s) de la papelera? Esta acción es irreversible.
+it: Eliminare definitivamente i {count} documento/i del cestino? Questa azione è irreversibile.
+
+en: Restore all
+fr: Tout restaurer
+de: Alle wiederherstellen
+es: Restaurar todo
+it: Ripristina tutto
+
+en: Empty the trash…
+fr: Vider la corbeille…
+de: Papierkorb leeren…
+es: Vaciar la papelera…
+it: Svuota il cestino…
+
+# Émetteur et montant dans la Recherche avancée (src/ui.rs, src/query.rs)
+
+en: amount
+fr: montant
+de: betrag
+es: importe
+it: importo
+
+en: No issuer yet.
+fr: Aucun émetteur pour l’instant.
+de: Noch kein Aussteller.
+es: Todavía no hay emisores.
+it: Ancora nessun emittente.
+
+en: All issuers
+fr: Tous les émetteurs
+de: Alle Aussteller
+es: Todos los emisores
+it: Tutti gli emittenti
+
+en: from 50
+fr: de 50
+de: von 50
+es: de 50
+it: da 50
+
+en: to 100
+fr: à 100
+de: bis 100
+es: a 100
+it: a 100
+
+en: issued by {issuer}
+fr: émis par {issuer}
+de: ausgestellt von {issuer}
+es: emitidos por {issuer}
+it: emessi da {issuer}
+
+en: of {amount}
+fr: d’un montant de {amount}
+de: über {amount}
+es: de un importe de {amount}
+it: di importo {amount}
+
+en: from {low} to {high}
+fr: de {low} à {high}
+de: von {low} bis {high}
+es: de {low} a {high}
+it: da {low} a {high}
+
+en: of at least {amount}
+fr: d’au moins {amount}
+de: von mindestens {amount}
+es: de al menos {amount}
+it: di almeno {amount}
+
+en: of at most {amount}
+fr: d’au plus {amount}
+de: von höchstens {amount}
+es: de como máximo {amount}
+it: di massimo {amount}
