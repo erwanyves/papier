@@ -629,6 +629,8 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     duplicates_window(app, ctx);
     discard_window(app, ctx);
     trash_window(app, ctx);
+    #[cfg(not(windows))]
+    print_window(app, ctx);
     tesseract_ready_window(app, ctx);
     if !focus {
         advanced_search_window(app, ctx);
@@ -2788,6 +2790,11 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
     // de passer sous les boutons.
     let right_id = ui.id().with("entete_boutons");
     let reserved = ui.ctx().data(|d| d.get_temp::<f32>(right_id)).unwrap_or(480.0);
+    // Fenêtre étroite : les deux exports, aussi dans « Actions », s'effacent
+    // pour laisser voir le titre. `full_id` garde la largeur de tous les boutons.
+    let full_id = ui.id().with("entete_boutons_tous");
+    let full = ui.ctx().data(|d| d.get_temp::<f32>(full_id)).unwrap_or(570.0);
+    let compact = ui.available_width() < full + 200.0;
     // Aligné en haut : quand l'en-tête grandit (titre long, ligne des
     // étiquettes repliée), il ne remonte plus hors de vue (il était centré
     // verticalement puis coupé).
@@ -2951,24 +2958,39 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
             {
                 app.more_menu = true;
             }
-            if outline(ui, t!("Export as PDF")).clicked() {
-                app.export_modal = true;
-            }
-            let useful = app.native_export_useful();
-            let clicked = ui
-                .add_enabled_ui(useful, |ui| outline(ui, t!("Export native format")))
+            if ui
+                .add_enabled_ui(!doc.pages.is_empty(), |ui| outline(ui, t!("Print")))
                 .inner
-                .on_hover_text(t!("Exact copy of the imported file(s) (Word, ODT, images…)"))
-                .on_disabled_hover_text(t!("Document imported as PDF: its original opens with Actions › Open the original file."))
-                .clicked();
-            if clicked {
-                app.export_native();
+                .on_hover_text(if cfg!(target_os = "macos") { t!("Print this document (Cmd+P)") } else { t!("Print this document (Ctrl+P)") })
+                .clicked()
+            {
+                app.open_print();
+            }
+            if !compact {
+                if outline(ui, t!("Export as PDF")).clicked() {
+                    app.export_modal = true;
+                }
+                let useful = app.native_export_useful();
+                let clicked = ui
+                    .add_enabled_ui(useful, |ui| outline(ui, t!("Export native format")))
+                    .inner
+                    .on_hover_text(t!("Exact copy of the imported file(s) (Word, ODT, images…)"))
+                    .on_disabled_hover_text(t!("Document imported as PDF: its original opens with Actions › Open the original file."))
+                    .clicked();
+                if clicked {
+                    app.export_native();
+                }
             }
             if primary(ui, t!("Scan"), true).clicked() {
                 app.open_scan_modal();
             }
             let width = ui.min_rect().width();
-            ui.ctx().data_mut(|d| d.insert_temp(right_id, width));
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(right_id, width);
+                if !compact {
+                    d.insert_temp(full_id, width);
+                }
+            });
         });
     });
     tag_suggestions_band(app, ui, &doc);
@@ -8648,6 +8670,99 @@ enum DiscardUi {
     Open(String),
     Tags,
     Forget,
+}
+
+/// Fenêtre « Imprimer » (macOS et Linux) : imprimante, pages, copies.
+#[cfg(not(windows))]
+fn print_window(app: &mut Papier, ctx: &egui::Context) {
+    use crate::PrintPages;
+    let Some(mut draft) = app.print_draft.take() else { return };
+    let Some(doc) = app.documents.iter().find(|d| d.id == draft.document) else { return };
+    let count = doc.pages.len();
+    let title = doc.title.clone();
+    let current = app.page_index.min(count.saturating_sub(1));
+    let mut open = true;
+    let mut print: Option<Vec<usize>> = None;
+    let mut pdf = false;
+    dialog(ctx, t!("Print"), &mut open, |ui| {
+        ui.add(egui::Label::new(egui::RichText::new(&title).size(13.0).color(colors::text())).truncate());
+        space(ui, 14.0);
+        let names = match &draft.printers {
+            None => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    muted(ui, t!("Looking for the printers…"));
+                });
+                return;
+            }
+            Some(Ok(names)) if !names.is_empty() => names,
+            found => {
+                if let Some(Err(error)) = found {
+                    label(ui, error, 12.0, colors::error());
+                    space(ui, 4.0);
+                }
+                label(ui, t!("No printer found."), 13.0, colors::text());
+                space(ui, 4.0);
+                muted(ui, t!("Add one in the system settings, or export the document as PDF to print it elsewhere."));
+                space(ui, 16.0);
+                pdf = outline(ui, t!("Export as PDF")).clicked();
+                return;
+            }
+        };
+        label(ui, t!("PRINTER"), 10.0, colors::muted());
+        space(ui, 4.0);
+        egui::ComboBox::from_id_salt("imprimante")
+            .width(300.0)
+            .selected_text(&draft.options.printer)
+            .show_ui(ui, |ui| {
+                for name in names {
+                    ui.selectable_value(&mut draft.options.printer, name.clone(), name);
+                }
+            });
+        let mut pages: Option<Vec<usize>> = Some((0..count).collect());
+        if count > 1 {
+            space(ui, 14.0);
+            label(ui, t!("PAGES"), 10.0, colors::muted());
+            space(ui, 4.0);
+            ui.radio_value(&mut draft.choice, PrintPages::All, t!("All ({count})", count = count));
+            ui.radio_value(&mut draft.choice, PrintPages::Current, t!("Page shown ({number})", number = current + 1));
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut draft.choice, PrintPages::Range, t!("Pages:"));
+                let field = ui.add(egui::TextEdit::singleline(&mut draft.range).desired_width(140.0).hint_text("1-3, 5"));
+                if field.gained_focus() || field.changed() {
+                    draft.choice = PrintPages::Range;
+                }
+            });
+            pages = match draft.choice {
+                PrintPages::All => pages,
+                PrintPages::Current => Some(vec![current]),
+                PrintPages::Range => crate::print::parse_pages(&draft.range, count),
+            };
+            if pages.is_none() && !draft.range.trim().is_empty() {
+                label(ui, t!("Write page numbers from 1 to {count}, such as 1-3, 5.", count = count), 11.0, colors::error());
+            }
+        }
+        space(ui, 14.0);
+        ui.horizontal(|ui| {
+            label(ui, t!("Copies"), 13.0, colors::text());
+            ui.add(egui::DragValue::new(&mut draft.options.copies).range(1..=99));
+            ui.add_space(18.0);
+            ui.checkbox(&mut draft.options.two_sided, t!("Print on both sides"));
+        });
+        space(ui, 20.0);
+        if primary(ui, t!("Print"), pages.is_some()).clicked() {
+            print = pages;
+        }
+    });
+    if open && !pdf {
+        app.print_draft = Some(draft);
+    }
+    if pdf {
+        app.export_modal = true;
+    }
+    if let Some(pages) = print {
+        app.print_draft_pages(pages);
+    }
 }
 
 enum TrashUi {

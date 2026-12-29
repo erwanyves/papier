@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.28.0](https://github.com/erwanyves/papier/releases/tag/v0.28.0) – 2026-12-29
+
+Printing: a “Print” button at the top right (or Ctrl+P, Cmd+P on macOS) prints the displayed document with its rotations and crops. On Windows, the usual print window opens: printer, pages, copies, both sides… On macOS and Linux, Papier asks for the printer, the pages (all, the one shown, or a list such as 1-3, 5), the number of copies and both sides. Each page fills the sheet without being cut, and is turned if needed.
+
 ## [0.27.0](https://github.com/erwanyves/papier/releases/tag/v0.27.0) – 2026-12-28
 
 Trash: deleting a document (from the list, the duplicates or “Can be discarded”) no longer erases it at once. It stays 30 days in the trash with its pages, original files, tags and collections. The “· trash” link under MY DOCUMENTS opens it: look at a document, restore it, delete it permanently, or empty the trash. After 30 days, documents are deleted permanently. Deleting a single page and merging documents remain final. Advanced search: new Issuer list and Amount boxes (from … to …), combined with tags, words, collection and dates.

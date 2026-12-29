@@ -7619,3 +7619,119 @@ fr: d’au plus {amount}
 de: von höchstens {amount}
 es: de como máximo {amount}
 it: di massimo {amount}
+
+# Impression (src/print.rs, src/main.rs, src/ui.rs)
+
+en: Printing service (CUPS) not found on this computer
+fr: Service d’impression (CUPS) introuvable sur cet ordinateur
+de: Druckdienst (CUPS) auf diesem Computer nicht gefunden
+es: Servicio de impresión (CUPS) no encontrado en este equipo
+it: Servizio di stampa (CUPS) non trovato su questo computer
+
+en: Could not open the print window
+fr: Impossible d’ouvrir la fenêtre d’impression
+de: Das Druckfenster konnte nicht geöffnet werden
+es: No se pudo abrir la ventana de impresión
+it: Impossibile aprire la finestra di stampa
+
+en: The printer refused the document
+fr: L’imprimante a refusé le document
+de: Der Drucker hat das Dokument abgelehnt
+es: La impresora rechazó el documento
+it: La stampante ha rifiutato il documento
+
+en: {pages} page(s) sent to the printer.
+fr: {pages} page(s) envoyée(s) à l’imprimante.
+de: {pages} Seite(n) an den Drucker gesendet.
+es: {pages} página(s) enviada(s) a la impresora.
+it: {pages} pagina/e inviata/e alla stampante.
+
+en: Could not print: {error}
+fr: Impression impossible : {error}
+de: Drucken nicht möglich: {error}
+es: No se pudo imprimir: {error}
+it: Impossibile stampare: {error}
+
+en: Print
+fr: Imprimer
+de: Drucken
+es: Imprimir
+it: Stampa
+
+en: Print this document (Ctrl+P)
+fr: Imprimer ce document (Ctrl+P)
+de: Dieses Dokument drucken (Strg+P)
+es: Imprimir este documento (Ctrl+P)
+it: Stampa questo documento (Ctrl+P)
+
+en: Print this document (Cmd+P)
+fr: Imprimer ce document (Cmd+P)
+de: Dieses Dokument drucken (Cmd+P)
+es: Imprimir este documento (Cmd+P)
+it: Stampa questo documento (Cmd+P)
+
+en: Looking for the printers…
+fr: Recherche des imprimantes…
+de: Drucker werden gesucht…
+es: Buscando impresoras…
+it: Ricerca delle stampanti…
+
+en: No printer found.
+fr: Aucune imprimante trouvée.
+de: Kein Drucker gefunden.
+es: No se encontró ninguna impresora.
+it: Nessuna stampante trovata.
+
+en: Add one in the system settings, or export the document as PDF to print it elsewhere.
+fr: Ajoutez-en une dans les réglages du système, ou exportez le document en PDF pour l’imprimer ailleurs.
+de: Fügen Sie einen in den Systemeinstellungen hinzu, oder exportieren Sie das Dokument als PDF, um es anderswo zu drucken.
+es: Añada una en los ajustes del sistema, o exporte el documento en PDF para imprimirlo en otro lugar.
+it: Aggiungerne una nelle impostazioni di sistema, oppure esportare il documento in PDF per stamparlo altrove.
+
+en: PRINTER
+fr: IMPRIMANTE
+de: DRUCKER
+es: IMPRESORA
+it: STAMPANTE
+
+en: PAGES
+fr: PAGES
+de: SEITEN
+es: PÁGINAS
+it: PAGINE
+
+en: All ({count})
+fr: Toutes ({count})
+de: Alle ({count})
+es: Todas ({count})
+it: Tutte ({count})
+
+en: Page shown ({number})
+fr: Page affichée ({number})
+de: Angezeigte Seite ({number})
+es: Página mostrada ({number})
+it: Pagina visualizzata ({number})
+
+en: Pages:
+fr: Pages :
+de: Seiten:
+es: Páginas:
+it: Pagine:
+
+en: Write page numbers from 1 to {count}, such as 1-3, 5.
+fr: Écrivez des numéros de page de 1 à {count}, par exemple 1-3, 5.
+de: Schreiben Sie Seitenzahlen von 1 bis {count}, zum Beispiel 1-3, 5.
+es: Escriba números de página de 1 a {count}, por ejemplo 1-3, 5.
+it: Scrivere numeri di pagina da 1 a {count}, ad esempio 1-3, 5.
+
+en: Copies
+fr: Copies
+de: Exemplare
+es: Copias
+it: Copie
+
+en: Print on both sides
+fr: Recto verso
+de: Beidseitig drucken
+es: Imprimir a doble cara
+it: Stampa fronte-retro

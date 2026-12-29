@@ -120,6 +120,7 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 
 - Colored tags, grouping by month, thumbnails and navigation between pages.
 - Collections: “Collections” tab of the left panel, right-click a document to add or remove it, “Limited to: …” banner to see only one collection. An import made while a collection is active is added to it.
+- Print: the “Print” button at the top right (Ctrl+P, or Cmd+P on macOS) prints the displayed document, with its rotations and crops. Windows shows its usual print window; on macOS and Linux, Papier asks for the printer, pages, copies and both sides, and hands the job to CUPS.
 - Trash: a deleted document stays 30 days in the trash with its pages, original files, tags and collections. “· trash: N” under MY DOCUMENTS opens it, to restore a document, delete it permanently or empty the trash. Deleting a single page and merging documents are final.
 - Multiple selection of documents (Ctrl+click, Shift+click, Esc to cancel) to add tags or a collection, delete, or merge.
 - Merge documents: right-click a selection → “Merge the N documents…”. The order is set by dragging in the confirmation window; the first document keeps its title and date and receives the pages of the others, their originals, and all their tags and collections.

@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{amounts, dates, duplicates, retention, i18n, model, nas, office, ocr_reread, orientation, origins, pages, paperwork_import, paperwork_worker, pdf, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{amounts, dates, duplicates, retention, i18n, model, nas, office, ocr_reread, orientation, origins, pages, paperwork_import, paperwork_worker, pdf, print, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -230,6 +230,11 @@ fn worker_news(worker: &Option<reference::Worker>) -> WorkerNews {
 }
 
 enum Event {
+    /// Imprimantes trouvées (macOS et Linux).
+    #[cfg(not(windows))]
+    Printers(Result<Vec<String>, String>),
+    /// Document envoyé à l'imprimante : nombre de pages.
+    Printed(Result<usize, String>),
     OcrProgress {
         document: String,
         page: usize,
@@ -419,6 +424,26 @@ impl AdvancedSearch {
     }
 }
 
+/// Fenêtre « Imprimer » de Papier (macOS et Linux ; Windows a la sienne).
+#[cfg(not(windows))]
+pub struct PrintDraft {
+    pub document: String,
+    /// Imprimantes du système ; `None` : recherche en cours.
+    pub printers: Option<Result<Vec<String>, String>>,
+    pub options: papier::print::cups::Options,
+    pub choice: PrintPages,
+    /// Pages tapées (« 1-3, 5 »).
+    pub range: String,
+}
+
+#[cfg(not(windows))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrintPages {
+    All,
+    Current,
+    Range,
+}
+
 /// Fenêtre « Corbeille » : document affiché et suppression à confirmer.
 #[derive(Default)]
 pub struct TrashReview {
@@ -594,6 +619,11 @@ pub struct Papier {
     /// Documents de la corbeille (le dernier supprimé en tête) et leur fenêtre.
     pub trash: Vec<papier::store::Trashed>,
     pub trash_review: TrashReview,
+    #[cfg(not(windows))]
+    pub print_draft: Option<PrintDraft>,
+    /// Fenêtre Windows de Papier, à qui appartient la fenêtre d'impression.
+    #[cfg(windows)]
+    window: isize,
     /// Le ménage de la corbeille est fait pour cette session.
     trash_purged: bool,
     /// Documents dont la durée de conservation est dépassée (calcul en cache).
@@ -995,6 +1025,10 @@ impl Papier {
             discard: DiscardReview::default(),
             trash,
             trash_review: TrashReview::default(),
+            #[cfg(not(windows))]
+            print_draft: None,
+            #[cfg(windows)]
+            window: 0,
             trash_purged: false,
             discard_cache: Default::default(),
             tag_edit_retention: Default::default(),
@@ -2489,6 +2523,7 @@ impl Papier {
         let Ok(handle) = frame.window_handle() else { return };
         let RawWindowHandle::Win32(win32) = handle.as_raw() else { return };
         platform::ensure_keyboard_focus(win32.hwnd.get());
+        self.window = win32.hwnd.get();
         let (monitor, maximized, minimized) = platform::window_monitor_state(win32.hwnd.get());
         if minimized || self.fullscreen {
             return;
@@ -4311,6 +4346,64 @@ impl Papier {
         });
     }
 
+    /// « Imprimer » : fenêtre d'impression pour le document affiché.
+    pub fn open_print(&mut self) {
+        let Some(doc) = self.selected_doc().filter(|doc| !doc.pages.is_empty()).cloned() else {
+            return;
+        };
+        if !matches!(self.work, Work::Idle) {
+            self.notify(t!("A task is running: try again when it is finished."), true);
+            return;
+        }
+        #[cfg(windows)]
+        {
+            use papier::print::gdi;
+            let current = self.page_index.min(doc.pages.len() - 1);
+            match gdi::choose(self.window, doc.pages.len(), current) {
+                Ok(Some((printer, pages))) => {
+                    self.work = Work::Printing;
+                    let root = self.store.root.clone();
+                    let tx = self.events_tx.clone();
+                    std::thread::spawn(move || {
+                        let result = gdi::print(printer, &root, &doc, &pages);
+                        let _ = tx.send(Event::Printed(result.map_err(|e| format!("{e:#}"))));
+                    });
+                }
+                Ok(None) => {}
+                Err(error) => self.notify(t!("Could not print: {error}", error = format!("{error:#}")), true),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            self.print_draft = Some(PrintDraft {
+                document: doc.id,
+                printers: None,
+                options: papier::print::cups::Options { copies: 1, ..Default::default() },
+                choice: PrintPages::All,
+                range: String::new(),
+            });
+            // Une imprimante du réseau peut mettre du temps à répondre.
+            let tx = self.events_tx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Event::Printers(papier::print::cups::printers().map_err(|e| format!("{e:#}"))));
+            });
+        }
+    }
+
+    /// Imprime les pages choisies dans la fenêtre « Imprimer ».
+    #[cfg(not(windows))]
+    pub fn print_draft_pages(&mut self, pages: Vec<usize>) {
+        let Some(draft) = self.print_draft.take() else { return };
+        let Some(doc) = self.documents.iter().find(|doc| doc.id == draft.document).cloned() else { return };
+        self.work = Work::Printing;
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        std::thread::spawn(move || {
+            let result = papier::print::cups::print(&root, &doc, &pages, &draft.options);
+            let _ = tx.send(Event::Printed(result.map_err(|e| format!("{e:#}"))));
+        });
+    }
+
     pub fn export_pdf(&mut self) {
         let Some(doc) = self.selected_doc().cloned() else {
             return;
@@ -4887,6 +4980,22 @@ impl Papier {
                         },
                     }
                 }
+                #[cfg(not(windows))]
+                Event::Printers(result) => {
+                    if let Some(draft) = &mut self.print_draft {
+                        if let Ok(names) = &result {
+                            draft.options.printer = names.first().cloned().unwrap_or_default();
+                        }
+                        draft.printers = Some(result);
+                    }
+                }
+                Event::Printed(result) => {
+                    self.work = Work::Idle;
+                    match result {
+                        Ok(pages) => self.notify(t!("{pages} page(s) sent to the printer.", pages = pages), false),
+                        Err(e) => self.notify(t!("Could not print: {error}", error = e), true),
+                    }
+                }
                 Event::Exported(result) => {
                     self.work = Work::Idle;
                     match result {
@@ -4981,6 +5090,10 @@ impl eframe::App for Papier {
         }
         if ctx.input(|input| input.modifiers.ctrl && input.key_pressed(egui::Key::F)) {
             self.search_focus = true;
+        }
+        // Ctrl+P (Cmd+P sous macOS).
+        if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::P)) {
+            self.open_print();
         }
         if let Some((_, _, when)) = &self.toast {
             if when.elapsed().as_secs() > 6 {

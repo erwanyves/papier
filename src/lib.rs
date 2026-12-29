@@ -16,6 +16,7 @@ pub mod pages;
 pub mod paperwork_import;
 pub mod paperwork_worker;
 pub mod pdf;
+pub mod print;
 pub mod query;
 pub mod reference;
 pub mod retention;

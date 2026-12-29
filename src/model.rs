@@ -341,6 +341,7 @@ pub enum Work {
         total: usize,
     },
     Saving,
+    Printing,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
