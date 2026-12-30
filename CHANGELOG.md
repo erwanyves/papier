@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.29.0](https://github.com/erwanyves/papier/releases/tag/v0.29.0) – 2026-12-30
+
+Tags: right-click a tag (left panel, top of the document or tag window) to rename or delete it. Before deleting, Papier says how many documents will lose the tag; the documents are kept. Giving a tag the name of another one merges them, after a warning.
+
 ## [0.28.0](https://github.com/erwanyves/papier/releases/tag/v0.28.0) – 2026-12-29
 
 Printing: a “Print” button at the top right (or Ctrl+P, Cmd+P on macOS) prints the displayed document with its rotations and crops. On Windows, the usual print window opens: printer, pages, copies, both sides… On macOS and Linux, Papier asks for the printer, the pages (all, the one shown, or a list such as 1-3, 5), the number of copies and both sides. Each page fills the sheet without being cut, and is turned if needed.

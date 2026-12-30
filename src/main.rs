@@ -461,6 +461,14 @@ pub enum TrashConfirm {
     All,
 }
 
+/// Demande faite par clic droit sur une étiquette (identifiant de l'étiquette).
+#[derive(Clone)]
+pub enum TagAsk {
+    /// Nouveau nom en cours de saisie.
+    Rename(String, String),
+    Delete(String),
+}
+
 pub struct Papier {
     pub store: Store,
     pub documents: Vec<Document>,
@@ -504,6 +512,8 @@ pub struct Papier {
     pub tag_edit: Option<(String, String, String)>,
     /// Étiquette dont la suppression attend confirmation.
     pub tag_delete: Option<String>,
+    /// Clic droit sur une étiquette : fenêtre « Renommer » ou « Supprimer ».
+    pub tag_ask: Option<TagAsk>,
     pub tag_management: bool,
     /// Règles d'étiquetage (« si le texte contient… → étiquette »).
     pub tag_rules: Vec<papier::suggest::Rule>,
@@ -948,6 +958,7 @@ impl Papier {
             tag_color: 0,
             tag_edit: None,
             tag_delete: None,
+            tag_ask: None,
             tag_management: false,
             tag_rules,
             tag_suggestions: HashMap::new(),
@@ -3378,6 +3389,20 @@ impl Papier {
                 self.reload_tags();
             }
             Err(error) => self.notify(t!("Could not change: {error}", error = error), true),
+        }
+    }
+
+    /// Supprime une étiquette ; ses documents sont conservés.
+    pub fn delete_tag(&mut self, id: &str) {
+        let Some(tag) = self.tags.iter().find(|t| t.id == id).cloned() else { return };
+        match self.store.delete_tag(id) {
+            Ok(()) => {
+                self.notify(t!("Tag “{name}” deleted.", name = tag.name), false);
+                self.reload_tags();
+                // Les documents de la corbeille l'ont perdue aussi.
+                self.trash = self.store.trashed().unwrap_or_default();
+            }
+            Err(error) => self.notify(t!("Could not delete: {error}", error = error), true),
         }
     }
 

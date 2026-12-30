@@ -361,12 +361,12 @@ pub fn tag_colors(color: Color32) -> (Color32, Color32) {
     (background, readable_on(color, background))
 }
 
-pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32, small: bool) {
+pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32, small: bool) -> egui::Response {
     let (background, foreground) = tag_colors(color);
     let font = FontId::proportional(if small { 11.0 } else { 12.0 });
     let galley = ui.painter().layout_no_wrap(text.to_string(), font, foreground);
     let width = galley.size().x + 20.0;
-    let (rect, _) = ui.allocate_exact_size(
+    let (rect, response) = ui.allocate_exact_size(
         Vec2::new(width, if small { 23.0 } else { 27.0 }),
         Sense::hover(),
     );
@@ -380,6 +380,7 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32, small: bool) {
     // Texte centré verticalement (le galley se place par son coin haut-gauche).
     let position = egui::Pos2::new(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0);
     ui.painter().galley(position, galley, foreground);
+    response
 }
 pub fn line(ui: &mut egui::Ui) {
     let rect = ui.available_rect_before_wrap();
@@ -2730,16 +2731,7 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
             FontId::proportional(11.0),
             colors::muted(),
         );
-        response.context_menu(|ui| {
-            if ui.button(t!("Convert into a collection…")).clicked() {
-                app.tag_management = true;
-                app.tag_convert = Some(tag.id.clone());
-                app.tag_edit = None;
-                app.tag_delete = None;
-                app.convert_keep = false;
-                ui.close();
-            }
-        });
+        tag_context_menu(app, &response, &tag);
         if response.clicked() {
             app.tag_filter = if selected { None } else { Some(tag.id) };
             app.list_view = crate::query::ListView::All;
@@ -2747,7 +2739,7 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
         }
     }
     space(ui, 24.0);
-    muted(ui, t!("Click a tag to filter your documents."));
+    muted(ui, t!("Click a tag to filter your documents. Right-click: rename, convert, delete."));
     space(ui, 12.0);
     if outline(ui, t!("Manage tags")).clicked() {
         app.tag_management = true;
@@ -2760,6 +2752,139 @@ fn tag_list(app: &mut Papier, ui: &mut egui::Ui) {
         app.rules_window = true;
     }
         });
+}
+
+/// Clic droit sur une étiquette (panneau de gauche, en-tête du document,
+/// fenêtre de choix) : renommer, convertir, supprimer.
+fn tag_context_menu(app: &mut Papier, response: &egui::Response, tag: &crate::model::Tag) {
+    response.context_menu(|ui| {
+        ui.set_min_width(200.0);
+        if ui.button(t!("Rename…")).clicked() {
+            app.tag_ask = Some(crate::TagAsk::Rename(tag.id.clone(), tag.name.clone()));
+            ui.close();
+        }
+        if ui.button(t!("Convert into a collection…")).clicked() {
+            app.tag_modal = false;
+            app.tag_management = true;
+            app.tag_convert = Some(tag.id.clone());
+            app.tag_edit = None;
+            app.tag_delete = None;
+            app.convert_keep = false;
+            ui.close();
+        }
+        ui.separator();
+        if ui.button(egui::RichText::new(t!("Delete…")).color(colors::error())).clicked() {
+            app.tag_ask = Some(crate::TagAsk::Delete(tag.id.clone()));
+            ui.close();
+        }
+    });
+}
+
+/// Fenêtre ouverte par ce menu : nouveau nom, ou confirmation de la
+/// suppression avec le nombre de documents touchés.
+fn tag_ask_window(app: &mut Papier, ctx: &egui::Context) {
+    let Some(ask) = app.tag_ask.clone() else { return };
+    let (crate::TagAsk::Rename(id, _) | crate::TagAsk::Delete(id)) = &ask;
+    let Some(tag) = app.tags.iter().find(|t| &t.id == id).cloned() else {
+        app.tag_ask = None;
+        return;
+    };
+    let has = |d: &Document| d.tags.iter().any(|t| t.id == tag.id);
+    let count = app.documents.iter().filter(|d| has(d)).count();
+    let mut open = true;
+    let mut done = false;
+    match ask {
+        crate::TagAsk::Rename(_, mut name) => {
+            let mut save = false;
+            dialog_sized(
+                ctx,
+                t!("Rename the tag"),
+                &mut open,
+                480.0,
+                |ui| {
+                    space(ui, 6.0);
+                    ui.horizontal(|ui| {
+                        pill(ui, &tag.name, tag_color(&tag), false);
+                        muted(ui, t!("{count} document(s)", count = count));
+                    });
+                    space(ui, 14.0);
+                    label(ui, t!("NAME"), 10.0, colors::muted());
+                    space(ui, 4.0);
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut name)
+                            .desired_width(f32::INFINITY)
+                            .margin(Margin::symmetric(10, 7)),
+                    );
+                    let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    // Seul champ de la fenêtre : il prend le curseur, même ouvert
+                    // depuis la fenêtre de choix des étiquettes.
+                    if !field.has_focus() && !enter {
+                        field.request_focus();
+                    }
+                    let new = name.trim();
+                    let ready = !new.is_empty() && new != tag.name;
+                    space(ui, 10.0);
+                    let merging = app.tags.iter().any(|t| t.id != tag.id && t.name.to_lowercase() == new.to_lowercase());
+                    if merging {
+                        muted(ui, t!("The tag “{name}” already exists: the two will be merged.", name = new));
+                        space(ui, 10.0);
+                    }
+                    let button = primary(ui, if merging { t!("Merge") } else { t!("Rename") }, ready);
+                    save = ready && (enter || button.clicked());
+                },
+                |_| {},
+            );
+            if save {
+                app.rename_tag(&tag.id, &name);
+                done = true;
+            } else {
+                app.tag_ask = Some(crate::TagAsk::Rename(tag.id.clone(), name));
+            }
+        }
+        crate::TagAsk::Delete(_) => {
+            let trashed = app.trash.iter().filter(|t| has(&t.document)).count();
+            let rules = app.tag_rules.iter().filter(|r| r.tag_id == tag.id).count();
+            let mut delete = false;
+            dialog_sized(
+                ctx,
+                t!("Delete the tag?"),
+                &mut open,
+                480.0,
+                |ui| {
+                    space(ui, 6.0);
+                    pill(ui, &tag.name, tag_color(&tag), false);
+                    space(ui, 14.0);
+                    let text = match count {
+                        0 => t!("No document has this tag.").to_string(),
+                        1 => t!("1 document will lose this tag. The document itself is kept.").to_string(),
+                        _ => t!("{count} documents will lose this tag. The documents themselves are kept.", count = count),
+                    };
+                    label(ui, text, 14.0, colors::text());
+                    if trashed > 0 {
+                        space(ui, 8.0);
+                        muted(ui, t!("Documents in the trash that will also lose it: {count}.", count = trashed));
+                    }
+                    if rules > 0 {
+                        space(ui, 8.0);
+                        muted(ui, t!("Tagging rules deleted with it: {count}.", count = rules));
+                    }
+                    space(ui, 18.0);
+                    ui.horizontal(|ui| {
+                        delete = danger(ui, t!("Delete")).clicked();
+                        done = outline(ui, t!("Cancel")).clicked();
+                    });
+                },
+                |_| {},
+            );
+            if delete {
+                app.delete_tag(&tag.id);
+                done = true;
+            }
+        }
+    }
+    if done || !open {
+        app.tag_ask = None;
+    }
 }
 
 fn document(app: &mut Papier, ui: &mut egui::Ui) {
@@ -2890,7 +3015,8 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                     }
                 }
                 for tag in doc.tags.iter().take(4) {
-                    pill(ui, &tag.name, tag_color(tag), true);
+                    let response = pill(ui, &tag.name, tag_color(tag), true).interact(Sense::click());
+                    tag_context_menu(app, &response, tag);
                 }
                 // Émetteur et montant : cliquer pour les corriger.
                 if !doc.expense.is_empty() {
@@ -3925,7 +4051,8 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                             })
                             .min_size(Vec2::new(ui.available_width(), 34.0)),
                     )
-                    .on_hover_text(t!("Double-click to rename"));
+                    .on_hover_text(t!("Double-click to rename. Right-click: rename, convert, delete."));
+                tag_context_menu(app, &response, &tag);
                 // Double-clic : les deux clics se compensent, puis renommage sur place.
                 if response.double_clicked() {
                     app.choice_rename = Some((tag.id.clone(), tag.name.clone()));
@@ -4520,6 +4647,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             app.tag_convert = None;
         }
     }
+    tag_ask_window(app, ctx);
     if !app.merge_order.is_empty() {
         merge_dialog(app, ctx);
     }
@@ -7407,13 +7535,7 @@ fn tag_management(app: &mut Papier, ui: &mut egui::Ui) {
             space(ui, 6.0);
             ui.horizontal(|ui| {
                 if primary(ui, t!("Delete"), true).clicked() {
-                    match app.store.delete_tag(&tag.id) {
-                        Ok(()) => {
-                            app.notify(t!("Tag “{name}” deleted.", name = tag.name), false);
-                            app.reload_tags();
-                        }
-                        Err(error) => app.notify(t!("Could not delete: {error}", error = error), true),
-                    }
+                    app.delete_tag(&tag.id);
                     app.tag_delete = None;
                 }
                 if outline(ui, t!("Cancel")).clicked() {
@@ -7931,7 +8053,7 @@ fn choice_filter_field(app: &mut Papier, ui: &mut egui::Ui, hint: &str) -> bool 
             .hint_text(hint)
             .desired_width(f32::INFINITY),
     );
-    if app.choice_rename.is_none() && ui.memory(|m| m.focused().is_none()) {
+    if app.choice_rename.is_none() && app.tag_ask.is_none() && ui.memory(|m| m.focused().is_none()) {
         response.request_focus();
     }
     response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))

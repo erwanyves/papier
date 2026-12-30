@@ -1767,11 +1767,71 @@ de: Alle Etiketten  ×
 es: Todas las etiquetas  ×
 it: Tutte le etichette  ×
 
-en: Click a tag to filter your documents.
-fr: Cliquez sur une étiquette pour filtrer vos documents.
-de: Klicken Sie auf ein Etikett, um Ihre Dokumente zu filtern.
-es: Haga clic en una etiqueta para filtrar sus documentos.
-it: Fai clic su un'etichetta per filtrare i tuoi documenti.
+en: Click a tag to filter your documents. Right-click: rename, convert, delete.
+fr: Cliquez sur une étiquette pour filtrer vos documents. Clic droit : renommer, transformer, supprimer.
+de: Klicken Sie auf ein Etikett, um Ihre Dokumente zu filtern. Rechtsklick: umbenennen, umwandeln, löschen.
+es: Haga clic en una etiqueta para filtrar sus documentos. Clic derecho: renombrar, convertir, eliminar.
+it: Fai clic su un'etichetta per filtrare i tuoi documenti. Clic destro: rinomina, trasforma, elimina.
+
+en: Double-click to rename. Right-click: rename, convert, delete.
+fr: Double-clic pour renommer. Clic droit : renommer, transformer, supprimer.
+de: Doppelklick zum Umbenennen. Rechtsklick: umbenennen, umwandeln, löschen.
+es: Doble clic para cambiar el nombre. Clic derecho: renombrar, convertir, eliminar.
+it: Doppio clic per rinominare. Clic destro: rinomina, trasforma, elimina.
+
+en: Delete…
+fr: Supprimer…
+de: Löschen…
+es: Eliminar…
+it: Elimina…
+
+en: Rename the tag
+fr: Renommer l’étiquette
+de: Etikett umbenennen
+es: Renombrar la etiqueta
+it: Rinomina l'etichetta
+
+en: The tag “{name}” already exists: the two will be merged.
+fr: L’étiquette « {name} » existe déjà : les deux seront fusionnées.
+de: Das Etikett „{name}“ existiert bereits: Beide werden zusammengeführt.
+es: La etiqueta «{name}» ya existe: las dos se combinarán.
+it: L'etichetta «{name}» esiste già: le due verranno unite.
+
+en: Delete the tag?
+fr: Supprimer l’étiquette ?
+de: Etikett löschen?
+es: ¿Eliminar la etiqueta?
+it: Eliminare l'etichetta?
+
+en: No document has this tag.
+fr: Aucun document ne porte cette étiquette.
+de: Kein Dokument trägt dieses Etikett.
+es: Ningún documento tiene esta etiqueta.
+it: Nessun documento ha questa etichetta.
+
+en: 1 document will lose this tag. The document itself is kept.
+fr: 1 document perdra cette étiquette. Le document lui-même est conservé.
+de: 1 Dokument verliert dieses Etikett. Das Dokument selbst bleibt erhalten.
+es: 1 documento perderá esta etiqueta. El documento se conserva.
+it: 1 documento perderà questa etichetta. Il documento viene conservato.
+
+en: {count} documents will lose this tag. The documents themselves are kept.
+fr: {count} documents perdront cette étiquette. Les documents eux-mêmes sont conservés.
+de: {count} Dokumente verlieren dieses Etikett. Die Dokumente selbst bleiben erhalten.
+es: {count} documentos perderán esta etiqueta. Los documentos se conservan.
+it: {count} documenti perderanno questa etichetta. I documenti vengono conservati.
+
+en: Documents in the trash that will also lose it: {count}.
+fr: Documents de la corbeille qui la perdront aussi : {count}.
+de: Dokumente im Papierkorb, die es ebenfalls verlieren: {count}.
+es: Documentos de la papelera que también la perderán: {count}.
+it: Documenti nel cestino che la perderanno: {count}.
+
+en: Tagging rules deleted with it: {count}.
+fr: Règles d’étiquetage supprimées avec elle : {count}.
+de: Mit gelöschte Etikettierregeln: {count}.
+es: Reglas de etiquetado eliminadas con ella: {count}.
+it: Regole di etichettatura eliminate con essa: {count}.
 
 en: Manage tags
 fr: Gérer les étiquettes
