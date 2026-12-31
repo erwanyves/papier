@@ -127,7 +127,7 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 - Tooltip when hovering a document: full title and tags.
 - Tag suggestions after an import, a scan or a text recognition: from your own rules (“if the text contains EDF → Energy”, Tags › Tagging rules) and from similar documents already tagged. One click adds them; nothing is added without you unless a rule is set to “Add without asking”.
 - “To file” view: “· to file: N” under MY DOCUMENTS shows the documents with no tag and no collection.
-- Right-click a tag (left panel, document header or tag window) to rename it, convert it or delete it; the confirmation says how many documents will lose it.
+- Right-click a tag or a collection (left panel, document header or choice window) to rename it, convert it or delete it; the confirmation says how many documents are affected. The documents and their files are always kept.
 - Conversion of a tag into a collection and back, with a preview.
 
 ### Dates, deadlines and retention

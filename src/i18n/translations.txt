@@ -1725,11 +1725,11 @@ de: Eine Sammlung fasst von Hand gewählte Dokumente zusammen, unabhängig von i
 es: Una colección agrupa documentos elegidos a mano, sean cuales sean sus etiquetas.
 it: Una raccolta riunisce documenti scelti a mano, qualunque siano le loro etichette.
 
-en: Click a collection to limit the list and the search to it. Right-click a document: “Add to a collection”. In the search, @name refers to a collection.
-fr: Cliquez sur une collection pour y limiter la liste et la recherche. Clic droit sur un document : « Ajouter à une collection ». Dans la recherche, @nom désigne une collection.
-de: Klicken Sie auf eine Sammlung, um Liste und Suche darauf zu beschränken. Rechtsklick auf ein Dokument: „Zu einer Sammlung hinzufügen“. In der Suche bezeichnet @name eine Sammlung.
-es: Haga clic en una colección para limitar a ella la lista y la búsqueda. Clic derecho en un documento: «Añadir a una colección». En la búsqueda, @nombre designa una colección.
-it: Fai clic su una raccolta per limitarvi l'elenco e la ricerca. Clic destro su un documento: «Aggiungi a una raccolta». Nella ricerca, @nome indica una raccolta.
+en: Click a collection to limit the list and the search to it; right-click it to rename, convert or delete it. Right-click a document: “Add to a collection”. In the search, @name refers to a collection.
+fr: Cliquez sur une collection pour y limiter la liste et la recherche ; clic droit pour la renommer, la transformer ou la supprimer. Clic droit sur un document : « Ajouter à une collection ». Dans la recherche, @nom désigne une collection.
+de: Klicken Sie auf eine Sammlung, um Liste und Suche darauf zu beschränken; Rechtsklick, um sie umzubenennen, umzuwandeln oder zu löschen. Rechtsklick auf ein Dokument: „Zu einer Sammlung hinzufügen“. In der Suche bezeichnet @name eine Sammlung.
+es: Haga clic en una colección para limitar a ella la lista y la búsqueda; clic derecho para renombrarla, convertirla o eliminarla. Clic derecho en un documento: «Añadir a una colección». En la búsqueda, @nombre designa una colección.
+it: Fai clic su una raccolta per limitarvi l'elenco e la ricerca; clic destro per rinominarla, trasformarla o eliminarla. Clic destro su un documento: «Aggiungi a una raccolta». Nella ricerca, @nome indica una raccolta.
 
 en: Manage collections
 fr: Gérer les collections
@@ -1785,6 +1785,42 @@ de: Löschen…
 es: Eliminar…
 it: Elimina…
 
+en: Rename the collection
+fr: Renommer la collection
+de: Sammlung umbenennen
+es: Renombrar la colección
+it: Rinomina la raccolta
+
+en: Delete the collection?
+fr: Supprimer la collection ?
+de: Sammlung löschen?
+es: ¿Eliminar la colección?
+it: Eliminare la raccolta?
+
+en: This collection contains no document.
+fr: Cette collection ne contient aucun document.
+de: Diese Sammlung enthält kein Dokument.
+es: Esta colección no contiene ningún documento.
+it: Questa raccolta non contiene alcun documento.
+
+en: 1 document will leave this collection. The document, its files and its tags are kept.
+fr: 1 document quittera cette collection. Le document, ses fichiers et ses étiquettes sont conservés.
+de: 1 Dokument verlässt diese Sammlung. Das Dokument, seine Dateien und seine Etiketten bleiben erhalten.
+es: 1 documento saldrá de esta colección. El documento, sus archivos y sus etiquetas se conservan.
+it: 1 documento uscirà da questa raccolta. Il documento, i suoi file e le sue etichette vengono conservati.
+
+en: {count} documents will leave this collection. The documents, their files and their tags are kept.
+fr: {count} documents quitteront cette collection. Les documents, leurs fichiers et leurs étiquettes sont conservés.
+de: {count} Dokumente verlassen diese Sammlung. Die Dokumente, ihre Dateien und ihre Etiketten bleiben erhalten.
+es: {count} documentos saldrán de esta colección. Los documentos, sus archivos y sus etiquetas se conservan.
+it: {count} documenti usciranno da questa raccolta. I documenti, i loro file e le loro etichette vengono conservati.
+
+en: Documents in the trash that will also leave it: {count}.
+fr: Documents de la corbeille qui la quitteront aussi : {count}.
+de: Dokumente im Papierkorb, die sie ebenfalls verlassen: {count}.
+es: Documentos de la papelera que también saldrán de ella: {count}.
+it: Documenti nel cestino che ne usciranno: {count}.
+
 en: Rename the tag
 fr: Renommer l’étiquette
 de: Etikett umbenennen
@@ -1809,17 +1845,17 @@ de: Kein Dokument trägt dieses Etikett.
 es: Ningún documento tiene esta etiqueta.
 it: Nessun documento ha questa etichetta.
 
-en: 1 document will lose this tag. The document itself is kept.
-fr: 1 document perdra cette étiquette. Le document lui-même est conservé.
-de: 1 Dokument verliert dieses Etikett. Das Dokument selbst bleibt erhalten.
-es: 1 documento perderá esta etiqueta. El documento se conserva.
-it: 1 documento perderà questa etichetta. Il documento viene conservato.
+en: 1 document will lose this tag. The document and its files are kept.
+fr: 1 document perdra cette étiquette. Le document et ses fichiers sont conservés.
+de: 1 Dokument verliert dieses Etikett. Das Dokument und seine Dateien bleiben erhalten.
+es: 1 documento perderá esta etiqueta. El documento y sus archivos se conservan.
+it: 1 documento perderà questa etichetta. Il documento e i suoi file vengono conservati.
 
-en: {count} documents will lose this tag. The documents themselves are kept.
-fr: {count} documents perdront cette étiquette. Les documents eux-mêmes sont conservés.
-de: {count} Dokumente verlieren dieses Etikett. Die Dokumente selbst bleiben erhalten.
-es: {count} documentos perderán esta etiqueta. Los documentos se conservan.
-it: {count} documenti perderanno questa etichetta. I documenti vengono conservati.
+en: {count} documents will lose this tag. The documents and their files are kept.
+fr: {count} documents perdront cette étiquette. Les documents et leurs fichiers sont conservés.
+de: {count} Dokumente verlieren dieses Etikett. Die Dokumente und ihre Dateien bleiben erhalten.
+es: {count} documentos perderán esta etiqueta. Los documentos y sus archivos se conservan.
+it: {count} documenti perderanno questa etichetta. I documenti e i loro file vengono conservati.
 
 en: Documents in the trash that will also lose it: {count}.
 fr: Documents de la corbeille qui la perdront aussi : {count}.

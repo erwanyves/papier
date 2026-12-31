@@ -461,9 +461,9 @@ pub enum TrashConfirm {
     All,
 }
 
-/// Demande faite par clic droit sur une étiquette (identifiant de l'étiquette).
+/// Demande faite par clic droit sur une étiquette ou une collection (son identifiant).
 #[derive(Clone)]
-pub enum TagAsk {
+pub enum NameAsk {
     /// Nouveau nom en cours de saisie.
     Rename(String, String),
     Delete(String),
@@ -513,7 +513,9 @@ pub struct Papier {
     /// Étiquette dont la suppression attend confirmation.
     pub tag_delete: Option<String>,
     /// Clic droit sur une étiquette : fenêtre « Renommer » ou « Supprimer ».
-    pub tag_ask: Option<TagAsk>,
+    pub tag_ask: Option<NameAsk>,
+    /// Même chose pour une collection.
+    pub collection_ask: Option<NameAsk>,
     pub tag_management: bool,
     /// Règles d'étiquetage (« si le texte contient… → étiquette »).
     pub tag_rules: Vec<papier::suggest::Rule>,
@@ -959,6 +961,7 @@ impl Papier {
             tag_edit: None,
             tag_delete: None,
             tag_ask: None,
+            collection_ask: None,
             tag_management: false,
             tag_rules,
             tag_suggestions: HashMap::new(),
@@ -3419,6 +3422,19 @@ impl Papier {
                 self.reload_collections();
             }
             Err(error) => self.notify(t!("Could not change: {error}", error = error), true),
+        }
+    }
+
+    /// Supprime une collection ; ses documents et leurs étiquettes sont conservés.
+    pub fn delete_collection(&mut self, id: &str) {
+        let Some(collection) = self.collections.iter().find(|c| c.id == id).cloned() else { return };
+        match self.store.delete_collection(id) {
+            Ok(()) => {
+                self.notify(t!("Collection “{name}” deleted.", name = collection.name), false);
+                self.reload_collections();
+                self.trash = self.store.trashed().unwrap_or_default();
+            }
+            Err(error) => self.notify(t!("Could not delete: {error}", error = error), true),
         }
     }
 

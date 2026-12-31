@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.30.0](https://github.com/erwanyves/papier/releases/tag/v0.30.0) – 2026-12-31
+
+Collections: right-click a collection (left panel, top of the document or choice window) to rename or delete it, as for tags. Before deleting, Papier says how many documents are affected. Deleting a tag or a collection only removes its name: the documents and their files are always kept.
+
 ## [0.29.0](https://github.com/erwanyves/papier/releases/tag/v0.29.0) – 2026-12-30
 
 Tags: right-click a tag (left panel, top of the document or tag window) to rename or delete it. Before deleting, Papier says how many documents will lose the tag; the documents are kept. Giving a tag the name of another one merges them, after a warning.

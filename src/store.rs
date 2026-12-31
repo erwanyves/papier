@@ -1406,6 +1406,46 @@ mod tests {
         assert!(store.convert_tag_to_collection("inconnue", false).is_err());
     }
 
+    /// Supprimer une étiquette ou une collection n'enlève que son nom : les
+    /// documents et leurs fichiers restent, à l'octet près.
+    #[test]
+    fn deleting_a_tag_or_collection_keeps_documents_and_files() {
+        fn files(folder: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+            let mut found = Vec::new();
+            for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    found.extend(files(&path));
+                } else {
+                    found.push((path.clone(), std::fs::read(&path).unwrap()));
+                }
+            }
+            found.sort();
+            found
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path().to_path_buf()).unwrap();
+        let tag = store.create_tag("Maison", "112233").unwrap();
+        let collection = store.create_collection("Travaux", "445566").unwrap();
+        let ids: Vec<String> = ["Plan", "Devis"].iter().map(|t| store.new_document(t).unwrap().id).collect();
+        store.set_tag_on_documents(&tag, &ids, true).unwrap();
+        store.add_to_collection(&collection.id, &ids).unwrap();
+        for id in &ids {
+            let pages = folder.path().join("documents").join(id);
+            std::fs::create_dir_all(&pages).unwrap();
+            std::fs::write(pages.join("page.png"), id).unwrap();
+        }
+        let before = files(&folder.path().join("documents"));
+        assert_eq!(before.len(), 2);
+        store.delete_tag(&tag.id).unwrap();
+        store.delete_collection(&collection.id).unwrap();
+        let documents = store.documents().unwrap();
+        assert_eq!(documents.len(), 2);
+        assert!(documents.iter().all(|d| d.tags.is_empty() && d.collections.is_empty()));
+        assert!(store.trashed().unwrap().is_empty());
+        assert!(files(&folder.path().join("documents")) == before, "les fichiers restent");
+    }
+
     #[test]
     fn tags_are_renamed_merged_deleted_and_repaired() {
         let folder = tempfile::tempdir().unwrap();
