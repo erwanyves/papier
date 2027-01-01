@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.34.0](https://github.com/erwanyves/papier/releases/tag/v0.34.0) – 2027-01-01
+
+Reminders when the computer starts: if you turn it on (Preferences › Deadline reminders, or the Deadline window), a small window lists the deadlines coming up or passed when you open your session, without opening Papier. From there, open the document, be reminded in a week, or show all the deadlines. With nothing to report, nothing is shown, and nothing keeps running in the background.
+
 ## [0.33.0](https://github.com/erwanyves/papier/releases/tag/v0.33.0) – 2027-01-01
 
 Report a problem: when something fails, Papier prepares a report that you read again before opening it as an issue on GitHub or saving it to a file (? window, error messages, Scan window, and after a crash). Nothing is sent by itself, and the names of your documents and files are hidden. Scanners: the document feeder is offered, and all its pages are scanned; if the modern Windows method fails, Papier tries the older one; clearer messages when the scanner is busy or needs attention.

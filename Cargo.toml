@@ -1,6 +1,6 @@
 [package]
 name = "papier"
-version = "0.33.0"
+version = "0.34.0"
 edition = "2021"
 description = "Local filing of scanned documents"
 license = "MIT"
@@ -40,7 +40,7 @@ resvg = "0.51"
 # Numérisation directe WinRT/WIA : Windows uniquement.
 [target.'cfg(windows)'.dependencies]
 windows-future = "0.2.1"
-windows = { version = "0.61", features = ["Devices_Scanners", "Devices_Enumeration", "Storage", "Storage_Streams", "Storage_Search", "Foundation", "Foundation_Collections", "Win32_System_Com", "Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_System_Ole", "Win32_Security_Credentials", "Win32_NetworkManagement_WNet", "Win32_UI_Controls_Dialogs", "Win32_Storage_Xps"] }
+windows = { version = "0.61", features = ["Devices_Scanners", "Devices_Enumeration", "Storage", "Storage_Streams", "Storage_Search", "Foundation", "Foundation_Collections", "Win32_System_Com", "Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_System_Ole", "Win32_Security_Credentials", "Win32_NetworkManagement_WNet", "Win32_UI_Controls_Dialogs", "Win32_Storage_Xps", "Win32_System_Registry"] }
 # Fenêtre Windows de Papier (suivi de l'écran).
 raw-window-handle = "0.6"
 

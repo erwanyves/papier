@@ -1047,6 +1047,38 @@ pub fn cursor_monitor_origin() -> Option<(f32, f32)> {
     None
 }
 
+/// Coin en bas à droite de la zone utile de l'écran principal, en points.
+#[cfg(windows)]
+pub fn work_area_corner() -> Option<(f32, f32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
+    use windows::Win32::UI::HiDpi::GetDpiForSystem;
+    unsafe {
+        let monitor = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        let scale = (GetDpiForSystem().max(96) as f32) / 96.0;
+        Some((info.rcWork.right as f32 / scale, info.rcWork.bottom as f32 / scale))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn work_area_corner() -> Option<(f32, f32)> {
+    None
+}
+
+/// Autorise une autre fenêtre (Papier déjà ouvert) à passer au premier plan :
+/// Windows le réserve au programme que l'utilisateur vient de cliquer.
+pub fn let_others_come_forward() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
+}
+
 /// État de la fenêtre pour le suivi d'écran : (écran, agrandie, réduite).
 #[cfg(windows)]
 pub fn window_monitor_state(hwnd: isize) -> (isize, bool, bool) {

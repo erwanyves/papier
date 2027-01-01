@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 pub use papier::{amounts, dates, duplicates, retention, i18n, model, nas, office, ocr_reread, orientation, origins, pages, paperwork_import, paperwork_worker, pdf, print, platform, report, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+mod reminder_window;
 mod ui;
 
 use anyhow::Context;
@@ -702,6 +703,10 @@ pub struct Papier {
     pub issuer_aliases: Vec<(String, String)>,
     /// Bandeau des rappels d'échéance fermé pour cette session.
     pub deadline_banner_closed: bool,
+    /// Rappels affichés à l'ouverture de session (réglage de ce PC).
+    pub startup_reminders: bool,
+    /// Dernière lecture des demandes de la fenêtre de rappels.
+    reminders_checked: Option<std::time::Instant>,
     /// Fenêtres de choix des étiquettes / collections : premières lettres tapées.
     pub choice_filter: String,
     /// Étiquette ou collection renommée sur place (double-clic) : identifiant, nouveau nom.
@@ -1093,6 +1098,8 @@ impl Papier {
             amount_review: None,
             issuer_aliases,
             deadline_banner_closed: false,
+            startup_reminders: papier::reminders::enabled(),
+            reminders_checked: None,
             choice_filter: String::new(),
             choice_rename: None,
             side_list_filter: String::new(),
@@ -3493,6 +3500,53 @@ impl Papier {
         }
     }
 
+    /// Liste des documents qui ont une échéance, la plus proche en tête.
+    pub fn show_deadlines(&mut self) {
+        self.search.clear();
+        self.date_from.clear();
+        self.date_to.clear();
+        self.tag_filter = None;
+        self.collection_filter = None;
+        self.side_tab = SideTab::Documents;
+        self.list_view = papier::query::ListView::Deadlines;
+    }
+
+    pub fn set_startup_reminders(&mut self, enabled: bool) {
+        match papier::reminders::set_enabled(enabled) {
+            Ok(()) => self.startup_reminders = enabled,
+            Err(error) => self.notify(
+                t!("Could not change the reminders at startup: {error}", error = format!("{error:#}")),
+                true,
+            ),
+        }
+    }
+
+    /// Ce qui a été choisi dans la fenêtre de rappels du démarrage (voir
+    /// papier::reminders) : rappels repoussés, document à montrer.
+    fn reminder_requests(&mut self, ctx: &egui::Context) {
+        let recent = self.reminders_checked.is_some_and(|when| when.elapsed() < std::time::Duration::from_millis(900));
+        if recent || self.screenshot.is_some() {
+            return;
+        }
+        self.reminders_checked = Some(std::time::Instant::now());
+        papier::reminders::mark_running();
+        // En lecture seule, ils attendent la prochaine ouverture normale.
+        if self.read_only.is_none() && self.storage_error.is_none() {
+            for snooze in papier::reminders::take_snoozes() {
+                if self.documents.iter().any(|doc| snooze.concerns(&doc.id, &doc.deadline)) {
+                    self.update_deadline(&snooze.document, |deadline| deadline.snoozed_until = Some(snooze.until));
+                }
+            }
+        }
+        let Some(request) = papier::reminders::take_request() else { return };
+        match request {
+            papier::reminders::Request::Document(id) if self.documents.iter().any(|doc| doc.id == id) => self.show_document(&id),
+            _ => self.show_deadlines(),
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
     pub fn persist_selected(&mut self) {
         if let Some(doc) = self.selected_doc() {
             let result = self.store.save_document(doc).map_err(|e| e.to_string());
@@ -5158,6 +5212,7 @@ impl eframe::App for Papier {
         }
         self.thumb_results(ctx);
         self.watch_originals_tick(ctx);
+        self.reminder_requests(ctx);
         self.purge_trash_once();
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
         // Installation de Tesseract pendant que Papier tourne : nouvelle vérification
@@ -5492,6 +5547,9 @@ fn main() -> eframe::Result {
             }
         };
     }
+    if arguments.iter().any(|arg| arg == papier::autostart::ARGUMENT) {
+        return reminder_window::run();
+    }
     let mut args = arguments.into_iter();
     let mut screenshot = None;
     let mut self_test = false;
@@ -5530,6 +5588,10 @@ fn main() -> eframe::Result {
         return real_scan_test();
     }
     let automatic = screenshot.is_some() || scan_ui_test;
+    if !automatic {
+        papier::reminders::mark_running();
+        papier::reminders::refresh_registration();
+    }
     // Lieu de référence : avant toute ouverture de la base, récupération
     // (demandée, ou automatique si la référence est plus récente) et
     // vérification qu'aucun autre PC n'utilise Papier.

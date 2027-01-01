@@ -133,7 +133,7 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 ### Dates, deadlines and retention
 
 - Document date: the date written on the document is found in the text and can be changed by clicking it; it is used to sort the list and by the date search.
-- Deadlines and reminders: a document can have a deadline (end of warranty, renewal, ID card expiry) with a label and a reminder delay; Papier suggests the one written in the text. “· deadlines: N” lists them, nearest first, and a banner at launch shows those coming up.
+- Deadlines and reminders: a document can have a deadline (end of warranty, renewal, ID card expiry) with a label and a reminder delay; Papier suggests the one written in the text. “· deadlines: N” lists them, nearest first, and a banner at launch shows those coming up. Optionally (Preferences › Deadline reminders), a small window also shows them when you open your session, without starting Papier itself; it shows nothing when there is nothing to report.
 - Retention periods per tag (Manage tags › Edit), e.g. “Taxes: keep 3 years” or “Insurance: keep 2 years after the deadline”, with usual periods proposed for common tags. “· to discard: N” opens the documents past their period, to review one by one (delete after confirmation, keep, or open). Nothing is ever deleted automatically.
 
 ### Duplicates

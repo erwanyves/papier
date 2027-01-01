@@ -8009,3 +8009,41 @@ fr: Impossible d'enregistrer : {error}
 de: Speichern nicht möglich: {error}
 es: No se pudo guardar: {error}
 it: Impossibile salvare: {error}
+
+# src/ui.rs, src/main.rs, src/reminder_window.rs (0.34.0, rappels au démarrage de l'ordinateur)
+
+en: Papier — Reminders
+fr: Papier — Rappels
+de: Papier — Erinnerungen
+es: Papier — Recordatorios
+it: Papier — Promemoria
+
+en: Deadline reminders
+fr: Rappels d’échéance
+de: Erinnerungen an Fristen
+es: Recordatorios de vencimiento
+it: Promemoria delle scadenze
+
+en: When you open your session on this computer, a small window lists the deadlines coming up or passed. With nothing to report, nothing is shown, and nothing keeps running in the background.
+fr: À l’ouverture de votre session sur cet ordinateur, une petite fenêtre liste les échéances proches ou dépassées. S’il n’y a rien à signaler, rien ne s’affiche, et rien ne reste actif en arrière-plan.
+de: Beim Anmelden an diesem Computer listet ein kleines Fenster die nahen oder abgelaufenen Fristen auf. Gibt es nichts zu melden, erscheint nichts, und im Hintergrund läuft nichts weiter.
+es: Al iniciar su sesión en este ordenador, una pequeña ventana muestra los vencimientos próximos o pasados. Si no hay nada que señalar, no aparece nada, y nada queda activo en segundo plano.
+it: All’apertura della sessione su questo computer, una piccola finestra elenca le scadenze vicine o superate. Se non c’è nulla da segnalare, non appare nulla, e nulla resta attivo in background.
+
+en: Show the reminders when the computer starts
+fr: Afficher les rappels au démarrage de l’ordinateur
+de: Erinnerungen beim Start des Computers anzeigen
+es: Mostrar los recordatorios al encender el ordenador
+it: Mostra i promemoria all’avvio del computer
+
+en: Setting specific to this computer
+fr: Réglage propre à cet ordinateur
+de: Einstellung nur für diesen Computer
+es: Ajuste propio de este ordenador
+it: Impostazione valida solo per questo computer
+
+en: Could not change the reminders at startup: {error}
+fr: Impossible de modifier les rappels au démarrage : {error}
+de: Die Erinnerungen beim Start konnten nicht geändert werden: {error}
+es: No se han podido cambiar los recordatorios al inicio: {error}
+it: Impossibile modificare i promemoria all’avvio: {error}

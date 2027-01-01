@@ -638,6 +638,10 @@ Section Uninstall
   Delete "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
   RMDir "$SMPROGRAMS\$AppStartMenuFolder"
 
+  ; Papier : rappels à l'ouverture de session (src/autostart.rs). Pendant une mise
+  ; à jour, Papier les réinscrit à son lancement suivant.
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Papier rappels"
+
   ; Remove desktop shortcuts
   Delete "$DESKTOP\${PRODUCTNAME}.lnk"
 

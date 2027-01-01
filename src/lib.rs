@@ -1,4 +1,5 @@
 pub mod amounts;
+pub mod autostart;
 pub mod bundle;
 pub mod dates;
 pub mod drag_out;
@@ -19,6 +20,7 @@ pub mod pdf;
 pub mod print;
 pub mod query;
 pub mod reference;
+pub mod reminders;
 pub mod report;
 pub mod retention;
 pub mod platform;

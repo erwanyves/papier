@@ -1142,20 +1142,14 @@ fn deadline_banner(app: &mut Papier, ctx: &egui::Context) {
             }
         });
     if let Some(id) = snooze {
-        let until = today + chrono::Duration::days(7);
+        let until = today + chrono::Duration::days(papier::reminders::SNOOZE_DAYS);
         app.update_deadline(&id, |deadline| deadline.snoozed_until = Some(until));
     }
     if let Some(id) = open {
         app.show_document(&id);
     }
     if show_all {
-        app.search.clear();
-        app.date_from.clear();
-        app.date_to.clear();
-        app.tag_filter = None;
-        app.collection_filter = None;
-        app.side_tab = model::SideTab::Documents;
-        app.list_view = crate::query::ListView::Deadlines;
+        app.show_deadlines();
     }
     if close {
         app.deadline_banner_closed = true;
@@ -1225,6 +1219,8 @@ fn deadline_editor_window(app: &mut Papier, ctx: &egui::Context) {
                     }
                 });
         });
+        space(ui, 8.0);
+        startup_reminders_checkbox(app, ui);
         space(ui, 20.0);
         ui.horizontal(|ui| {
             if primary(ui, t!("Save the deadline"), valid.is_some()).clicked() {
@@ -2083,7 +2079,7 @@ fn card_date(doc: &Document) -> String {
 }
 
 /// Échéance écrite avec le temps qui reste (« 12 mai 2027 · dans 20 jours »).
-fn deadline_text(date: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
+pub fn deadline_text(date: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
     let days = (date - today).num_days();
     let when = match days {
         0 => t!("today").to_string(),
@@ -2096,7 +2092,7 @@ fn deadline_text(date: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
 }
 
 /// Couleur d'une échéance : rouge si dépassée, orange si proche.
-fn deadline_color(state: Option<model::DeadlineState>) -> Color32 {
+pub fn deadline_color(state: Option<model::DeadlineState>) -> Color32 {
     match state {
         Some(model::DeadlineState::Passed) => colors::error(),
         Some(model::DeadlineState::Soon) => colors::warning(),
@@ -4606,6 +4602,14 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 20.0);
             line(ui);
             space(ui, 16.0);
+            heading(ui, t!("Deadline reminders"), 17.0);
+            space(ui, 10.0);
+            muted(ui, t!("When you open your session on this computer, a small window lists the deadlines coming up or passed. With nothing to report, nothing is shown, and nothing keeps running in the background."));
+            space(ui, 10.0);
+            startup_reminders_checkbox(app, ui);
+            space(ui, 20.0);
+            line(ui);
+            space(ui, 16.0);
             heading(ui, t!("Paperwork library"), 17.0);
             space(ui, 10.0);
             muted(ui, t!("Import the pages, the existing text, the PDFs and the tags. The Paperwork folder is never modified."));
@@ -5820,6 +5824,18 @@ fn duplicate_settings(app: &mut Papier, ui: &mut egui::Ui) {
     {
         app.check_similar_on_import = similar;
         app.persist_preferences();
+    }
+}
+
+/// Case « rappels au démarrage de l'ordinateur » (Préférences et fenêtre « Échéance »).
+fn startup_reminders_checkbox(app: &mut Papier, ui: &mut egui::Ui) {
+    let mut enabled = app.startup_reminders;
+    if ui
+        .checkbox(&mut enabled, egui::RichText::new(t!("Show the reminders when the computer starts")).size(12.5))
+        .on_hover_text(t!("Setting specific to this computer"))
+        .changed()
+    {
+        app.set_startup_reminders(enabled);
     }
 }
 
