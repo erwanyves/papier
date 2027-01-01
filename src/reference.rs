@@ -319,7 +319,7 @@ fn file_signature(path: &Path) -> Option<(u64, i64)> {
 /// Copie le contenu d'un fichier. Hors de Windows, `std::fs::copy` recopie aussi
 /// les droits, ce qu'un partage réseau peut refuser (GVfs : « Operation not
 /// supported »).
-fn copy_content(from: &Path, to: &Path) -> std::io::Result<u64> {
+pub(crate) fn copy_content(from: &Path, to: &Path) -> std::io::Result<u64> {
     if cfg!(windows) {
         return std::fs::copy(from, to);
     }
@@ -1376,6 +1376,8 @@ pub enum Status {
     BackingUp,
     /// Sauvegarde terminée (message ponctuel, suivi de l'état habituel).
     BackupDone(BackupReport),
+    /// Envois du téléphone à importer (message ponctuel, voir `reception`).
+    PhoneSends(Vec<crate::reception::Send>),
 }
 
 impl Status {
@@ -1414,6 +1416,7 @@ impl Status {
             Status::Finished => t!("Synchronization finished").into(),
             Status::BackingUp => t!("Backing up the reference…").into(),
             Status::BackupDone(report) => report.text(),
+            Status::PhoneSends(_) => String::new(),
         }
     }
 
@@ -1572,6 +1575,7 @@ fn run(
                                 if !finishing {
                                     backup_if_due(&reference, &settings_path, &mut backup_requested, &send);
                                 }
+                                announce_phone_sends(&reference, finishing, &elsewhere, &send);
                                 let le = Settings::load(&settings_path).etat.map(|s| s.le);
                                 send(Status::UpToDate { le })
                             }
@@ -1605,6 +1609,7 @@ fn run(
                                             if !finishing {
                                                 backup_if_due(&reference, &settings_path, &mut backup_requested, &send);
                                             }
+                                            announce_phone_sends(&reference, finishing, &elsewhere, &send);
                                             let le = Settings::load(&settings_path).etat.map(|s| s.le);
                                             send(Status::UpToDate { le });
                                         }
@@ -1667,6 +1672,18 @@ fn run(
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
+    }
+}
+
+/// Signale les envois du téléphone, une fois la base et sa copie identiques.
+/// Papier ouvert sur un autre PC : c'est lui qui les importera.
+fn announce_phone_sends(reference: &Path, finishing: bool, elsewhere: &Mutex<Option<Presence>>, send: &dyn Fn(Status)) {
+    if finishing || elsewhere.lock().is_ok_and(|other| other.is_some()) {
+        return;
+    }
+    let sends = crate::reception::waiting(reference);
+    if !sends.is_empty() {
+        send(Status::PhoneSends(sends));
     }
 }
 

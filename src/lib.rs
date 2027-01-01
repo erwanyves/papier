@@ -20,6 +20,8 @@ pub mod paperwork_worker;
 pub mod pdf;
 pub mod print;
 pub mod query;
+pub mod phone;
+pub mod reception;
 pub mod reference;
 pub mod reminders;
 pub mod report;

@@ -8085,3 +8085,91 @@ fr: Le lieu de référence ou le NAS tarde à répondre : Papier s’est ouvert 
 de: Der Referenzort oder das NAS antwortet nur langsam: Papier wurde mit der lokalen Datenbank geöffnet und versucht es im Hintergrund weiter.
 es: La ubicación de referencia o el NAS tarda en responder: Papier se ha abierto con la base local y sigue intentándolo en segundo plano.
 it: La posizione di riferimento o il NAS tarda a rispondere: Papier si è aperto sul database locale e continua a provare in background.
+
+# src/reception.rs, src/main.rs, src/ui.rs (0.35.0, envois du téléphone)
+
+en: Document from the phone
+fr: Document du téléphone
+de: Dokument vom Telefon
+es: Documento del teléfono
+it: Documento dal telefono
+
+en: “{title}”, sent from the phone, could not be imported: {error}. It stays on the NAS.
+fr: « {title} », envoyé du téléphone, n’a pas pu être importé : {error}. Il reste sur le NAS.
+de: „{title}“, vom Telefon gesendet, konnte nicht importiert werden: {error}. Es bleibt auf dem NAS.
+es: «{title}», enviado desde el teléfono, no se ha podido importar: {error}. Se queda en el NAS.
+it: “{title}”, inviato dal telefono, non è stato importato: {error}. Resta sul NAS.
+
+en: A document sent from the phone was already in the database: “{title}”.
+fr: Un document envoyé du téléphone était déjà dans la base : « {title} ».
+de: Ein vom Telefon gesendetes Dokument war bereits in der Datenbank: „{title}“.
+es: Un documento enviado desde el teléfono ya estaba en la base: «{title}».
+it: Un documento inviato dal telefono era già nel database: “{title}”.
+
+en: {count} document(s) received from the phone.
+fr: {count} document(s) reçu(s) du téléphone.
+de: {count} Dokument(e) vom Telefon erhalten.
+es: {count} documento(s) recibido(s) del teléfono.
+it: {count} documento/i ricevuto/i dal telefono.
+
+en: Photos and documents sent from Papier for Android wait there; Papier imports them by itself, one document per send, and reads their text.
+fr: Les photos et documents envoyés depuis Papier pour Android y sont déposés ; Papier les importe de lui-même, un document par envoi, et lit leur texte.
+de: Fotos und Dokumente, die aus Papier für Android gesendet werden, warten dort; Papier importiert sie selbstständig, ein Dokument pro Sendung, und liest ihren Text.
+es: Las fotos y los documentos enviados desde Papier para Android esperan allí; Papier los importa por sí solo, un documento por envío, y lee su texto.
+it: Le foto e i documenti inviati da Papier per Android attendono lì; Papier li importa da solo, un documento per invio, e ne legge il testo.
+
+# src/ui.rs (0.35.0, Papier sur votre téléphone)
+
+en: Papier on your phone…
+fr: Papier sur votre téléphone…
+de: Papier auf Ihrem Telefon…
+es: Papier en su teléfono…
+it: Papier sul suo telefono…
+
+en: Papier on your phone
+fr: Papier sur votre téléphone
+de: Papier auf Ihrem Telefon
+es: Papier en su teléfono
+it: Papier sul suo telefono
+
+en: Read your documents on an Android phone (Android 8 or later), from the copy on your NAS, and send photos or documents to Papier.
+fr: Consultez vos documents sur un téléphone Android (Android 8 ou plus récent), à partir de la copie sur votre NAS, et envoyez des photos ou des documents vers Papier.
+de: Lesen Sie Ihre Dokumente auf einem Android-Telefon (ab Android 8) aus der Kopie auf Ihrem NAS, und senden Sie Fotos oder Dokumente an Papier.
+es: Consulte sus documentos en un teléfono Android (Android 8 o posterior), desde la copia en su NAS, y envíe fotos o documentos a Papier.
+it: Legga i suoi documenti su un telefono Android (Android 8 o successivo), dalla copia sul suo NAS, e invii foto o documenti a Papier.
+
+en: 1. Install the app
+fr: 1. Installer l’application
+de: 1. App installieren
+es: 1. Instalar la aplicación
+it: 1. Installare l’app
+
+en: Scan this code with the camera of the phone and open the link: the app is downloaded. Open the file; Android asks you to allow this installation, because the app does not come from the Play Store.
+fr: Scannez ce code avec l’appareil photo du téléphone et ouvrez le lien : l’application se télécharge. Ouvrez le fichier ; Android vous demande d’autoriser cette installation, car l’application ne vient pas du Play Store.
+de: Scannen Sie diesen Code mit der Kamera des Telefons und öffnen Sie den Link: Die App wird heruntergeladen. Öffnen Sie die Datei; Android bittet Sie, diese Installation zu erlauben, weil die App nicht aus dem Play Store stammt.
+es: Escanee este código con la cámara del teléfono y abra el enlace: la aplicación se descarga. Abra el archivo; Android le pide que permita esta instalación, porque la aplicación no viene de Play Store.
+it: Scansioni questo codice con la fotocamera del telefono e apra il link: l’app viene scaricata. Apra il file; Android le chiede di consentire l’installazione, perché l’app non proviene dal Play Store.
+
+en: Page of the app on GitHub
+fr: Page de l’application sur GitHub
+de: Seite der App auf GitHub
+es: Página de la aplicación en GitHub
+it: Pagina dell’app su GitHub
+
+en: 2. Connect it to your NAS
+fr: 2. La connecter à votre NAS
+de: 2. Mit Ihrem NAS verbinden
+es: 2. Conectarla a su NAS
+it: 2. Collegarla al suo NAS
+
+en: In the app, choose “Scan the code shown by Papier”. This code holds the address of the NAS, the folder and the user name, never the password: you enter it on the phone.
+fr: Dans l’application, choisissez « Scanner le code affiché par Papier ». Ce code contient l’adresse du NAS, le dossier et l’identifiant, jamais le mot de passe : vous le saisissez sur le téléphone.
+de: Wählen Sie in der App „Scan the code shown by Papier“. Dieser Code enthält die Adresse des NAS, den Ordner und den Benutzernamen, nie das Passwort: Das geben Sie auf dem Telefon ein.
+es: En la aplicación, elija «Scan the code shown by Papier». Este código contiene la dirección del NAS, la carpeta y el nombre de usuario, nunca la contraseña: la introduce en el teléfono.
+it: Nell’app, scelga “Scan the code shown by Papier”. Questo codice contiene l’indirizzo del NAS, la cartella e il nome utente, mai la password: la inserisce sul telefono.
+
+en: The app reads the copy of your documents on a NAS. First set up “Backup on a NAS” in the Preferences.
+fr: L’application lit la copie de vos documents sur un NAS. Réglez d’abord « Sauvegarde sur NAS » dans les Préférences.
+de: Die App liest die Kopie Ihrer Dokumente auf einem NAS. Richten Sie zuerst „Sicherung auf einem NAS“ in den Einstellungen ein.
+es: La aplicación lee la copia de sus documentos en un NAS. Configure primero la copia en un NAS en las Preferencias.
+it: L’app legge la copia dei suoi documenti su un NAS. Configuri prima il backup su NAS nelle Preferenze.

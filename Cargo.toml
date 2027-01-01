@@ -1,6 +1,6 @@
 [package]
 name = "papier"
-version = "0.34.1"
+version = "0.35.0"
 edition = "2021"
 description = "Local filing of scanned documents"
 license = "MIT"
@@ -36,6 +36,7 @@ cargo-packager-updater = "0.2.3"
 sys-locale = "0.3"
 # Rendu des images SVG à l'import (src/svg.rs).
 resvg = "0.51"
+qrcode = { version = "0.15.0", default-features = false }
 
 # Numérisation directe WinRT/WIA : Windows uniquement.
 [target.'cfg(windows)'.dependencies]

@@ -1106,6 +1106,19 @@ impl Store {
         Ok(computed)
     }
 
+    /// Cet envoi du téléphone a-t-il déjà été importé (voir `reception`) ?
+    pub fn phone_send_received(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT EXISTS(SELECT 1 FROM watched_imports WHERE path=?1)", [format!("telephone:{id}")], |row| row.get(0))?)
+    }
+
+    pub fn record_phone_send(&self, id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO watched_imports(path,size,modified) VALUES(?1,0,?2)",
+            params![format!("telephone:{id}"), Utc::now().timestamp()],
+        )?;
+        Ok(())
+    }
+
     /// Fichiers de `paths` déjà importés (même contenu, au bit près, qu'un
     /// fichier d'origine conservé), avec le document qui le contient.
     pub fn find_duplicates(&self, paths: &[PathBuf]) -> Result<Vec<crate::fingerprint::Duplicate>> {

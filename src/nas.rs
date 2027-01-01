@@ -201,6 +201,13 @@ fn host(share: &str) -> &str {
     share.trim_start_matches('\\').split('\\').next().unwrap_or_default()
 }
 
+/// Adresse IPv4 du NAS, pour le téléphone, qui ne connaît pas toujours les
+/// noms que Windows retrouve (NetBIOS). Peut attendre le réseau.
+pub fn ipv4(connection: &Connection) -> Option<String> {
+    let mut addresses = (host(&connection.partage), PORT).to_socket_addrs().ok()?;
+    addresses.find(|address| address.is_ipv4()).map(|address| address.ip().to_string())
+}
+
 /// Le NAS répond-il ? Évite d'attendre longtemps le système quand il est éteint.
 fn answers(host: &str) -> bool {
     let Ok(addresses) = (host, PORT).to_socket_addrs() else { return false };

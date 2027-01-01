@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{amounts, dates, duplicates, retention, i18n, model, nas, office, ocr_reread, orientation, origins, pages, paperwork_import, paperwork_worker, pdf, print, platform, report, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{amounts, dates, duplicates, retention, i18n, model, nas, office, ocr_reread, orientation, origins, pages, paperwork_import, paperwork_worker, pdf, print, platform, report, scanner, phone, query, reception, reference, storage, store, thumbs, update, watch_import, words};
 mod reminder_window;
 mod ui;
 
@@ -208,6 +208,7 @@ struct WorkerNews {
     latest: Option<reference::Status>,
     finished: bool,
     backups: Vec<reference::BackupReport>,
+    phone: Vec<reception::Send>,
     elsewhere: Option<reference::Presence>,
 }
 
@@ -218,6 +219,7 @@ fn worker_news(worker: &Option<reference::Worker>) -> WorkerNews {
         match worker.statuses.try_recv() {
             Ok(reference::Status::Finished) => news.finished = true,
             Ok(reference::Status::BackupDone(report)) => news.backups.push(report),
+            Ok(reference::Status::PhoneSends(sends)) => news.phone = sends,
             Ok(status) => news.latest = Some(status),
             Err(std::sync::mpsc::TryRecvError::Empty) => break,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -230,7 +232,28 @@ fn worker_news(worker: &Option<reference::Worker>) -> WorkerNews {
     news
 }
 
+/// Codes QR de la fenêtre « Papier sur votre téléphone ».
+pub struct PhoneCodes {
+    pub install: Option<phone::Code>,
+    /// Réglages du NAS ; None : pas de sauvegarde sur NAS.
+    pub nas: Option<phone::Code>,
+    pub searching: Option<Receiver<Option<phone::Code>>>,
+    /// Étape affichée : connexion au NAS (sinon installation).
+    pub connect: bool,
+}
+
+/// Envois du téléphone (voir `reception`).
+#[derive(Default)]
+struct PhoneInbox {
+    waiting: Vec<reception::Send>,
+    /// Illisibles ou annulés : pas de nouvel essai avant le prochain lancement.
+    skipped: Vec<PathBuf>,
+    importing: Vec<PathBuf>,
+}
+
 enum Event {
+    /// Envois du téléphone importés.
+    FromPhone(Result<reception::Outcome, String>),
     /// Imprimantes trouvées (macOS et Linux).
     #[cfg(not(windows))]
     Printers(Result<Vec<String>, String>),
@@ -581,6 +604,8 @@ pub struct Papier {
     pub toast_failure: bool,
     pub settings_modal: bool,
     pub help_modal: bool,
+    /// Fenêtre « Papier sur votre téléphone ».
+    pub phone_codes: Option<PhoneCodes>,
     pub export_modal: bool,
     pub delete_page_modal: bool,
     pub export_searchable: bool,
@@ -741,6 +766,7 @@ pub struct Papier {
     reference_finished: bool,
     nas_finished: bool,
     pub nas: NasBackup,
+    phone: PhoneInbox,
     /// Ouvert en lecture seule parce que Papier est ouvert sur cet autre PC.
     pub read_only: Option<reference::Presence>,
     /// Fermeture : dernier envoi vers la référence avant de fermer la fenêtre.
@@ -1011,6 +1037,7 @@ impl Papier {
             toast_failure: false,
             settings_modal: false,
             help_modal: false,
+            phone_codes: None,
             export_modal: false,
             delete_page_modal: false,
             export_searchable: true,
@@ -1117,6 +1144,7 @@ impl Papier {
             reference_finished: false,
             nas_finished: false,
             nas,
+            phone: PhoneInbox::default(),
             read_only,
             closing: Closing::Open,
             check_updates: settings.check_updates,
@@ -2167,6 +2195,96 @@ impl Papier {
             report::background("trash", &error);
         }
         self.trash = self.store.trashed().unwrap_or_default();
+    }
+
+    /// Ouvre « Papier sur votre téléphone ». L'adresse IP du NAS est cherchée à part.
+    pub fn open_phone_codes(&mut self) {
+        self.help_modal = false;
+        self.settings_modal = false;
+        let searching = self.nas.connection.clone().zip(self.nas.folder.clone()).map(|(connection, folder)| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let repaint = self.egui_context.clone();
+            std::thread::spawn(move || {
+                let ip = papier::nas::ipv4(&connection);
+                let _ = tx.send(phone::code(&phone::nas_link(&connection, &folder, ip.as_deref())));
+                repaint.request_repaint();
+            });
+            rx
+        });
+        self.phone_codes = Some(PhoneCodes { install: phone::code(phone::DOWNLOAD), nas: None, searching, connect: false });
+    }
+
+    /// Importe les envois du téléphone, quand rien d'autre n'est en cours et que
+    /// la base est la plus récente (même précaution que `purge_trash_once`,
+    /// mais un disque externe débranché n'empêche pas l'import).
+    fn import_from_phone(&mut self) {
+        let settled = |status: &reference::Status| matches!(status, reference::Status::Off | reference::Status::UpToDate { .. });
+        if self.phone.waiting.is_empty()
+            || !matches!(self.work, Work::Idle)
+            || self.read_only.is_some()
+            || self.screenshot.is_some()
+            || self.duplicate_choice.is_some()
+            || self.reference_elsewhere.is_some()
+            || !matches!(self.closing, Closing::Open)
+            || self.storage_progress.is_some()
+            || !(settled(&self.reference_status) || matches!(self.reference_status, reference::Status::Offline { .. }))
+            || !settled(&self.nas.status)
+        {
+            return;
+        }
+        let mut sends = std::mem::take(&mut self.phone.waiting);
+        sends.retain(|send| !self.phone.skipped.contains(&send.folder));
+        if sends.is_empty() {
+            return;
+        }
+        self.phone.importing = sends.iter().map(|send| send.folder.clone()).collect();
+        self.work = Work::Importing;
+        let root = self.store.root.clone();
+        let tx = self.events_tx.clone();
+        let repaint = self.egui_context.clone();
+        let language = self.ocr_language;
+        let mut progress = self.import_tracking();
+        std::thread::spawn(move || {
+            let result = reception::import(&root, &sends, language, &mut progress).map_err(|error| format!("{error:#}"));
+            let _ = tx.send(Event::FromPhone(result));
+            repaint.request_repaint();
+        });
+    }
+
+    /// Envois importés : ajoutés à la liste sans changer le document affiché.
+    fn phone_imported(&mut self, result: Result<reception::Outcome, String>) {
+        self.work = Work::Idle;
+        self.import_progress = None;
+        self.import_cancel = None;
+        let importing = std::mem::take(&mut self.phone.importing);
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                self.phone.skipped.extend(importing);
+                self.notify(error, true);
+                return;
+            }
+        };
+        if outcome.report.cancelled {
+            self.phone.skipped.extend(importing);
+        }
+        let ids: Vec<String> = outcome.report.documents.iter().map(|d| d.id.clone()).collect();
+        self.documents.splice(0..0, outcome.report.documents);
+        if self.selected.is_none() {
+            self.selected = ids.first().cloned();
+        }
+        for (send, error) in outcome.failed {
+            self.phone.skipped.push(send.folder);
+            self.notify(t!("“{title}”, sent from the phone, could not be imported: {error}. It stays on the NAS.", title = send.title, error = error), true);
+        }
+        for title in &outcome.known {
+            self.notify(t!("A document sent from the phone was already in the database: “{title}”.", title = title), false);
+        }
+        if !ids.is_empty() {
+            self.notify(t!("{count} document(s) received from the phone.", count = ids.len()), false);
+            self.suggest_tags(&ids, false);
+            self.check_similar(&ids);
+        }
     }
 
     /// Documents dont la durée de conservation est dépassée aujourd'hui.
@@ -3933,6 +4051,11 @@ impl Papier {
         self.reference_finished |= news.finished || self.reference_worker.is_none();
         self.nas_finished |= nas_news.finished || self.nas.worker.is_none();
         let (latest, backups) = (news.latest, news.backups);
+        for sends in [news.phone, nas_news.phone] {
+            if !sends.is_empty() {
+                self.phone.waiting = sends;
+            }
+        }
         let elsewhere = news.elsewhere.or(nas_news.elsewhere);
         if elsewhere.is_some() && self.reference_elsewhere.is_none() {
             if let Some(other) = &elsewhere {
@@ -4884,6 +5007,7 @@ impl Papier {
                         Err(error) => self.notify(error, true),
                     }
                 }
+                Event::FromPhone(result) => self.phone_imported(result),
                 Event::Imported(result) => {
                     self.work = Work::Idle;
                     self.import_progress = None;
@@ -5221,6 +5345,7 @@ impl eframe::App for Papier {
         self.watch_originals_tick(ctx);
         self.reminder_requests(ctx);
         self.purge_trash_once();
+        self.import_from_phone();
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
         // Installation de Tesseract pendant que Papier tourne : nouvelle vérification
         // toutes les 5 s tant que les Préférences sont ouvertes ou après le lien de téléchargement.

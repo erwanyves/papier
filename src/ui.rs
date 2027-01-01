@@ -1496,7 +1496,7 @@ fn reference_color(status: &crate::reference::Status) -> Color32 {
     use crate::reference::Status;
     match status {
         Status::Off | Status::UpToDate { .. } | Status::Finished => colors::green(),
-        Status::Checking | Status::Pending | Status::Sending(_) | Status::BackingUp => colors::primary(),
+        Status::Checking | Status::Pending | Status::Sending(_) | Status::BackingUp | Status::PhoneSends(_) => colors::primary(),
         Status::BackupDone(report) if report.healthy() => colors::green(),
         Status::BackupDone(_) => colors::error(),
         Status::Offline { pending: false } => colors::muted(),
@@ -4707,6 +4707,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                 app.nas.trash_confirm = None;
             }
             Some("nas-formulaire") => app.edit_nas(),
+            Some("telephone") => app.open_phone_codes(),
             Some("nas-connecter") => app.connect_nas(),
             Some("nas-abandonner") => app.nas.draft = None,
             Some("nas-sync") => {
@@ -4777,6 +4778,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     if app.help_modal {
         let mut open = true;
         let mut report = false;
+        let mut phone = false;
         dialog(ctx, t!("Welcome to Papier"), &mut open, |ui| {
             heading(ui, t!("Your papers, neatly filed."), 20.0);
             space(ui, 18.0);
@@ -4807,9 +4809,10 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             space(ui, 12.0);
             muted(ui, t!("Your documents are saved on this computer. A reference copy on a NAS or an external drive can be synchronized and shared between two PCs (Preferences)."));
             space(ui, 14.0);
-            if outline(ui, t!("Report a problem…")).clicked() {
-                report = true;
-            }
+            ui.horizontal(|ui| {
+                phone = outline(ui, t!("Papier on your phone…")).clicked();
+                report = outline(ui, t!("Report a problem…")).clicked();
+            });
             space(ui, 18.0);
             version_history(ui);
         });
@@ -4819,7 +4822,11 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
         if report {
             app.open_report(false);
         }
+        if phone {
+            app.open_phone_codes();
+        }
     }
+    phone_window(app, ctx);
     if app.collection_target.is_some() {
         let mut open = true;
         dialog(ctx, t!("Collections of the document"), &mut open, |ui| document_collections(app, ui));
@@ -5190,12 +5197,90 @@ fn backup_settings(
     changed
 }
 
+/// « Papier sur votre téléphone » : installer l'application Android, puis lui
+/// transmettre les réglages du NAS.
+fn phone_window(app: &mut Papier, ctx: &egui::Context) {
+    let Some(codes) = &mut app.phone_codes else { return };
+    if let Some(result) = codes.searching.as_ref().and_then(|found| found.try_recv().ok()) {
+        codes.nas = result;
+        codes.searching = None;
+    }
+    let mut open = true;
+    let mut settings = false;
+    dialog_sized(ctx, t!("Papier on your phone"), &mut open, 620.0, |ui| {
+        muted(ui, t!("Read your documents on an Android phone (Android 8 or later), from the copy on your NAS, and send photos or documents to Papier."));
+        space(ui, 14.0);
+        // Un seul code à la fois : le téléphone ne peut pas lire le mauvais.
+        ui.horizontal(|ui| {
+            for (connect, title) in [(false, t!("1. Install the app")), (true, t!("2. Connect it to your NAS"))] {
+                let button = if codes.connect == connect { primary(ui, title, true) } else { outline(ui, title) };
+                if button.clicked() {
+                    codes.connect = connect;
+                }
+            }
+        });
+        space(ui, 14.0);
+        ui.horizontal_top(|ui| {
+            if !codes.connect {
+                qr_code(ui, codes.install.as_ref());
+            } else if codes.searching.is_some() {
+                ui.spinner();
+            } else {
+                qr_code(ui, codes.nas.as_ref());
+            }
+            ui.vertical(|ui| {
+                if !codes.connect {
+                    muted(ui, t!("Scan this code with the camera of the phone and open the link: the app is downloaded. Open the file; Android asks you to allow this installation, because the app does not come from the Play Store."));
+                    space(ui, 6.0);
+                    if subtle(ui, t!("Page of the app on GitHub")).clicked() {
+                        let _ = open::that(crate::phone::PROJECT_PAGE);
+                    }
+                } else if codes.nas.is_some() || codes.searching.is_some() {
+                    muted(ui, t!("In the app, choose “Scan the code shown by Papier”. This code holds the address of the NAS, the folder and the user name, never the password: you enter it on the phone."));
+                } else {
+                    muted(ui, t!("The app reads the copy of your documents on a NAS. First set up “Backup on a NAS” in the Preferences."));
+                    space(ui, 6.0);
+                    settings = outline(ui, t!("Preferences")).clicked();
+                }
+            });
+        });
+    }, |_| {});
+    if !open || settings {
+        app.phone_codes = None;
+        app.settings_modal |= settings;
+    }
+}
+
+/// Code QR noir sur blanc, quel que soit le thème, avec sa marge de 4 modules.
+/// Chaque module occupe un nombre entier de points de l'écran : net pour la caméra.
+fn qr_code(ui: &mut egui::Ui, code: Option<&crate::phone::Code>) {
+    let Some(code) = code else { return };
+    let scale = ui.ctx().pixels_per_point();
+    let modules = (code.side + 8) as f32;
+    let module = (270.0 * scale / modules).round().max(2.0) / scale;
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(module * modules), Sense::hover());
+    let origin = egui::pos2((rect.min.x * scale).round() / scale, (rect.min.y * scale).round() / scale);
+    // Sans lissage des bords : les modules voisins se touchent exactement.
+    let mut mesh = egui::Mesh::default();
+    mesh.add_colored_rect(Rect::from_min_size(origin, rect.size()), Color32::WHITE);
+    for index in (0..code.dark.len()).filter(|index| code.dark[*index]) {
+        let corner = Vec2::new((index % code.side + 4) as f32, (index / code.side + 4) as f32) * module;
+        mesh.add_colored_rect(Rect::from_min_size(origin + corner, Vec2::splat(module)), Color32::BLACK);
+    }
+    ui.painter().add(mesh);
+}
+
 /// Préférences › Sauvegarde sur NAS : seconde copie, connexion mémorisée.
 fn nas_settings(app: &mut Papier, ui: &mut egui::Ui, action: &mut Option<&'static str>) {
     use crate::reference::Status;
     heading(ui, t!("Backup on a NAS"), 17.0);
     space(ui, 10.0);
     muted(ui, t!("A second copy of the database, in addition to the reference location. Papier opens the connection to the NAS by itself; the password is kept by the system (Windows Credential Manager, macOS Keychain, Linux keyring), never in the files of Papier."));
+    muted(ui, t!("Photos and documents sent from Papier for Android wait there; Papier imports them by itself, one document per send, and reads their text."));
+    space(ui, 6.0);
+    if outline(ui, t!("Papier on your phone…")).clicked() {
+        *action = Some("telephone");
+    }
     space(ui, 10.0);
     if app.nas.draft.is_some() {
         nas_form(app, ui, action);
