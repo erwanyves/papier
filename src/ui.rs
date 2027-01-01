@@ -1582,6 +1582,7 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
     // `search_focus` est une demande ponctuelle (raccourci clavier) : la recopier
     // à chaque image faisait reprendre le clavier par la recherche, même quand on
     // tapait dans une fenêtre (nom d'étiquette, titre…).
+    recognized_names(app, ui);
     space(ui, 6.0);
     date_filter(app, ui, "sidebar");
     space(ui, 2.0);
@@ -1690,6 +1691,46 @@ fn sidebar(app: &mut Papier, ui: &mut egui::Ui) {
                 );
             });
         });
+}
+
+/// Étiquettes et collections reconnues parmi les mots de la recherche, sous la
+/// barre. La recherche trouve déjà leurs documents ; un clic la limite à elles
+/// (le mot devient `#étiquette` ou `@collection`).
+fn recognized_names(app: &mut Papier, ui: &mut egui::Ui) {
+    let found = crate::query::recognized(&app.search, &app.tags, &app.collections);
+    if found.is_empty() {
+        return;
+    }
+    space(ui, 6.0);
+    let mut chosen = None;
+    // Peu de place dans le panneau : au plus quatre noms.
+    for item in found.iter().take(4) {
+        let color = if item.collection {
+            app.collections.iter().find(|c| c.name == item.name).map(|c| hex(&c.color))
+        } else {
+            app.tags.iter().find(|t| t.name == item.name).map(tag_color)
+        };
+        let name = truncate(&item.name, 26);
+        let (text, hint) = if item.collection {
+            (t!("Collection: {name}", name = name), t!("Show only the documents of this collection"))
+        } else {
+            (t!("Tag: {name}", name = name), t!("Show only the documents that have this tag"))
+        };
+        let response = pill(ui, &text, color.unwrap_or(colors::primary()), true)
+            .interact(Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(hint);
+        if response.clicked() {
+            chosen = Some(item.apply(&app.search));
+        }
+    }
+    if let Some(search) = chosen {
+        app.search = search;
+        app.page_index = 0;
+        if app.side_tab == SideTab::Searches {
+            app.side_tab = SideTab::Documents;
+        }
+    }
 }
 
 fn sidebar_footer_height(available_height: f32) -> f32 {

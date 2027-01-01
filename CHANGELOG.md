@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.31.0](https://github.com/erwanyves/papier/releases/tag/v0.31.0) – 2027-01-01
+
+Search: a word typed without # or @ now also finds the documents of a collection with that name, as it already did for tags. When the words are the name of a tag or a collection, it appears under the search bar: click it to show only its documents.
+
 ## [0.30.0](https://github.com/erwanyves/papier/releases/tag/v0.30.0) – 2026-12-31
 
 Collections: right-click a collection (left panel, top of the document or choice window) to rename or delete it, as for tags. Before deleting, Papier says how many documents are affected. Deleting a tag or a collection only removes its name: the documents and their files are always kept.

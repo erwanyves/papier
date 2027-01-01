@@ -446,15 +446,140 @@ pub fn parse(input: &str) -> Query {
     }
 }
 
-/// Texte d'un document tel que la recherche le voit.
+/// Texte d'un document tel que la recherche le voit : un mot tapé sans `#` ni
+/// `@` trouve aussi les étiquettes et les collections. Leurs noms y sont tels
+/// quels et collés (`justin3d` trouve « Justin 3D »).
 pub fn document_text(doc: &Document) -> String {
-    normalize(&format!(
-        "{}\n{}\n{}\n{}",
-        doc.title,
-        doc.expense.issuer,
-        doc.ocr_text(),
-        doc.tags.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join("\n")
-    ))
+    let mut text = format!("{}\n{}\n{}", doc.title, doc.expense.issuer, doc.ocr_text());
+    let names = doc.tags.iter().map(|t| &t.name).chain(doc.collections.iter().map(|c| &c.name));
+    for name in names {
+        text.push('\n');
+        text.push_str(name);
+        text.push('\n');
+        text.push_str(&tag_key(name));
+    }
+    normalize(&text)
+}
+
+/// Étiquette ou collection dont le nom est tapé comme un simple mot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recognized {
+    /// Place des mots dans la recherche (octets), sans le `-` d'une exclusion.
+    pub range: std::ops::Range<usize>,
+    pub name: String,
+    pub collection: bool,
+}
+
+impl Recognized {
+    /// La recherche où ces mots deviennent `#étiquette` ou `@collection`.
+    pub fn apply(&self, input: &str) -> String {
+        let token = if self.collection { collection_token(&self.name) } else { tag_token(&self.name) };
+        format!("{}{token}{}", &input[..self.range.start], &input[self.range.end..])
+    }
+}
+
+/// Mots simples et "expressions" de la recherche, avec leur place : ni
+/// `#étiquette`, ni `@collection`, ni opérateur, ni `date:…`. Le booléen dit si
+/// le mot suit directement le précédent (un nom composé peut les réunir).
+fn plain_words(input: &str) -> Vec<(std::ops::Range<usize>, bool)> {
+    let chars: Vec<(usize, char)> = input.char_indices().collect();
+    let at = |i: usize| chars.get(i).map_or(input.len(), |(pos, _)| *pos);
+    let mut out = Vec::new();
+    let mut follows = false;
+    let mut after_prefix = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i].1;
+        if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        if matches!(c, '(' | ')' | '|') {
+            follows = false;
+            i += 1;
+            continue;
+        }
+        let mut start = i;
+        let excluded = c == '-' && chars.get(i + 1).is_some_and(|(_, next)| !next.is_whitespace());
+        if excluded {
+            start += 1;
+            i += 1;
+        }
+        // Jusqu'au prochain espace ; un texte entre guillemets compte d'un bloc.
+        let mut quoted = false;
+        while i < chars.len() {
+            let c = chars[i].1;
+            if is_quote(c) {
+                quoted = !quoted;
+            } else if !quoted && (c.is_whitespace() || matches!(c, '(' | ')')) {
+                break;
+            }
+            i += 1;
+        }
+        let range = at(start)..at(i);
+        let prefix = input[range.clone()].ends_with(':');
+        let plain = match tokens(&input[range.clone()]).as_slice() {
+            // « et » peut être dans un nom (« Eau et gaz ») ; `date: 2024` n'est pas un mot.
+            [Token::Text(_) | Token::And] => !after_prefix && !prefix,
+            _ => false,
+        };
+        if plain {
+            out.push((range, follows && !excluded));
+        }
+        // Après une exclusion, le mot suivant n'est plus exclu : ne pas les réunir.
+        follows = plain && !excluded;
+        after_prefix = prefix;
+    }
+    out
+}
+
+/// Étiquettes et collections tapées comme de simples mots : le nom entier,
+/// sans tenir compte des accents, des majuscules, des espaces ni d'un « s »
+/// final (`facture` reconnaît « Factures », `mes impots` « Mes impôts »).
+pub fn recognized(input: &str, tags: &[Tag], collections: &[Collection]) -> Vec<Recognized> {
+    let key = |name: &str| {
+        let key = tag_key(name);
+        match key.strip_suffix('s') {
+            Some(short) if short.chars().count() >= 3 => short.to_string(),
+            _ => key,
+        }
+    };
+    let words = plain_words(input);
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let names: Vec<(String, &str, bool)> = tags
+        .iter()
+        .map(|t| (key(&t.name), t.name.as_str(), false))
+        .chain(collections.iter().map(|c| (key(&c.name), c.name.as_str(), true)))
+        .filter(|(key, ..)| !key.is_empty())
+        .collect();
+    let mut out = Vec::new();
+    let mut first = 0;
+    while first < words.len() {
+        let mut last = first;
+        while last + 1 < words.len() && words[last + 1].1 {
+            last += 1;
+        }
+        // Le nom le plus long d'abord : « Mes impôts » avant « Impôts ».
+        let mut next = first + 1;
+        for end in (first..=last).rev() {
+            let range = words[first].0.start..words[end].0.end;
+            let typed = key(&input[range.clone()]);
+            let before = out.len();
+            out.extend(names.iter().filter(|(key, ..)| *key == typed).map(|(_, name, collection)| Recognized {
+                range: range.clone(),
+                name: name.to_string(),
+                collection: *collection,
+            }));
+            if out.len() > before {
+                next = end + 1;
+                break;
+            }
+        }
+        first = next;
+    }
+    out
 }
 
 fn tag_matches(tags: &[Tag], name: &str) -> bool {
@@ -895,6 +1020,44 @@ mod tests {
         assert!(!parse("montant:").matches(&empty));
         assert!(!parse("émetteur:").matches(&empty));
         assert!(parse("montant").matches(&doc("Montant", &[])), "le mot seul reste un mot");
+    }
+
+    fn collection(name: &str) -> Collection {
+        Collection { id: name.into(), name: name.into(), color: "#000".into() }
+    }
+
+    #[test]
+    fn un_mot_trouve_aussi_les_collections_et_etiquettes() {
+        let mut d = doc("facture edf", &["Justin 3D"]);
+        d.collections = vec![collection("Mes impôts")];
+        for search in ["impots", "mes impôts", "\"mes impots\"", "mesimpots", "justin3d", "justin 3d edf"] {
+            assert!(parse(search).matches(&d), "{search}");
+        }
+        assert!(!parse("-impots").matches(&d));
+        assert!(!parse("maison").matches(&d));
+    }
+
+    #[test]
+    fn noms_reconnus_dans_la_recherche() {
+        let d = doc("", &["Factures", "Impôts", "EDF", "2024", "Eau et gaz"]);
+        let collections = [collection("Mes impôts"), collection("Maison"), collection("edf")];
+        let find = |input: &str| -> Vec<String> {
+            recognized(input, &d.tags, &collections).iter().map(|r| r.apply(input)).collect()
+        };
+        assert_eq!(find("facture 2023"), ["#Factures 2023"]);
+        assert_eq!(find("eau et gaz"), ["#\"Eau et gaz\""]);
+        assert!(find("date: 2024").is_empty());
+        assert_eq!(find("eau mes impots OU gaz"), ["eau @\"Mes impôts\" OU gaz"]);
+        assert_eq!(find("été impots"), ["été #Impôts"]);
+        assert_eq!(find("\"mes impôts\""), ["@\"Mes impôts\""]);
+        assert_eq!(find("(maison OU eau) -facture"), ["(@Maison OU eau) -facture", "(maison OU eau) -#Factures"]);
+        assert_eq!(find("-mes impots"), ["-mes #Impôts"], "l'exclusion ne porte que sur « mes »");
+        assert_eq!(find("mes OU impots"), ["mes OU #Impôts"]);
+        assert_eq!(find("edf"), ["#EDF", "@edf"], "étiquette et collection du même nom");
+        for search in ["", "#factures", "@maison", "#\"mes impôts\"", "émetteur:edf", "émetteur:\"edf\"", "fact", "mais", "\"maison"] {
+            let expected = usize::from(search == "\"maison");
+            assert_eq!(find(search).len(), expected, "{search}");
+        }
     }
 
     #[test]

@@ -147,7 +147,8 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 
 ### Search
 
-- Search in titles, tags and recognized texts, fast even with thousands of documents, ignoring accents (“electricite” finds “électricité”). In the bar: words combined with AND, `OR` (or `OU`), `"exact phrase"`, `#tag`, `@collection`, `-exclude`, parentheses, `date:2024`, `deadline:2027` and `discard:`.
+- Search in titles, tags, collections and recognized texts, fast even with thousands of documents, ignoring accents (“electricite” finds “électricité”). In the bar: words combined with AND, `OR` (or `OU`), `"exact phrase"`, `#tag`, `@collection`, `-exclude`, parentheses, `date:2024`, `deadline:2027` and `discard:`.
+- A tag or collection name typed as plain words is recognized and shown under the search bar: one click shows only its documents.
 - Date field under the search (from … to …; dd/mm/yy, mm/yy or yy). With a search active, the side lists only show the tags and collections that contain the documents found, with their counts.
 - Found words are highlighted in the page and the thumbnails.
 - “Advanced search…” opens a window the height of Papier's window: click a tag to keep only the documents that have it, click its × to leave them out; words work the same way; a collection, an issuer, an amount range, date shortcuts (this year, last year, last 12 months), and choices that would find no document are greyed out. The button shows the number of documents found.

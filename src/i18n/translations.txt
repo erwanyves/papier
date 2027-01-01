@@ -7831,3 +7831,29 @@ fr: Recto verso
 de: Beidseitig drucken
 es: Imprimir a doble cara
 it: Stampa fronte-retro
+
+# src/ui.rs (0.31.0, noms reconnus dans la recherche)
+
+en: Tag: {name}
+fr: Étiquette : {name}
+de: Etikett: {name}
+es: Etiqueta: {name}
+it: Etichetta: {name}
+
+en: Collection: {name}
+fr: Collection : {name}
+de: Sammlung: {name}
+es: Colección: {name}
+it: Raccolta: {name}
+
+en: Show only the documents that have this tag
+fr: N’afficher que les documents qui ont cette étiquette
+de: Nur die Dokumente mit diesem Etikett anzeigen
+es: Mostrar solo los documentos que tienen esta etiqueta
+it: Mostra solo i documenti che hanno questa etichetta
+
+en: Show only the documents of this collection
+fr: N’afficher que les documents de cette collection
+de: Nur die Dokumente dieser Sammlung anzeigen
+es: Mostrar solo los documentos de esta colección
+it: Mostra solo i documenti di questa raccolta
