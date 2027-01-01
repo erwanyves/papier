@@ -3340,13 +3340,15 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                         let mut moving: Option<usize> = ui.data(|d| d.get_temp(drag_id));
                         let column = ui.clip_rect();
                         let mut slots: Vec<(usize, Rect)> = Vec::new();
-                        for (i, _page) in doc.pages.iter().enumerate() {
+                        for (i, page) in doc.pages.iter().enumerate() {
                             if filtering && !hits[i] {
                                 continue;
                             }
                             let selected = i == index;
+                            // Le cadre prend les proportions de la page affichée.
+                            let ratio = page_ratio(page).unwrap_or(297.0 / 210.0);
                             let (rect, response) =
-                                ui.allocate_exact_size(Vec2::new(128.0, 165.0), Sense::click_and_drag());
+                                ui.allocate_exact_size(rail_thumb_size(ratio), Sense::click_and_drag());
                             slots.push((i, rect));
                             if response.drag_started() {
                                 if filtering || doc.pages.len() < 2 || app.read_only.is_some() {
@@ -3369,11 +3371,10 @@ fn document(app: &mut Papier, ui: &mut egui::Ui) {
                                 ),
                                 StrokeKind::Inside,
                             );
-                            if let Some(texture) = page_texture(app, &doc, i, ui.ctx(), 180) {
-                                let target = fit_rect(rect.shrink(4.0), &texture);
-                                egui::Image::new(&texture)
-                                    .fit_to_exact_size(target.size())
-                                    .paint_at(ui, target);
+                            if let Some(texture) = page_texture(app, &doc, i, ui.ctx(), rail_thumb_pixels(ratio)) {
+                                let [w, h] = texture.size();
+                                let (target, uv) = fill_width(rect.shrink(RAIL_THUMB_MARGIN), w as f32, h as f32);
+                                ui.painter().image(texture.id(), target, uv, Color32::WHITE);
                             }
                             // Page qui contient un mot recherché : cadre rouge.
                             if hits[i] {
@@ -3805,6 +3806,40 @@ fn page_ratio(page: &crate::model::Page) -> Option<f32> {
     let cw = (crop[2].clamp(0.05, 1.0) - crop[0]).max(0.01) * w;
     let ch = (crop[3].clamp(0.05, 1.0) - crop[1]).max(0.01) * h;
     Some(ch / cw)
+}
+
+/// Colonne des pages : largeur d'une vignette, hauteurs limites du cadre et
+/// marge (le liseré) entre le cadre et l'image.
+const RAIL_THUMB_WIDTH: f32 = 128.0;
+const RAIL_THUMB_HEIGHTS: std::ops::RangeInclusive<f32> = 44.0..=180.0;
+const RAIL_THUMB_MARGIN: f32 = 2.0;
+
+/// Taille du cadre d'une vignette pour une page de ce rapport hauteur / largeur :
+/// toujours toute la largeur, et la hauteur de la page. Une page plus haute
+/// qu'une feuille A4 (ticket de caisse…) est rognée en bas par `fill_width`.
+fn rail_thumb_size(ratio: f32) -> Vec2 {
+    let image = (RAIL_THUMB_WIDTH - 2.0 * RAIL_THUMB_MARGIN) * ratio;
+    let height = (image + 2.0 * RAIL_THUMB_MARGIN).clamp(*RAIL_THUMB_HEIGHTS.start(), *RAIL_THUMB_HEIGHTS.end());
+    Vec2::new(RAIL_THUMB_WIDTH, height)
+}
+
+/// Taille à demander à `thumbs`, qui limite la hauteur à deux fois cette valeur :
+/// une page très haute doit garder assez de largeur pour rester nette.
+fn rail_thumb_pixels(ratio: f32) -> u32 {
+    ((90.0 * ratio).ceil() as u32).clamp(180, crate::thumbs::DISK_CACHE_MAX)
+}
+
+/// Image de `w` × `h` posée sur toute la largeur de `area` : si elle est trop
+/// haute, seul le haut est montré ; si elle est moins haute, elle est centrée.
+/// Renvoie l'emplacement et la partie de la texture à dessiner.
+fn fill_width(area: Rect, w: f32, h: f32) -> (Rect, Rect) {
+    let full = area.width() * h.max(1.0) / w.max(1.0);
+    let shown = full.min(area.height());
+    let top = area.top() + (area.height() - shown) / 2.0;
+    (
+        Rect::from_min_size(egui::pos2(area.left(), top), Vec2::new(area.width(), shown)),
+        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, shown / full)),
+    )
 }
 
 fn page_texture(
@@ -6174,6 +6209,30 @@ fn toast(app: &mut Papier, ctx: &egui::Context) {
 #[cfg(test)]
 mod modal_tests {
     use super::*;
+
+    #[test]
+    fn vignettes_des_pages_sur_toute_la_largeur() {
+        // A4 debout : entière. Paysage : cadre moins haut. Ticket : rogné en bas.
+        for (w, h, cropped) in [(2100.0, 2970.0, false), (2970.0, 2100.0, false), (800.0, 4000.0, true)] {
+            let size = super::rail_thumb_size(h / w);
+            let area = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), size).shrink(super::RAIL_THUMB_MARGIN);
+            let (target, uv) = super::fill_width(area, w, h);
+            assert!((target.width() - area.width()).abs() < 0.01);
+            assert!((target.height() - area.height()).abs() < 0.01);
+            assert_eq!(uv.top(), 0.0);
+            assert_eq!(uv.bottom() < 0.999, cropped);
+            // Pas de déformation.
+            let drawn = target.height() / target.width();
+            assert!((drawn - uv.height() * h / w).abs() < 0.01);
+        }
+        // Bande très plate : centrée dans la hauteur minimale.
+        let (target, uv) = super::fill_width(egui::Rect::from_min_size(egui::Pos2::ZERO, super::rail_thumb_size(0.1)), 1000.0, 100.0);
+        assert_eq!(uv.bottom(), 1.0);
+        assert!((target.center().y - 22.0).abs() < 0.01);
+        // Une page haute garde environ 180 pixels de large.
+        assert_eq!(super::rail_thumb_pixels(1.414), 180);
+        assert_eq!(super::rail_thumb_pixels(4.0), 360);
+    }
 
     #[test]
     fn sidebar_reserves_space_for_its_opaque_footer() {

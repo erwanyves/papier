@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.32.0](https://github.com/erwanyves/papier/releases/tag/v0.32.0) – 2027-01-01
+
+Document pages: each thumbnail now fills the whole width of its frame, and the frame takes the shape of the page (landscape pages no longer leave blank space). Very tall pages, such as receipts, show their top part.
+
 ## [0.31.0](https://github.com/erwanyves/papier/releases/tag/v0.31.0) – 2027-01-01
 
 Search: a word typed without # or @ now also finds the documents of a collection with that name, as it already did for tags. When the words are the name of a tag or a collection, it appears under the search bar: click it to show only its documents.
