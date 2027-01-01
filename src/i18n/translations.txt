@@ -8047,3 +8047,41 @@ fr: Impossible de modifier les rappels au démarrage : {error}
 de: Die Erinnerungen beim Start konnten nicht geändert werden: {error}
 es: No se han podido cambiar los recordatorios al inicio: {error}
 it: Impossibile modificare i promemoria all’avvio: {error}
+
+# src/main.rs (0.34.1, lancement)
+
+en: Papier is opening…
+fr: Papier s’ouvre…
+de: Papier wird geöffnet…
+es: Papier se está abriendo…
+it: Papier si sta aprendo…
+
+en: Checking the reference location and the NAS
+fr: Vérification du lieu de référence et du NAS
+de: Referenzort und NAS werden geprüft
+es: Comprobando la ubicación de referencia y el NAS
+it: Controllo della posizione di riferimento e del NAS
+
+en: Open without waiting
+fr: Ouvrir sans attendre
+de: Ohne Warten öffnen
+es: Abrir sin esperar
+it: Apri senza attendere
+
+en: Papier opens on the local database, and checks again once open.
+fr: Papier s’ouvre sur la base locale, et vérifie de nouveau une fois ouvert.
+de: Papier öffnet die lokale Datenbank und prüft nach dem Öffnen erneut.
+es: Papier se abre con la base local y vuelve a comprobar una vez abierto.
+it: Papier si apre sul database locale e ricontrolla una volta aperto.
+
+en: Papier is already open on this computer but does not answer: one of its windows may be waiting for you. Open it a second time anyway?
+fr: Papier est déjà ouvert sur cet ordinateur mais ne répond pas : une de ses fenêtres vous attend peut-être. L’ouvrir une deuxième fois quand même ?
+de: Papier ist auf diesem Computer bereits geöffnet, antwortet aber nicht: Vielleicht wartet eines seiner Fenster auf Sie. Trotzdem ein zweites Mal öffnen?
+es: Papier ya está abierto en este ordenador pero no responde: quizá una de sus ventanas le esté esperando. ¿Abrirlo una segunda vez de todos modos?
+it: Papier è già aperto su questo computer ma non risponde: forse una delle sue finestre ti sta aspettando. Aprirlo comunque una seconda volta?
+
+en: The reference location or the NAS is slow to answer: Papier opened on the local database and keeps trying in the background.
+fr: Le lieu de référence ou le NAS tarde à répondre : Papier s’est ouvert sur la base locale et continue d’essayer en arrière-plan.
+de: Der Referenzort oder das NAS antwortet nur langsam: Papier wurde mit der lokalen Datenbank geöffnet und versucht es im Hintergrund weiter.
+es: La ubicación de referencia o el NAS tarda en responder: Papier se ha abierto con la base local y sigue intentándolo en segundo plano.
+it: La posizione di riferimento o il NAS tarda a rispondere: Papier si è aperto sul database locale e continua a provare in background.

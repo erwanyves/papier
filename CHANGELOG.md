@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.34.1](https://github.com/erwanyves/papier/releases/tag/v0.34.1) – 2027-01-01
+
+Startup: a small window now appears right away while Papier checks the reference location and the NAS, both at the same time, and opens on the local database if they have not answered after 10 seconds. Starting Papier while it is already open brings its window to the front instead of opening a second one.
+
 ## [0.34.0](https://github.com/erwanyves/papier/releases/tag/v0.34.0) – 2027-01-01
 
 Reminders when the computer starts: if you turn it on (Preferences › Deadline reminders, or the Deadline window), a small window lists the deadlines coming up or passed when you open your session, without opening Papier. From there, open the document, be reminded in a week, or show all the deadlines. With nothing to report, nothing is shown, and nothing keeps running in the background.

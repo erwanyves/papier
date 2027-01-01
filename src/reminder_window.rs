@@ -20,7 +20,7 @@ pub fn run() -> eframe::Result {
         std::thread::sleep(Duration::from_secs(5));
     }
     // Papier déjà ouvert : son bandeau montre les mêmes rappels.
-    if !storage::contains_database(&root) || reminders::papier_running() {
+    if !storage::contains_database(&root) || papier::instance::papier_running() {
         return Ok(());
     }
     let settings = model::AppSettings::load(&root);

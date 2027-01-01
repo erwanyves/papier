@@ -6,6 +6,7 @@ pub mod drag_out;
 pub mod duplicates;
 pub mod fingerprint;
 pub mod i18n;
+pub mod instance;
 pub mod lecture;
 pub mod model;
 pub mod nas;

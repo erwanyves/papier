@@ -2550,7 +2550,10 @@ impl Papier {
         let Ok(handle) = frame.window_handle() else { return };
         let RawWindowHandle::Win32(win32) = handle.as_raw() else { return };
         platform::ensure_keyboard_focus(win32.hwnd.get());
-        self.window = win32.hwnd.get();
+        if self.window != win32.hwnd.get() && papier::instance::mark_running() {
+            self.window = win32.hwnd.get();
+            papier::instance::remember_window(self.window);
+        }
         let (monitor, maximized, minimized) = platform::window_monitor_state(win32.hwnd.get());
         if minimized || self.fullscreen {
             return;
@@ -3529,7 +3532,10 @@ impl Papier {
             return;
         }
         self.reminders_checked = Some(std::time::Instant::now());
-        papier::reminders::mark_running();
+        if !storage::forced_by_environment() {
+            papier::instance::mark_running();
+        }
+        papier::instance::opened();
         // En lecture seule, ils attendent la prochaine ouverture normale.
         if self.read_only.is_none() && self.storage_error.is_none() {
             for snooze in papier::reminders::take_snoozes() {
@@ -3541,6 +3547,7 @@ impl Papier {
         let Some(request) = papier::reminders::take_request() else { return };
         match request {
             papier::reminders::Request::Document(id) if self.documents.iter().any(|doc| doc.id == id) => self.show_document(&id),
+            papier::reminders::Request::Show => {}
             _ => self.show_deadlines(),
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -4251,7 +4258,7 @@ impl Papier {
                 return;
             }
         };
-        command.args(arguments);
+        command.args(arguments).arg(papier::instance::RELAUNCHED);
         if let Err(error) = command.spawn() {
             self.notify(t!("Could not restart ({error}): start Papier again.", error = error), true);
             return;
@@ -5511,6 +5518,8 @@ fn window_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    let loading = papier::platform::process_age();
+    let started = std::time::Instant::now();
     install_panic_hook();
     // Langue de l'interface : choix des Préférences, sinon celle du système.
     i18n::set_language(
@@ -5559,6 +5568,7 @@ fn main() -> eframe::Result {
     let mut recover = false;
     let mut other_library = false;
     let mut from_nas = false;
+    let mut relaunched = false;
     while let Some(arg) = args.next() {
         if arg == "--moved-from" {
             moved_from = args.next().map(PathBuf::from);
@@ -5570,6 +5580,8 @@ fn main() -> eframe::Result {
             other_library = true;
         } else if arg == "--depuis-nas" {
             from_nas = true;
+        } else if arg == papier::instance::RELAUNCHED {
+            relaunched = true;
         }
         if arg == "--screenshot" {
             screenshot = args.next().map(PathBuf::from);
@@ -5589,7 +5601,12 @@ fn main() -> eframe::Result {
     }
     let automatic = screenshot.is_some() || scan_ui_test;
     if !automatic {
-        papier::reminders::mark_running();
+        if let Some(loading) = loading {
+            papier::instance::step("loading", loading);
+        }
+        if !relaunched && !storage::forced_by_environment() && !only_instance() {
+            return Ok(());
+        }
         papier::reminders::refresh_registration();
     }
     // Lieu de référence : avant toute ouverture de la base, récupération
@@ -5642,7 +5659,10 @@ fn main() -> eframe::Result {
         "Papier",
         options,
         Box::new(move |cc| {
+            papier::instance::step("before window", started.elapsed());
+            let opening = std::time::Instant::now();
             let mut app = Papier::new(cc, screenshot.clone(), read_only.clone());
+            papier::instance::step("database", opening.elapsed());
             if crashed {
                 app.open_report(true);
             }
@@ -5704,6 +5724,151 @@ struct Startup {
     read_only: Option<reference::Presence>,
 }
 
+/// Faux quand Papier est déjà ouvert sur ce PC : sa fenêtre vient d'être
+/// ramenée au premier plan, et ce lancement s'arrête.
+fn only_instance() -> bool {
+    match papier::instance::launch() {
+        papier::instance::Launch::First => true,
+        papier::instance::Launch::Shown => false,
+        papier::instance::Launch::NoAnswer => {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Warning)
+                .set_title("Papier")
+                .set_description(t!("Papier is already open on this computer but does not answer: one of its windows may be waiting for you. Open it a second time anyway?"))
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show()
+                == rfd::MessageDialogResult::Yes
+        }
+    }
+}
+
+/// Résultat de la vérification faite avant l'ouverture.
+enum Checked {
+    /// Un lieu qui n'a pas répondu à temps compte comme injoignable (`None`) : la
+    /// synchronisation le vérifie de nouveau une fois Papier ouvert.
+    Done { checks: Vec<Option<reference::StartupCheck>>, late: bool },
+    Quit,
+}
+
+/// Attente maximale des lieux de référence avant d'ouvrir sur la base locale :
+/// avec un réseau en panne, Windows peut mettre plus d'une minute à renoncer.
+const OPENING_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Interroge les lieux `paths` en même temps : un disque en veille ou un NAS
+/// lent peut prendre de longues secondes. Au-delà d'un instant, une petite
+/// fenêtre montre que Papier s'ouvre.
+fn check_locations(root: &Path, paths: &[PathBuf]) -> Checked {
+    let workers: Vec<_> = paths
+        .iter()
+        .map(|path| {
+            let (root, path) = (root.to_path_buf(), path.clone());
+            std::thread::spawn(move || {
+                let start = std::time::Instant::now();
+                let check = reference::startup_check(&root, &path);
+                let name = if path == reference::nas_settings_file() { "NAS" } else { "reference" };
+                papier::instance::step(name, start.elapsed());
+                check
+            })
+        })
+        .collect();
+    let start = std::time::Instant::now();
+    let finished = |workers: &[std::thread::JoinHandle<_>]| workers.iter().all(|worker| worker.is_finished());
+    while !finished(&workers) && start.elapsed() < std::time::Duration::from_millis(300) {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let shared = Arc::new(Mutex::new((workers, None)));
+    if !shared.lock().is_ok_and(|state| finished(&state.0)) {
+        let window = shared.clone();
+        let options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_title("Papier")
+                .with_inner_size([460.0, 150.0])
+                .with_resizable(false)
+                .with_icon(window_icon()),
+            renderer: eframe::Renderer::Glow,
+            run_and_return: true,
+            centered: true,
+            ..Default::default()
+        };
+        let _ = eframe::run_native(
+            "Papier — ouverture",
+            options,
+            Box::new(move |cc| {
+                ui::setup(&cc.egui_ctx);
+                Ok(Box::new(OpeningWindow { shared: window, start }))
+            }),
+        );
+    }
+    let Ok(mut state) = shared.lock() else { return Checked::Quit };
+    let skipped = state.1.take();
+    if skipped.is_none() && !finished(&state.0) {
+        return Checked::Quit;
+    }
+    let late = skipped == Some(Skip::TooLong);
+    let checks = state
+        .0
+        .drain(..)
+        .map(|worker| if worker.is_finished() { worker.join().ok().flatten() } else { None })
+        .collect();
+    Checked::Done { checks, late }
+}
+
+/// Pourquoi Papier s'ouvre sans attendre la fin des vérifications.
+#[derive(Clone, Copy, PartialEq)]
+enum Skip {
+    Asked,
+    TooLong,
+}
+
+/// Vérifications en cours, et l'abandon éventuel de l'attente.
+type Opening = Arc<Mutex<(Vec<std::thread::JoinHandle<Option<reference::StartupCheck>>>, Option<Skip>)>>;
+
+/// Petite fenêtre « Papier s'ouvre » (voir `check_locations`).
+struct OpeningWindow {
+    shared: Opening,
+    start: std::time::Instant,
+}
+
+impl eframe::App for OpeningWindow {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        show_if_asked(ctx);
+        let mut skip = false;
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_space(8.0);
+            ui.heading(t!("Papier is opening…"));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(t!("Checking the reference location and the NAS"));
+            });
+            ui.add_space(12.0);
+            skip = ui
+                .button(t!("Open without waiting"))
+                .on_hover_text(t!("Papier opens on the local database, and checks again once open."))
+                .clicked();
+        });
+        if let Ok(mut state) = self.shared.lock() {
+            if skip {
+                state.1 = Some(Skip::Asked);
+            } else if self.start.elapsed() > OPENING_PATIENCE {
+                state.1 = Some(Skip::TooLong);
+            }
+            if state.1.is_some() || state.0.iter().all(|worker| worker.is_finished()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    }
+}
+
+/// Second clic pendant l'ouverture : cette petite fenêtre passe devant.
+fn show_if_asked(ctx: &egui::Context) {
+    if papier::instance::asked_to_show() {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+}
+
 /// Vérifie le lieu de référence avant d'ouvrir la base locale. `None` :
 /// l'utilisateur a choisi de quitter.
 fn startup_with_reference() -> Option<Startup> {
@@ -5715,8 +5880,23 @@ fn startup_with_reference() -> Option<Startup> {
     let mut startup = nothing;
     let mut asked = false;
     // Le lieu de référence d'abord, puis la copie du NAS (si elle est encore plus récente).
-    for settings_path in [reference::settings_file(), reference::nas_settings_file()] {
-        let Some(check) = reference::startup_check(&root, &settings_path) else {
+    let paths = [reference::settings_file(), reference::nas_settings_file()];
+    let (mut checks, mut late) = match check_locations(&root, &paths) {
+        Checked::Done { checks, late } => (checks, late),
+        Checked::Quit => return None,
+    };
+    for (index, settings_path) in paths.iter().cloned().enumerate() {
+        // La base vient d'être mise à jour depuis la référence : comparer de nouveau.
+        if index > 0 && startup.recovery.is_some() && checks[index].is_some() {
+            match check_locations(&root, &paths[index..=index]) {
+                Checked::Done { checks: mut again, late: again_late } => {
+                    checks[index] = again.pop().flatten();
+                    late |= again_late;
+                }
+                Checked::Quit => return None,
+            }
+        }
+        let Some(check) = checks[index].take() else {
             continue;
         };
         if let Some(other) = &check.elsewhere {
@@ -5738,6 +5918,9 @@ fn startup_with_reference() -> Option<Startup> {
             startup.recovery = Some(recover_from_reference(settings_path, false, Some(conflict)));
         }
     }
+    if late && startup.recovery.is_none() {
+        startup.recovery = Some(Ok(t!("The reference location or the NAS is slow to answer: Papier opened on the local database and keeps trying in the background.").into()));
+    }
     Some(startup)
 }
 
@@ -5757,6 +5940,8 @@ struct ElsewhereWindow {
 impl eframe::App for ElsewhereWindow {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let mut chosen = None;
+        show_if_asked(ctx);
+        ctx.request_repaint_after(std::time::Duration::from_millis(300));
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(8.0);
             ui.heading(t!("Papier is open on {computer}", computer = self.presence.poste));
@@ -5835,6 +6020,7 @@ impl eframe::App for RecoveryWindow {
             .map(|p| (p.0, p.1.is_some()))
             .unwrap_or((reference::Progress::default(), true));
         let (done, total) = (state.done, state.total());
+        show_if_asked(ctx);
         if finished {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }

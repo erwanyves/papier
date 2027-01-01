@@ -12,7 +12,6 @@ use chrono::NaiveDate;
 use rusqlite::{Connection, OpenFlags};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 /// « Me le rappeler dans une semaine ».
@@ -21,7 +20,7 @@ pub const SNOOZE_DAYS: i64 = 7;
 /// mettre ce temps à s'ouvrir, s'il récupérait la base de référence).
 const REQUEST_LIFETIME: Duration = Duration::from_secs(600);
 
-fn file(name: &str) -> PathBuf {
+pub(crate) fn file(name: &str) -> PathBuf {
     crate::reference::settings_file().with_file_name(name)
 }
 
@@ -72,35 +71,6 @@ pub fn refresh_registration() {
     }
 }
 
-// --- Papier est-il ouvert sur ce PC ? --------------------------------------
-
-static RUNNING: OnceLock<std::fs::File> = OnceLock::new();
-
-/// Signale que Papier est ouvert, jusqu'à la fin du programme (le système
-/// libère le verrou, même après un plantage). Sans effet si c'est déjà fait ;
-/// à rappeler, car la fenêtre précédente peut finir de se fermer.
-pub fn mark_running() {
-    if RUNNING.get().is_none() {
-        if let Some(lock) = try_lock(&file("papier-ouvert.lock")) {
-            let _ = RUNNING.set(lock);
-        }
-    }
-}
-
-/// Papier est ouvert sur ce PC.
-pub fn papier_running() -> bool {
-    let path = file("papier-ouvert.lock");
-    path.exists() && try_lock(&path).is_none()
-}
-
-fn try_lock(path: &Path) -> Option<std::fs::File> {
-    let folder = path.parent()?;
-    std::fs::create_dir_all(folder).ok()?;
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path).ok()?;
-    lock.try_lock().ok()?;
-    Some(lock)
-}
-
 // --- Demandes adressées à Papier -------------------------------------------
 
 /// Ce que Papier doit montrer.
@@ -108,6 +78,8 @@ fn try_lock(path: &Path) -> Option<std::fs::File> {
 pub enum Request {
     Document(String),
     Deadlines,
+    /// Seulement la fenêtre (second lancement, voir instance.rs).
+    Show,
 }
 
 fn request_file() -> PathBuf {
@@ -117,12 +89,34 @@ fn request_file() -> PathBuf {
 /// Montre `request` dans Papier, en le lançant s'il n'est pas ouvert.
 pub fn open_in_papier(request: &Request) -> Result<()> {
     write(&request_file(), request)?;
-    if papier_running() {
+    if crate::instance::papier_running() {
         crate::platform::let_others_come_forward();
+        crate::instance::bring_forward();
     } else {
         std::process::Command::new(std::env::current_exe()?).spawn()?;
     }
     Ok(())
+}
+
+/// Second lancement : montrer la fenêtre, sauf si une demande plus précise attend.
+pub(crate) fn ask_to_show() {
+    if peek_request().is_none() {
+        let _ = write(&request_file(), &Request::Show);
+    }
+}
+
+pub(crate) fn forget_show() {
+    if peek_request() == Some(Request::Show) {
+        let _ = std::fs::remove_file(request_file());
+    }
+}
+
+pub(crate) fn request_pending() -> bool {
+    request_file().exists()
+}
+
+pub(crate) fn peek_request() -> Option<Request> {
+    read(&request_file())
 }
 
 /// Demande en attente (lue une seule fois).
@@ -308,16 +302,6 @@ mod tests {
         std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
         assert_eq!(take_recent(&path), None);
         assert!(!path.exists());
-    }
-
-    #[test]
-    fn verrou_libere_a_la_fermeture() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("ouvert.lock");
-        let held = try_lock(&path).unwrap();
-        assert!(try_lock(&path).is_none());
-        drop(held);
-        assert!(try_lock(&path).is_some());
     }
 
     #[test]

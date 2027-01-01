@@ -1069,6 +1069,49 @@ pub fn work_area_corner() -> Option<(f32, f32)> {
     None
 }
 
+/// Ramène au premier plan la fenêtre d'un autre programme, même réduite.
+pub fn bring_window_forward(window: isize) -> bool {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow, SetForegroundWindow, ShowWindowAsync, SW_RESTORE};
+        let hwnd = HWND(window as *mut core::ffi::c_void);
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return false;
+        }
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(hwnd);
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        false
+    }
+}
+
+/// Temps écoulé depuis la création de ce programme par Windows : au début de
+/// `main`, c'est son chargement (contrôle de l'antivirus compris).
+#[cfg(windows)]
+pub fn process_age() -> Option<std::time::Duration> {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let (mut created, mut exited, mut kernel, mut user) =
+        (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user).ok()? };
+    // Dixièmes de microseconde depuis 1601.
+    let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+    let since_1970 = std::time::Duration::from_nanos(ticks.checked_sub(116_444_736_000_000_000)?.checked_mul(100)?);
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH + since_1970).ok()
+}
+
+#[cfg(not(windows))]
+pub fn process_age() -> Option<std::time::Duration> {
+    None
+}
+
 /// Autorise une autre fenêtre (Papier déjà ouvert) à passer au premier plan :
 /// Windows le réserve au programme que l'utilisateur vient de cliquer.
 pub fn let_others_come_forward() {
