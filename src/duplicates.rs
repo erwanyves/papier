@@ -485,7 +485,7 @@ pub fn search(root: PathBuf, documents: Vec<Document>, events: Sender<Event>, ca
         }
     };
     if let Err(error) = store.index_fingerprints() {
-        eprintln!("doublons, empreintes : {error:#}");
+        crate::report::background("duplicates, fingerprints", &error);
     }
     let same_files = store.same_file_documents().unwrap_or_default();
     let ignored = store.ignored_duplicates().unwrap_or_default();

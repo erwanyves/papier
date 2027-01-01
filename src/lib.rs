@@ -19,6 +19,7 @@ pub mod pdf;
 pub mod print;
 pub mod query;
 pub mod reference;
+pub mod report;
 pub mod retention;
 pub mod platform;
 #[cfg(windows)]

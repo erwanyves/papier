@@ -200,6 +200,53 @@ pub fn tr_in(lang: Lang, en: &'static str) -> &'static str {
     catalogue().get(en).map(|entry| entry[lang.index()]).unwrap_or(en)
 }
 
+/// Retrouve l'entrée du catalogue dont `text` est le texte affiché, dans la
+/// langue actuelle ou en anglais : texte anglais et valeurs des `{noms}`.
+/// Sert au rapport d'erreur (`report.rs`), pas à l'affichage.
+pub fn recognize(text: &str) -> Option<(&'static str, Vec<(&'static str, &str)>)> {
+    let text = text.trim();
+    let mut best: Option<(usize, &'static str, Vec<(&'static str, &str)>)> = None;
+    for entry in catalogue().values() {
+        for template in [entry[current().index()], entry[0]] {
+            let Some((letters, values)) = match_template(template.trim(), text) else { continue };
+            // Un modèle presque vide (« {a} : {b} ») reconnaîtrait tout.
+            if !values.is_empty() && letters < 8 {
+                continue;
+            }
+            if best.as_ref().is_none_or(|(score, _, _)| letters > *score) {
+                best = Some((letters, entry[0], values));
+            }
+        }
+    }
+    best.map(|(_, en, values)| (en, values))
+}
+
+/// Nombre de lettres fixes et valeurs, si `text` suit le modèle.
+fn match_template<'a>(template: &'static str, text: &'a str) -> Option<(usize, Vec<(&'static str, &'a str)>)> {
+    let Some((first, mut pattern)) = template.split_once('{') else {
+        return (template == text).then(|| (template.chars().filter(|c| c.is_alphabetic()).count(), Vec::new()));
+    };
+    let mut rest = text.strip_prefix(first)?;
+    let mut letters = first.chars().filter(|c| c.is_alphabetic()).count();
+    let mut values = Vec::new();
+    loop {
+        let (name, after) = pattern.split_once('}')?;
+        let (literal, next) = match after.split_once('{') {
+            Some((literal, next)) => (literal, Some(next)),
+            None => (after, None),
+        };
+        letters += literal.chars().filter(|c| c.is_alphabetic()).count();
+        let Some(next) = next else {
+            values.push((name, rest.strip_suffix(literal)?));
+            return Some((letters, values));
+        };
+        let at = rest.find(literal)?;
+        values.push((name, &rest[..at]));
+        rest = &rest[at + literal.len()..];
+        pattern = next;
+    }
+}
+
 /// Remplace chaque `{nom}` de `text` par la valeur de même nom.
 pub fn fill(text: &str, values: &[(&str, &dyn Display)]) -> String {
     let mut out = String::with_capacity(text.len() + 16);

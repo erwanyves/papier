@@ -104,7 +104,7 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 - SVG drawings (`.svg`, `.svgz`) become one page; text stored as text in the drawing is searchable without OCR.
 - Add pages to the open document from the “Actions” menu.
 - “Open the Windows Scan app” button: Microsoft's Scan app saves the file, which you then drag into Papier.
-- Scan from a flatbed or feeder with the WinRT API `Windows.Devices.Scanners`, with WIA Automation as a fallback.
+- Scan from a flatbed or feeder with the WinRT API `Windows.Devices.Scanners`, with WIA Automation as a fallback (when no WinRT scanner is found, or when the WinRT scan fails).
 - OCR in French, English or both: Tesseract when it is installed (detected and checked in Preferences), otherwise Windows OCR.
 - Re-reading of the text of Paperwork documents, of the displayed document or of the whole database: page-by-page progress, cancel without loss, and replacement only if the new text holds more alphanumeric characters.
 - Images too large for `OcrEngine.MaxImageDimension` are reduced in a temporary copy; the saved pages and the Paperwork originals stay intact.
@@ -179,9 +179,15 @@ The self-test uses only a temporary folder. It checks Windows recognition on a s
 
 - Local preferences, help, and initial sample documents that can be replaced.
 
+### Report a problem
+
+- “Report a problem” (? window, error messages, Scan window, and at the next start after a crash) shows a report with the version, the system, the last errors and, for a scanner, each step and the Windows error code.
+- Papier sends nothing by itself. Once you have read and edited the report, “Continue on GitHub” opens a prefilled issue in the browser (public, GitHub account needed); without an account, save the report to a file.
+- Document titles, tags, collections, file names and paths are replaced with `[…]` before they reach the log.
+
 ## Storage
 
-The data folder (`%LOCALAPPDATA%\Papier` on Windows, `~/Library/Application Support/Papier` on macOS, `~/.local/share/Papier` on Linux) holds `papier.db`, `pages\` (page images and imported originals), `preferences.json`, and `crash.log` if a panic occurs. The first launch creates three sample documents if there is no document.
+The data folder (`%LOCALAPPDATA%\Papier` on Windows, `~/Library/Application Support/Papier` on macOS, `~/.local/share/Papier` on Linux) holds `papier.db`, `pages\` (page images and imported originals), `preferences.json`, `errors.log` (the last errors, without the names of your documents) and `crash.log` if a panic occurs. The first launch creates three sample documents if there is no document.
 
 ## Known limitations
 

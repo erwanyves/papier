@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.33.0](https://github.com/erwanyves/papier/releases/tag/v0.33.0) – 2027-01-01
+
+Report a problem: when something fails, Papier prepares a report that you read again before opening it as an issue on GitHub or saving it to a file (? window, error messages, Scan window, and after a crash). Nothing is sent by itself, and the names of your documents and files are hidden. Scanners: the document feeder is offered, and all its pages are scanned; if the modern Windows method fails, Papier tries the older one; clearer messages when the scanner is busy or needs attention.
+
 ## [0.32.0](https://github.com/erwanyves/papier/releases/tag/v0.32.0) – 2027-01-01
 
 Document pages: each thumbnail now fills the whole width of its frame, and the frame takes the shape of the page (landscape pages no longer leave blank space). Very tall pages, such as receipts, show their top part.

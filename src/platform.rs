@@ -96,9 +96,9 @@ try {
   $manager = New-Object -ComObject WIA.DeviceManager
   $device = $null
   foreach ($info in $manager.DeviceInfos) { if ($info.DeviceID -eq $DeviceId) { $device = $info.Connect(); break } }
-  if ($null -eq $device) { throw 'Le scanner sélectionné est introuvable.' }
+  if ($null -eq $device) { throw 'PAPIER_NOT_FOUND' }
   Write-Output ('CONNEXION:' + $device.Properties['Name'].Value)
-  if ($Feeder -ne 0) { try { $device.Properties['Document Handling Select'].Value = $Feeder } catch { throw 'Ce scanner ne propose pas de chargeur de documents.' } }
+  if ($Feeder -ne 0) { try { $device.Properties['Document Handling Select'].Value = $Feeder } catch { throw 'PAPIER_NO_FEEDER' } }
   $format = '{B96B3CAB-0728-11D3-9D7B-0000F81EF32E}' # BMP, conversion en JPEG après acquisition
   # Le secours WIA conserve les valeurs du pilote : aucune propriété non vérifiée
   # n'est écrite avant l'acquisition.
@@ -109,6 +109,8 @@ try {
       Write-Output 'TRANSFERT'
       try { $image = $dialog.ShowTransfer($item, $format, $false) }
       catch {
+        # Chargeur vide après la dernière page : pas de fenêtre de Windows.
+        if ($i -gt 1) { throw }
         Write-Output ('TRANSFERT_DIALOGUE:' + $_.Exception.Message)
         try { $image = $item.Transfer($format) }
         catch {
@@ -152,8 +154,14 @@ try {
         .output()?;
     if !output.status.success() {
         let details = String::from_utf8_lossy(&output.stderr);
+        if details.contains("PAPIER_NOT_FOUND") {
+            bail!(crate::t!("The selected scanner is no longer connected. Refresh the list."));
+        }
+        if details.contains("PAPIER_NO_FEEDER") {
+            bail!(crate::t!("This scanner has no document feeder. Choose the flatbed."));
+        }
         if details.contains("0x80070005") {
-            bail!(crate::t!("The EPSON scanner is detected, but its WIA driver refuses the acquisition (0x80070005). Close the other scanning programs and try scanning from the Windows settings. If the problem persists, reinstall the EPSON V200 driver or use Epson Scan, then import the image into Papier."));
+            bail!(crate::t!("The scanner is detected, but its WIA driver refuses the acquisition (0x80070005). Close the other scanning programs and try scanning from the Windows settings. If the problem persists, reinstall the scanner's driver or use the manufacturer's software, then import the image into Papier."));
         }
         bail!(crate::t!(
             "The scan did not succeed: {details}\nWIA log: {log}",
@@ -1150,7 +1158,7 @@ pub fn ensure_osd() {
     }
     let result = download_osd();
     if let Err(error) = &result {
-        eprintln!("Téléchargement de osd.traineddata impossible : {error:#}");
+        crate::report::background("osd.traineddata download", &error);
     }
     *OSD_ERROR.write().unwrap_or_else(|e| e.into_inner()) = result.err().map(|error| format!("{error:#}"));
 }

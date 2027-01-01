@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-pub use papier::{amounts, dates, duplicates, retention, i18n, model, nas, office, ocr_reread, orientation, origins, pages, paperwork_import, paperwork_worker, pdf, print, platform, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
+pub use papier::{amounts, dates, duplicates, retention, i18n, model, nas, office, ocr_reread, orientation, origins, pages, paperwork_import, paperwork_worker, pdf, print, platform, report, scanner, query, reference, storage, store, thumbs, update, watch_import, words};
 mod ui;
 
 use anyhow::Context;
@@ -574,6 +574,10 @@ pub struct Papier {
     /// Dernier document créé ou complété par un scan pendant la session.
     pub last_scanned_doc: Option<String>,
     pub scanner_error: Option<String>,
+    /// Fenêtre « Signaler un problème ».
+    pub report: Option<report::Draft>,
+    /// Le message affiché en bas est une panne (et pas un simple refus).
+    pub toast_failure: bool,
     pub settings_modal: bool,
     pub help_modal: bool,
     pub export_modal: bool,
@@ -880,7 +884,7 @@ impl Papier {
             std::thread::spawn(move || {
                 if let Ok(store) = papier::store::Store::open(root) {
                     if let Err(error) = store.index_fingerprints() {
-                        eprintln!("empreintes : {error:#}");
+                        report::background("fingerprints", &error);
                     }
                 }
             });
@@ -998,6 +1002,8 @@ impl Papier {
             scan_append: false,
             last_scanned_doc: None,
             scanner_error: None,
+            report: None,
+            toast_failure: false,
             settings_modal: false,
             help_modal: false,
             export_modal: false,
@@ -1318,7 +1324,7 @@ impl Papier {
         let latest = match latest {
             Ok(latest) => latest,
             Err(error) => {
-                eprintln!("Dernière version de Tesseract : {error}");
+                report::background("latest Tesseract version", &error);
                 if manual {
                     self.notify(t!("Latest version of Tesseract unknown: {error}", error = error), true);
                 }
@@ -1682,7 +1688,7 @@ impl Papier {
             let pairs = papier::store::Store::open(root)
                 .and_then(|store| duplicates::similar_to_new(&store, &documents, &imported, &versions))
                 .unwrap_or_else(|error| {
-                    eprintln!("doublons à l'import : {error:#}");
+                    report::background("duplicates at import", &error);
                     Vec::new()
                 });
             if !pairs.is_empty() {
@@ -1788,7 +1794,7 @@ impl Papier {
                 self.originals.changed = changed;
             }
             Err(error) if manual => self.notify(error, true),
-            Err(error) => eprintln!("originaux : {error}"),
+            Err(error) => report::background("originals", &error),
         }
     }
 
@@ -2151,7 +2157,7 @@ impl Papier {
             return;
         }
         if let Err(error) = self.store.purge_trash(now) {
-            eprintln!("corbeille : {error:#}");
+            report::background("trash", &error);
         }
         self.trash = self.store.trashed().unwrap_or_default();
     }
@@ -2494,7 +2500,7 @@ impl Papier {
                         found
                     }
                     Err(error) => {
-                        eprintln!("Repérage des mots impossible : {error:#}");
+                        report::background("word positions", &error);
                         Vec::new()
                     }
                 };
@@ -3260,7 +3266,7 @@ impl Papier {
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    eprintln!("Contrôle des mises à jour : {error:#}");
+                    report::background("update check", &error);
                     if manual {
                         let _ = tx.send(Event::UpdateChecked(Err(format!("{error:#}"))));
                     }
@@ -3335,7 +3341,43 @@ impl Papier {
         if error && self.read_only.is_some() && message.contains("readonly") {
             message = t!("Read-only: this change is not saved.").into();
         }
+        self.toast_failure = error && {
+            let private = self
+                .documents
+                .iter()
+                .flat_map(|doc| [doc.title.as_str(), doc.expense.issuer.as_str()])
+                .chain(self.tags.iter().map(|tag| tag.name.as_str()))
+                .chain(self.collections.iter().map(|collection| collection.name.as_str()));
+            report::displayed(&message, private)
+        };
         self.toast = Some((message, error, std::time::Instant::now()));
+    }
+
+    /// Échec d'une numérisation : gardé dans le journal avec ses étapes.
+    fn scan_error(&mut self, error: String) {
+        report::scan_failed(&error);
+        self.scanner_error = Some(error.clone());
+        self.toast = Some((error, true, std::time::Instant::now()));
+        self.toast_failure = true;
+    }
+
+    /// Ouvre « Signaler un problème » (les autres fenêtres se ferment).
+    pub fn open_report(&mut self, after_crash: bool) {
+        self.help_modal = false;
+        self.scan_modal = false;
+        self.settings_modal = false;
+        self.toast = None;
+        self.report = Some(report::Draft::new(after_crash));
+    }
+
+    /// Une fois le scanner ouvert, ses sources (vitre, chargeur) sont connues.
+    fn refresh_scan_sources(&mut self) {
+        for device in &mut self.scanners {
+            if let Some((flatbed, feeder)) = scanner::known_sources(&device.id) {
+                (device.flatbed, device.feeder) = (flatbed, feeder);
+            }
+        }
+        self.match_scan_source();
     }
 
     /// Lecture seule : refuse une action qui ajouterait des pages ou du texte.
@@ -3492,7 +3534,7 @@ impl Papier {
                     Ok((duplicates, changed))
                 })
                 .unwrap_or_else(|error| {
-                    eprintln!("doublons : {error:#}");
+                    report::background("duplicates", &error);
                     (Vec::new(), Vec::new())
                 });
             let _ = tx.send(Event::DuplicatesChecked { files: paths, append, duplicates, changed });
@@ -4267,6 +4309,11 @@ impl Papier {
         if self.selected_scanner >= self.scanners.len() {
             self.selected_scanner = 0;
         }
+        self.match_scan_source();
+    }
+
+    /// Une source que le scanner n'a pas est remplacée par l'autre.
+    pub fn match_scan_source(&mut self) {
         if let Some(device) = self.scanners.get(self.selected_scanner) {
             if !device.feeder && self.scan_source == ScanSource::Feeder {
                 self.scan_source = ScanSource::Flatbed;
@@ -4287,7 +4334,7 @@ impl Papier {
         let tx = self.events_tx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(Event::Scanners(
-                scanner::discover().map_err(|e| e.to_string()),
+                scanner::discover().map_err(|e| format!("{e:#}")),
             ));
         });
     }
@@ -4300,6 +4347,8 @@ impl Papier {
             return;
         };
         self.remember_scanner();
+        report::scan_started();
+        self.scanner_error = None;
         self.work = Work::Scanning(device.name.clone());
         let tx = self.events_tx.clone();
         let root = self.store.root.clone();
@@ -4309,7 +4358,7 @@ impl Papier {
             if let Some(document) = self.selected_doc().map(|d| d.id.clone()) {
                 std::thread::spawn(move || {
                     let result = pages::scan_pages(&root, &document, &device, source, language)
-                        .map_err(|e| e.to_string());
+                        .map_err(|e| format!("{e:#}"));
                     let _ = tx.send(Event::ScannedPages { document, result });
                 });
                 return;
@@ -4317,7 +4366,7 @@ impl Papier {
         }
         std::thread::spawn(move || {
             let _ = tx.send(Event::Scanned(
-                pages::create_scanned(&root, &device, source, language).map_err(|e| e.to_string()),
+                pages::create_scanned(&root, &device, source, language).map_err(|e| format!("{e:#}")),
             ));
         });
     }
@@ -4326,7 +4375,7 @@ impl Papier {
         if let Some(path) = self.selected_doc().and_then(|doc| doc.source_pdf.as_ref()) {
             let path = self.store.root.join("pages").join(path);
             if let Err(error) = open::that_detached(&path) {
-                eprintln!("Ouverture du PDF impossible : {error}");
+                report::background("PDF opening", &error);
             }
         }
     }
@@ -4851,6 +4900,7 @@ impl Papier {
                 }
                 Event::Scanned(result) => {
                     self.work = Work::Idle;
+                    self.refresh_scan_sources();
                     match result {
                         Ok(doc) => {
                             println!("SCAN_RÉUSSI : {} page(s)", doc.pages.len());
@@ -4868,9 +4918,7 @@ impl Papier {
                             }
                         }
                         Err(e) => {
-                            eprintln!("ÉCHEC NUMÉRISATION : {}", e);
-                            self.scanner_error = Some(e.clone());
-                            self.notify(e, true);
+                            self.scan_error(e);
                             if std::env::args().any(|arg| arg == "--scan-test") {
                                 std::process::exit(2);
                             }
@@ -4879,6 +4927,7 @@ impl Papier {
                 }
                 Event::ScannedPages { document, result } => {
                     self.work = Work::Idle;
+                    self.refresh_scan_sources();
                     match result {
                         Ok(pages) => {
                             let count = pages.len();
@@ -4909,9 +4958,7 @@ impl Papier {
                             }
                         }
                         Err(e) => {
-                            eprintln!("ÉCHEC NUMÉRISATION : {}", e);
-                            self.scanner_error = Some(e.clone());
-                            self.notify(e, true);
+                            self.scan_error(e);
                         }
                     }
                 }
@@ -4933,6 +4980,7 @@ impl Papier {
                                 eprintln!("ÉCHEC: {}", e);
                                 std::process::exit(2);
                             }
+                            report::scan_failed(&e);
                             self.scanner_error = Some(e)
                         }
                     }
@@ -5137,7 +5185,7 @@ impl eframe::App for Papier {
             self.open_print();
         }
         if let Some((_, _, when)) = &self.toast {
-            if when.elapsed().as_secs() > 6 {
+            if when.elapsed().as_secs() > if self.toast_failure { 15 } else { 6 } {
                 self.toast = None;
             }
         }
@@ -5250,8 +5298,8 @@ fn real_scan_test() -> eframe::Result {
         let devices = scanner::discover()?;
         let device = devices
             .iter()
-            .find(|device| device.name.to_ascii_lowercase().contains("epson"))
-            .context("Scanner EPSON non détecté")?;
+            .next()
+            .context("Aucun scanner détecté")?;
         eprintln!("TEST RÉEL: acquisition depuis {}", device.name);
         let document = pages::create_scanned(
             &root,
@@ -5342,8 +5390,25 @@ fn panic_log_path() -> PathBuf {
         .join("crash.log")
 }
 
+/// « src/main.rs:12 » ou « egui-0.32.3/src/ui.rs:8 » : sans le dossier du PC
+/// qui a compilé Papier.
+fn place_in_source(file: &str, line: u32) -> String {
+    let parts: Vec<&str> = file.split(['/', '\\']).collect();
+    let from = parts.iter().rposition(|part| *part == "src").unwrap_or(parts.len().saturating_sub(1));
+    let from = if from > 0 && parts.iter().any(|part| *part == "registry") { from - 1 } else { from };
+    format!("{}:{line}", parts[from..].join("/"))
+}
+
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|text| text.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        let place = info.location().map(|at| place_in_source(at.file(), at.line())).unwrap_or_default();
+        report::crashed(&message, &place);
         let path = panic_log_path();
         let Some(folder) = path.parent() else { return };
         if std::fs::create_dir_all(folder).is_err() {
@@ -5510,11 +5575,15 @@ fn main() -> eframe::Result {
         run_and_return: true,
         ..Default::default()
     };
-    eframe::run_native(
+    let crashed = !automatic && report::opened();
+    let outcome = eframe::run_native(
         "Papier",
         options,
         Box::new(move |cc| {
             let mut app = Papier::new(cc, screenshot.clone(), read_only.clone());
+            if crashed {
+                app.open_report(true);
+            }
             match &recovery {
                 Some(Ok(message)) => app.notify(message.clone(), false),
                 Some(Err(error)) => {
@@ -5543,7 +5612,27 @@ fn main() -> eframe::Result {
             }
             Ok(Box::new(app))
         }),
-    )
+    );
+    if let Err(error) = &outcome {
+        // Sans fenêtre (carte graphique, pilote…), Papier se fermait sans rien dire.
+        report::background("window", error);
+        if !automatic {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Papier")
+                .set_description(t!(
+                    "Papier could not open its window: {error}\n\nThe details are in {file}. You can report the problem on {page}",
+                    error = error,
+                    file = report::log_path().display(),
+                    page = report::ISSUES_PAGE
+                ))
+                .show();
+        }
+    }
+    if !automatic {
+        report::closed();
+    }
+    outcome
 }
 
 

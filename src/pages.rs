@@ -604,7 +604,7 @@ fn remember_origin(
         return;
     }
     if let Err(error) = store.record_origin(&document.id, path, &kept, &pages, stat) {
-        eprintln!("emplacement d'origine : {error:#}");
+        crate::report::background("original location", &error);
     }
 }
 
@@ -771,7 +771,7 @@ pub fn create_scanned(
     ocr_language: crate::model::OcrLanguage,
 ) -> Result<crate::model::Document> {
     let mut doc = crate::model::Document::new(crate::t!(
-        "EPSON scan of {date}",
+        "Scan of {date}",
         date = crate::model::short_date(chrono::Local::now())
     ));
     doc.pages = scan_pages(root, &doc.id, device, source, ocr_language)?;

@@ -5179,11 +5179,11 @@ de: WIA-Scanner konnten nicht abgefragt werden: {error}
 es: No se pudo consultar los escáneres WIA: {error}
 it: Impossibile interrogare gli scanner WIA: {error}
 
-en: The EPSON scanner is detected, but its WIA driver refuses the acquisition (0x80070005). Close the other scanning programs and try scanning from the Windows settings. If the problem persists, reinstall the EPSON V200 driver or use Epson Scan, then import the image into Papier.
-fr: Le scanner EPSON est détecté, mais son pilote WIA refuse l'acquisition (0x80070005). Fermez les autres logiciels de numérisation et essayez de numériser depuis les paramètres Windows. Si le problème persiste, réinstallez le pilote EPSON V200 ou utilisez Epson Scan puis importez l'image dans Papier.
-de: Der EPSON-Scanner wird erkannt, aber sein WIA-Treiber verweigert die Erfassung (0x80070005). Schließen Sie andere Scanprogramme und versuchen Sie, über die Windows-Einstellungen zu scannen. Besteht das Problem weiter, installieren Sie den EPSON-V200-Treiber neu oder verwenden Sie Epson Scan und importieren Sie das Bild dann in Papier.
-es: Se detecta el escáner EPSON, pero su controlador WIA rechaza la adquisición (0x80070005). Cierre los demás programas de escaneo e intente escanear desde la configuración de Windows. Si el problema persiste, reinstale el controlador EPSON V200 o use Epson Scan y luego importe la imagen en Papier.
-it: Lo scanner EPSON è rilevato, ma il suo driver WIA rifiuta l'acquisizione (0x80070005). Chiudi gli altri programmi di scansione e prova a scansionare dalle impostazioni di Windows. Se il problema persiste, reinstalla il driver EPSON V200 o usa Epson Scan, poi importa l'immagine in Papier.
+en: The scanner is detected, but its WIA driver refuses the acquisition (0x80070005). Close the other scanning programs and try scanning from the Windows settings. If the problem persists, reinstall the scanner's driver or use the manufacturer's software, then import the image into Papier.
+fr: Le scanner est détecté, mais son pilote WIA refuse l'acquisition (0x80070005). Fermez les autres logiciels de numérisation et essayez de numériser depuis les paramètres Windows. Si le problème persiste, réinstallez le pilote du scanner ou utilisez le logiciel du fabricant, puis importez l'image dans Papier.
+de: Der Scanner wird erkannt, aber sein WIA-Treiber verweigert die Erfassung (0x80070005). Schließen Sie andere Scanprogramme und versuchen Sie, über die Windows-Einstellungen zu scannen. Besteht das Problem weiter, installieren Sie den Scannertreiber neu oder verwenden Sie die Software des Herstellers und importieren Sie das Bild dann in Papier.
+es: Se detecta el escáner, pero su controlador WIA rechaza la adquisición (0x80070005). Cierre los demás programas de escaneo e intente escanear desde la configuración de Windows. Si el problema persiste, reinstale el controlador del escáner o use el programa del fabricante y luego importe la imagen en Papier.
+it: Lo scanner è rilevato, ma il suo driver WIA rifiuta l'acquisizione (0x80070005). Chiudi gli altri programmi di scansione e prova a scansionare dalle impostazioni di Windows. Se il problema persiste, reinstalla il driver dello scanner o usa il programma del produttore, poi importa l'immagine in Papier.
 
 en: The scan did not succeed: {details}\nWIA log: {log}
 fr: La numérisation n'a pas abouti : {details}\nJournal WIA : {log}
@@ -5421,11 +5421,11 @@ de: Importiertes Dokument
 es: Documento importado
 it: Documento importato
 
-en: EPSON scan of {date}
-fr: Scan EPSON du {date}
-de: EPSON-Scan vom {date}
-es: Escaneo EPSON del {date}
-it: Scansione EPSON del {date}
+en: Scan of {date}
+fr: Scan du {date}
+de: Scan vom {date}
+es: Escaneo del {date}
+it: Scansione del {date}
 
 # src/office.rs
 
@@ -7857,3 +7857,155 @@ fr: N’afficher que les documents de cette collection
 de: Nur die Dokumente dieser Sammlung anzeigen
 es: Mostrar solo los documentos de esta colección
 it: Mostra solo i documenti di questa raccolta
+
+# src/report.rs, src/ui.rs, src/scanner.rs, src/platform.rs, src/main.rs (0.33.0, signaler un problème)
+
+en: The selected scanner is no longer connected. Refresh the list.
+fr: Le scanner choisi n'est plus connecté. Actualisez la liste.
+de: Der ausgewählte Scanner ist nicht mehr verbunden. Aktualisieren Sie die Liste.
+es: El escáner elegido ya no está conectado. Actualice la lista.
+it: Lo scanner scelto non è più collegato. Aggiorna l'elenco.
+
+en: This scanner has no document feeder. Choose the flatbed.
+fr: Ce scanner n'a pas de chargeur de documents. Choisissez la vitre.
+de: Dieser Scanner hat keinen Dokumenteneinzug. Wählen Sie das Flachbett.
+es: Este escáner no tiene alimentador de documentos. Elija el cristal.
+it: Questo scanner non ha un alimentatore di documenti. Scegli il piano.
+
+en: The scanner needs attention: check the paper, the feeder and the cover, then try again ({code}).
+fr: Le scanner demande une intervention : vérifiez le papier, le chargeur et le capot, puis réessayez ({code}).
+de: Der Scanner braucht Ihre Hilfe: Prüfen Sie Papier, Einzug und Abdeckung und versuchen Sie es erneut ({code}).
+es: El escáner necesita atención: compruebe el papel, el alimentador y la tapa, y vuelva a intentarlo ({code}).
+it: Lo scanner richiede un intervento: controlla la carta, l'alimentatore e il coperchio, poi riprova ({code}).
+
+en: (Report shortened. The full text has been copied: paste it here.)
+fr: (Rapport raccourci. Le texte complet a été copié : collez-le ici.)
+de: (Bericht gekürzt. Der vollständige Text wurde kopiert: Fügen Sie ihn hier ein.)
+es: (Informe acortado. El texto completo se ha copiado: péguelo aquí.)
+it: (Rapporto abbreviato. Il testo completo è stato copiato: incollalo qui.)
+
+en: Papier could not open its window: {error}\n\nThe details are in {file}. You can report the problem on {page}
+fr: Papier n'a pas pu ouvrir sa fenêtre : {error}\n\nLes détails sont dans {file}. Vous pouvez signaler le problème sur {page}
+de: Papier konnte sein Fenster nicht öffnen: {error}\n\nDie Details stehen in {file}. Sie können das Problem hier melden: {page}
+es: Papier no pudo abrir su ventana: {error}\n\nLos detalles están en {file}. Puede informar del problema en {page}
+it: Papier non è riuscito ad aprire la finestra: {error}\n\nI dettagli sono in {file}. Puoi segnalare il problema su {page}
+
+en: Report this problem…
+fr: Signaler ce problème…
+de: Dieses Problem melden…
+es: Informar de este problema…
+it: Segnala questo problema…
+
+en: My scanner is not in the list: report it…
+fr: Mon scanner n'est pas dans la liste : le signaler…
+de: Mein Scanner steht nicht in der Liste: melden…
+es: Mi escáner no está en la lista: informar…
+it: Il mio scanner non è nell'elenco: segnalalo…
+
+en: Report a problem…
+fr: Signaler un problème…
+de: Problem melden…
+es: Informar de un problema…
+it: Segnala un problema…
+
+en: Report…
+fr: Signaler…
+de: Melden…
+es: Informar…
+it: Segnala…
+
+en: Report a problem
+fr: Signaler un problème
+de: Problem melden
+es: Informar de un problema
+it: Segnala un problema
+
+en: Papier closed unexpectedly last time. This report can help fix the problem.
+fr: Papier s'est fermé de façon inattendue la dernière fois. Ce rapport peut aider à corriger le problème.
+de: Papier wurde beim letzten Mal unerwartet beendet. Dieser Bericht kann helfen, das Problem zu beheben.
+es: Papier se cerró de forma inesperada la última vez. Este informe puede ayudar a corregir el problema.
+it: L'ultima volta Papier si è chiuso in modo imprevisto. Questo rapporto può aiutare a correggere il problema.
+
+en: Papier sends nothing by itself. The names of your documents, files and folders are replaced with […], but read the report again and delete anything you want to keep to yourself.
+fr: Papier n'envoie rien de lui-même. Les noms de vos documents, fichiers et dossiers sont remplacés par […], mais relisez le rapport et effacez ce que vous voulez garder pour vous.
+de: Papier sendet nichts von selbst. Die Namen Ihrer Dokumente, Dateien und Ordner werden durch […] ersetzt; lesen Sie den Bericht trotzdem durch und löschen Sie, was Sie für sich behalten möchten.
+es: Papier no envía nada por sí solo. Los nombres de sus documentos, archivos y carpetas se sustituyen por […], pero relea el informe y borre lo que quiera guardar para usted.
+it: Papier non invia nulla da solo. I nomi di documenti, file e cartelle sono sostituiti da […], ma rileggi il rapporto e cancella ciò che vuoi tenere per te.
+
+en: WHAT WERE YOU DOING?
+fr: QUE FAISIEZ-VOUS ?
+de: WAS HABEN SIE GERADE GETAN?
+es: ¿QUÉ ESTABA HACIENDO?
+it: CHE COSA STAVI FACENDO?
+
+en: For example: I was scanning two pages with the feeder.
+fr: Par exemple : je numérisais deux pages avec le chargeur.
+de: Zum Beispiel: Ich habe zwei Seiten mit dem Einzug gescannt.
+es: Por ejemplo: estaba escaneando dos páginas con el alimentador.
+it: Per esempio: stavo scansionando due pagine con l'alimentatore.
+
+en: TECHNICAL REPORT
+fr: RAPPORT TECHNIQUE
+de: TECHNISCHER BERICHT
+es: INFORME TÉCNICO
+it: RAPPORTO TECNICO
+
+en: On GitHub, the report is public: anyone can read it. You need a GitHub account, and nothing is published until you confirm on the GitHub page.
+fr: Sur GitHub, le rapport est public : tout le monde peut le lire. Il faut un compte GitHub, et rien n'est publié tant que vous n'avez pas validé sur la page GitHub.
+de: Auf GitHub ist der Bericht öffentlich: Jeder kann ihn lesen. Sie brauchen ein GitHub-Konto, und nichts wird veröffentlicht, bevor Sie es auf der GitHub-Seite bestätigen.
+es: En GitHub, el informe es público: cualquiera puede leerlo. Necesita una cuenta de GitHub y no se publica nada hasta que lo confirme en la página de GitHub.
+it: Su GitHub il rapporto è pubblico: chiunque può leggerlo. Serve un account GitHub e nulla viene pubblicato finché non confermi nella pagina GitHub.
+
+en: Without an account, save the report to a file.
+fr: Sans compte, enregistrez le rapport dans un fichier.
+de: Ohne Konto speichern Sie den Bericht in einer Datei.
+es: Sin cuenta, guarde el informe en un archivo.
+it: Senza account, salva il rapporto in un file.
+
+en: Continue on GitHub
+fr: Continuer sur GitHub
+de: Weiter auf GitHub
+es: Continuar en GitHub
+it: Continua su GitHub
+
+en: Save to a file…
+fr: Enregistrer dans un fichier…
+de: In Datei speichern…
+es: Guardar en un archivo…
+it: Salva in un file…
+
+en: Copy
+fr: Copier
+de: Kopieren
+es: Copiar
+it: Copia
+
+en: The GitHub page is open in your browser: read the report again, then confirm there.
+fr: La page GitHub est ouverte dans votre navigateur : relisez le rapport, puis validez là-bas.
+de: Die GitHub-Seite ist in Ihrem Browser geöffnet: Lesen Sie den Bericht noch einmal und bestätigen Sie dort.
+es: La página de GitHub está abierta en su navegador: relea el informe y confirme allí.
+it: La pagina GitHub è aperta nel browser: rileggi il rapporto, poi conferma lì.
+
+en: The report is too long for the GitHub page: it has been copied, paste it there.
+fr: Le rapport est trop long pour la page GitHub : il a été copié, collez-le là-bas.
+de: Der Bericht ist zu lang für die GitHub-Seite: Er wurde kopiert, fügen Sie ihn dort ein.
+es: El informe es demasiado largo para la página de GitHub: se ha copiado, péguelo allí.
+it: Il rapporto è troppo lungo per la pagina GitHub: è stato copiato, incollalo lì.
+
+en: Report copied.
+fr: Rapport copié.
+de: Bericht kopiert.
+es: Informe copiado.
+it: Rapporto copiato.
+
+en: Report saved.
+fr: Rapport enregistré.
+de: Bericht gespeichert.
+es: Informe guardado.
+it: Rapporto salvato.
+
+en: Could not save: {error}
+fr: Impossible d'enregistrer : {error}
+de: Speichern nicht möglich: {error}
+es: No se pudo guardar: {error}
+it: Impossibile salvare: {error}

@@ -645,6 +645,7 @@ pub fn draw(app: &mut Papier, ctx: &egui::Context) {
     amount_review_window(app, ctx);
     amount_editor_window(app, ctx);
     storage_progress_window(app, ctx);
+    report_window(app, ctx);
     closing_window(app, ctx);
     drop_overlay(app, ctx);
     toast(app, ctx);
@@ -4300,6 +4301,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     }
     if app.scan_modal {
         let mut open = true;
+        let mut report = false;
         dialog(ctx, t!("Scan a document"), &mut open, |ui| {
             ui.set_min_width(500.0);
             muted(
@@ -4327,6 +4329,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
                         }
                     });
                 if app.selected_scanner != previous_scanner {
+                    app.match_scan_source();
                     app.remember_scanner();
                 }
             }
@@ -4392,6 +4395,17 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             if let Some(error) = app.scanner_error.clone() {
                 space(ui, 14.0);
                 ui.colored_label(colors::primary_dark(), error);
+                space(ui, 4.0);
+                if subtle(ui, t!("Report this problem…")).clicked() {
+                    report = true;
+                }
+            } else if app.scanners.is_empty() && !app.scanner_checking {
+                space(ui, 10.0);
+                if subtle(ui, t!("My scanner is not in the list: report it…")).clicked() {
+                    // Les étapes de la détection vont dans le rapport.
+                    crate::report::scan_failed("No scanner detected");
+                    report = true;
+                }
             }
             space(ui, 16.0);
             if outline(ui, t!("Open the Windows Scan app")).clicked() {
@@ -4416,6 +4430,9 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
         });
         if !open {
             app.scan_modal = false;
+        }
+        if report {
+            app.open_report(false);
         }
     }
     if app.export_modal {
@@ -4755,6 +4772,7 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
     }
     if app.help_modal {
         let mut open = true;
+        let mut report = false;
         dialog(ctx, t!("Welcome to Papier"), &mut open, |ui| {
             heading(ui, t!("Your papers, neatly filed."), 20.0);
             space(ui, 18.0);
@@ -4784,11 +4802,18 @@ fn modals(app: &mut Papier, ctx: &egui::Context) {
             line(ui);
             space(ui, 12.0);
             muted(ui, t!("Your documents are saved on this computer. A reference copy on a NAS or an external drive can be synchronized and shared between two PCs (Preferences)."));
+            space(ui, 14.0);
+            if outline(ui, t!("Report a problem…")).clicked() {
+                report = true;
+            }
             space(ui, 18.0);
             version_history(ui);
         });
         if !open {
             app.help_modal = false;
+        }
+        if report {
+            app.open_report(false);
         }
     }
     if app.collection_target.is_some() {
@@ -6200,10 +6225,83 @@ fn toast(app: &mut Papier, ctx: &egui::Context) {
                                 ui.spinner();
                             }
                             label(ui, message, 12.5, Color32::WHITE);
+                            if error && app.toast_failure && app.report.is_none() {
+                                let text = egui::RichText::new(t!("Report…")).size(12.5).color(Color32::WHITE).underline();
+                                if ui.add(egui::Button::new(text).fill(Color32::TRANSPARENT)).clicked() {
+                                    app.open_report(false);
+                                }
+                            }
                         });
                     });
             });
     }
+}
+
+/// « Signaler un problème » : l'utilisateur relit le rapport, puis ouvre une
+/// issue GitHub préremplie ou l'enregistre. Papier n'envoie rien lui-même.
+fn report_window(app: &mut Papier, ctx: &egui::Context) {
+    let Some(mut draft) = app.report.clone() else { return };
+    let mut open = true;
+    let (mut publish, mut save, mut copy) = (false, false, false);
+    dialog_sized(ctx, t!("Report a problem"), &mut open, 640.0, |ui| {
+        if draft.after_crash {
+            label(ui, t!("Papier closed unexpectedly last time. This report can help fix the problem."), 13.0, colors::text());
+            space(ui, 10.0);
+        }
+        muted(ui, t!("Papier sends nothing by itself. The names of your documents, files and folders are replaced with […], but read the report again and delete anything you want to keep to yourself."));
+        space(ui, 16.0);
+        label(ui, t!("WHAT WERE YOU DOING?"), 10.0, colors::muted());
+        space(ui, 6.0);
+        ui.add(
+            egui::TextEdit::multiline(&mut draft.note)
+                .hint_text(t!("For example: I was scanning two pages with the feeder."))
+                .desired_rows(3)
+                .desired_width(f32::INFINITY),
+        );
+        space(ui, 14.0);
+        label(ui, t!("TECHNICAL REPORT"), 10.0, colors::muted());
+        space(ui, 6.0);
+        egui::ScrollArea::vertical().id_salt("rapport").max_height(230.0).show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut draft.details)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_rows(10)
+                    .desired_width(f32::INFINITY),
+            );
+        });
+        space(ui, 14.0);
+        label(ui, t!("On GitHub, the report is public: anyone can read it. You need a GitHub account, and nothing is published until you confirm on the GitHub page."), 12.0, colors::warning());
+        space(ui, 8.0);
+        muted(ui, t!("Without an account, save the report to a file."));
+    }, |ui| {
+        publish = primary(ui, t!("Continue on GitHub"), true).clicked();
+        save = outline(ui, t!("Save to a file…")).clicked();
+        copy = outline(ui, t!("Copy")).clicked();
+    });
+    if publish {
+        let (url, whole) = draft.issue_url();
+        if !whole {
+            ctx.copy_text(draft.text());
+        }
+        match open::that_detached(&url) {
+            Ok(()) if whole => app.notify(t!("The GitHub page is open in your browser: read the report again, then confirm there."), false),
+            Ok(()) => app.notify(t!("The report is too long for the GitHub page: it has been copied, paste it there."), false),
+            Err(error) => app.notify(t!("Could not open the browser: {error}", error = error), true),
+        }
+    }
+    if copy {
+        ctx.copy_text(draft.text());
+        app.notify(t!("Report copied."), false);
+    }
+    if save {
+        if let Some(path) = rfd::FileDialog::new().set_file_name("papier-report.txt").add_filter("Text", &["txt"]).save_file() {
+            match std::fs::write(&path, draft.text()) {
+                Ok(()) => app.notify(t!("Report saved."), false),
+                Err(error) => app.notify(t!("Could not save: {error}", error = error), true),
+            }
+        }
+    }
+    app.report = open.then_some(draft);
 }
 
 #[cfg(test)]
@@ -9635,7 +9733,7 @@ fn reveal_in_folder(path: &std::path::Path) {
     }
     if let Some(folder) = path.parent() {
         if let Err(error) = open::that_detached(folder) {
-            eprintln!("Ouverture du dossier impossible : {error}");
+            crate::report::background("folder opening", &error);
         }
     }
 }

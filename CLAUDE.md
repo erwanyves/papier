@@ -27,6 +27,15 @@ Ne pas traduire : les messages de diagnostic (`eprintln!`, `--self-test`, `--sca
 
 Les tests unitaires tournent toujours en français (langue par défaut sous `cfg(test)`), car beaucoup vérifient des textes français.
 
+## Journal des erreurs et rapport (`src/report.rs`)
+
+Le rapport peut devenir une issue GitHub publique : aucune donnée d'un document (titre, nom de fichier, texte) ne doit entrer dans `errors.log`.
+
+- Erreur affichée : `app.notify(…, true)` la note déjà.
+- Erreur d'arrière-plan : `report::background("quoi, en anglais", &error)`, pas `eprintln!`.
+- Étape du scanner : `report::scan_step("texte technique en anglais")`.
+- Dans un `t!`, une valeur qui vient de l'utilisateur ne s'appelle jamais `{error}`, `{details}`, `{detail}`, `{log}`, `{reason}`, `{message}`, `{step}`, `{code}` ni `{version}` : ces noms-là sont gardés, tous les autres sont masqués.
+
 ## Historique des versions (fenêtre « ? »)
 
 `historique.txt`, une ligne par version, la plus récente en tête, champs séparés par des tabulations :
