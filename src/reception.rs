@@ -6,7 +6,11 @@
 //! Papier l'importe (un envoi = un document), puis range ce dossier dans la
 //! `_corbeille` du NAS. L'identifiant est noté dans la base : un envoi déjà
 //! importé n'est jamais importé deux fois, même si le rangement a échoué.
-use crate::model::{Document, OcrLanguage};
+//!
+//! Un manifeste au format 2 n'apporte pas de document : il ajoute ou retire des
+//! étiquettes sur un document déjà dans la base. Papier 0.35.0 l'ignore et le
+//! laisse en attente.
+use crate::model::{Document, OcrLanguage, Tag, PALETTE};
 use crate::pages::{ImportProgress, ImportReport};
 use crate::store::Store;
 use crate::t;
@@ -22,7 +26,18 @@ struct Manifest {
     format: u32,
     #[serde(default)]
     titre: String,
+    #[serde(default)]
     fichiers: Vec<ManifestFile>,
+    /// Étiquettes choisies pour le nouveau document.
+    #[serde(default)]
+    etiquettes: Vec<String>,
+    /// Format 2 : identifiant du document à modifier.
+    #[serde(default)]
+    document: String,
+    #[serde(default)]
+    ajouter: Vec<String>,
+    #[serde(default)]
+    retirer: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -38,6 +53,16 @@ pub struct Send {
     pub folder: PathBuf,
     pub title: String,
     files: Vec<ManifestFile>,
+    tags: Vec<String>,
+    change: Option<TagChange>,
+}
+
+/// Étiquettes à ajouter ou à retirer sur le document `document`.
+#[derive(Clone, Debug, PartialEq)]
+struct TagChange {
+    document: String,
+    add: Vec<String>,
+    remove: Vec<String>,
 }
 
 impl Send {
@@ -57,9 +82,29 @@ fn acceptable(name: &str) -> bool {
             .is_some_and(|e| crate::office::ALL_IMPORT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// Noms d'étiquettes utilisables, sans espaces autour.
+fn tag_names(names: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty() && name.chars().count() <= 100 && !name.chars().any(char::is_control))
+        .collect()
+}
+
 fn read_send(folder: &Path) -> Option<Send> {
     let text = std::fs::read_to_string(folder.join(MANIFEST)).ok()?;
     let manifest: Manifest = serde_json::from_str(&text).ok()?;
+    let title = manifest.titre.trim().to_string();
+    if manifest.format == 2 {
+        let change = TagChange { document: manifest.document, add: tag_names(&manifest.ajouter), remove: tag_names(&manifest.retirer) };
+        return (!change.document.is_empty()).then(|| Send {
+            folder: folder.to_path_buf(),
+            title,
+            files: Vec::new(),
+            tags: Vec::new(),
+            change: Some(change),
+        });
+    }
     if manifest.format != 1 || manifest.fichiers.is_empty() || !manifest.fichiers.iter().all(|f| acceptable(&f.nom)) {
         return None;
     }
@@ -67,7 +112,13 @@ fn read_send(folder: &Path) -> Option<Send> {
         .fichiers
         .iter()
         .all(|f| std::fs::metadata(folder.join(&f.nom)).is_ok_and(|m| m.is_file() && m.len() == f.taille));
-    complete.then(|| Send { folder: folder.to_path_buf(), title: manifest.titre.trim().to_string(), files: manifest.fichiers })
+    complete.then(|| Send {
+        folder: folder.to_path_buf(),
+        title,
+        files: manifest.fichiers,
+        tags: tag_names(&manifest.etiquettes),
+        change: None,
+    })
 }
 
 /// Envois complets qui attendent à côté de la copie `reference`, dans l'ordre
@@ -91,6 +142,59 @@ pub struct Outcome {
     pub known: Vec<String>,
     /// Envois impossibles à importer, laissés sur le NAS.
     pub failed: Vec<(Send, String)>,
+    pub tagged: Vec<Tagged>,
+    /// Étiquettes demandées pour un document qui n'est plus dans la base (son titre).
+    pub missing: Vec<String>,
+}
+
+/// Étiquettes changées sur un document déjà dans la base.
+pub struct Tagged {
+    pub document: String,
+    pub added: Vec<Tag>,
+    pub removed: Vec<Tag>,
+}
+
+/// Étiquette qui porte ce nom, aux majuscules, accents et signes près.
+fn find_tag(tags: &[Tag], name: &str) -> Option<Tag> {
+    let key = crate::query::tag_key(name);
+    tags.iter()
+        .find(|tag| tag.name.to_lowercase() == name.to_lowercase())
+        .or_else(|| tags.iter().find(|tag| !key.is_empty() && crate::query::tag_key(&tag.name) == key))
+        .cloned()
+}
+
+/// Étiquettes de ces noms, créées si besoin.
+fn find_or_create(store: &Store, names: &[String]) -> Result<Vec<Tag>> {
+    let mut found: Vec<Tag> = Vec::new();
+    for name in names {
+        let tags = store.all_tags()?;
+        let tag = match find_tag(&tags, name) {
+            Some(tag) => tag,
+            None => store.create_tag(name, PALETTE[tags.len() % PALETTE.len()])?,
+        };
+        if found.iter().all(|other| other.id != tag.id) {
+            found.push(tag);
+        }
+    }
+    Ok(found)
+}
+
+/// Applique `change`, ou renvoie `None` si le document n'existe plus.
+fn change_tags(store: &Store, change: &TagChange) -> Result<Option<Tagged>> {
+    if !store.has_document(&change.document)? {
+        return Ok(None);
+    }
+    let document = std::slice::from_ref(&change.document);
+    let tags = store.all_tags()?;
+    let mut removed: Vec<Tag> = change.remove.iter().filter_map(|name| find_tag(&tags, name)).collect();
+    let added = find_or_create(store, &change.add)?;
+    removed.retain(|tag| added.iter().all(|other| other.id != tag.id));
+    for (list, on) in [(&removed, false), (&added, true)] {
+        for tag in list {
+            store.set_tag_on_documents(tag, document, on)?;
+        }
+    }
+    Ok(Some(Tagged { document: change.document.clone(), added, removed }))
 }
 
 /// Importe les envois dans la base `root`. Un envoi en échec ou annulé reste
@@ -103,9 +207,20 @@ pub fn import(
 ) -> Result<Outcome> {
     let store = Store::open(root.to_path_buf())?;
     let report = ImportReport { documents: Vec::new(), ocr_done: 0, ocr_failed: 0, cancelled: false };
-    let mut outcome = Outcome { report, known: Vec::new(), failed: Vec::new() };
+    let mut outcome = Outcome { report, known: Vec::new(), failed: Vec::new(), tagged: Vec::new(), missing: Vec::new() };
     for send in sends {
-        if !store.phone_send_received(&send.id())? {
+        if store.phone_send_received(&send.id())? {
+            // Déjà fait, seul le rangement avait échoué.
+        } else if let Some(change) = &send.change {
+            match change_tags(&store, change).and_then(|done| store.record_phone_send(&send.id()).map(|()| done)) {
+                Ok(Some(tagged)) => outcome.tagged.push(tagged),
+                Ok(None) => outcome.missing.push(send.title.clone()),
+                Err(error) => {
+                    outcome.failed.push((send.clone(), format!("{error:#}")));
+                    continue;
+                }
+            }
+        } else {
             let mut document = Document::new(if send.title.is_empty() { t!("Document from the phone").to_string() } else { send.title.clone() });
             match receive(root, &store, send, &mut document, language, progress) {
                 Ok(Received::New) => {
@@ -114,7 +229,10 @@ pub fn import(
                     outcome.report.ocr_failed += blank;
                     outcome.report.documents.push(document);
                 }
-                Ok(Received::Known(title)) => outcome.known.push(title),
+                Ok(Received::Known(title, tagged)) => {
+                    outcome.known.push(title);
+                    outcome.tagged.extend(tagged);
+                }
                 Ok(Received::Later) => continue,
                 Ok(Received::Cancelled) => {
                     let _ = std::fs::remove_dir_all(root.join("pages").join(&document.id));
@@ -138,7 +256,8 @@ pub fn import(
 
 enum Received {
     New,
-    Known(String),
+    /// Titre du document qui contient déjà ces fichiers, et ses nouvelles étiquettes.
+    Known(String, Option<Tagged>),
     /// NAS coupé pendant la lecture : nouvel essai à la prochaine synchronisation.
     Later,
     Cancelled,
@@ -168,8 +287,11 @@ fn receive(
         }
         let duplicates = store.find_duplicates(&files)?;
         if files.iter().all(|file| duplicates.iter().any(|d| &d.path == file)) {
+            // Les étiquettes choisies vont au document qui contient déjà ces fichiers.
+            let change = TagChange { document: duplicates[0].document_id.clone(), add: send.tags.clone(), remove: Vec::new() };
+            let tagged = if send.tags.is_empty() { None } else { change_tags(store, &change)? };
             store.record_phone_send(&send.id())?;
-            return Ok(Received::Known(duplicates[0].title.clone()));
+            return Ok(Received::Known(duplicates[0].title.clone(), tagged));
         }
         for (index, file) in files.iter().enumerate() {
             let (finished, _) = crate::pages::append_file(file, root, document, language, (index + 1, files.len()), progress)?;
@@ -177,6 +299,7 @@ fn receive(
                 return Ok(Received::Cancelled);
             }
         }
+        document.tags = find_or_create(store, &send.tags)?;
         document.modified_at = chrono::Utc::now();
         store.save_document(document)?;
         store.record_phone_send(&send.id())?;
@@ -241,6 +364,44 @@ mod tests {
         deposit(&nas, "2027-01-01_210000_b", "Encore", &[("01.txt", b"Premiere page")]);
         assert_eq!(run().known, ["Courrier"]);
         assert_eq!(store.documents().unwrap().len(), 1);
+        assert!(waiting(&nas).is_empty());
+    }
+
+    #[test]
+    fn etiquettes_choisies_sur_le_telephone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, nas) = (dir.path().join("base"), dir.path().join("nas"));
+        let store = Store::open(root.clone()).unwrap();
+        store.create_tag("Électricité", PALETTE[0]).unwrap();
+        let run = || import(&root, &waiting(&nas), OcrLanguage::French, &mut |_| true).unwrap();
+        let names = |store: &Store| store.documents().unwrap()[0].tags.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        let write = |id: &str, manifest: serde_json::Value| {
+            let folder = nas.join(FOLDER).join(id);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("a.txt"), "Facture").unwrap();
+            std::fs::write(folder.join(MANIFEST), manifest.to_string()).unwrap();
+        };
+        // Étiquette existante retrouvée malgré la casse, nouvelle étiquette créée.
+        write("1", serde_json::json!({"format": 1, "titre": "Facture", "fichiers": [{"nom": "a.txt", "taille": 7}],
+            "etiquettes": ["électricité", " Maison ", ""]}));
+        assert_eq!(run().report.documents[0].tags.len(), 2);
+        assert_eq!(names(&store), ["Maison", "Électricité"]);
+        assert_eq!(store.all_tags().unwrap().len(), 2);
+        // Document déjà dans la base.
+        let id = store.documents().unwrap()[0].id.clone();
+        write("2", serde_json::json!({"format": 2, "titre": "Facture", "document": id, "ajouter": ["2027"], "retirer": ["Maison", "Inconnue"]}));
+        let outcome = run();
+        assert_eq!((outcome.tagged[0].added.len(), outcome.tagged[0].removed.len()), (1, 1));
+        assert!(outcome.report.documents.is_empty());
+        assert_eq!(names(&store), ["2027", "Électricité"]);
+        // Même fichier renvoyé : ses étiquettes vont au document existant.
+        write("2b", serde_json::json!({"format": 1, "titre": "Encore", "fichiers": [{"nom": "a.txt", "taille": 7}], "etiquettes": ["2027", "Maison"]}));
+        assert_eq!(run().known, ["Facture"]);
+        assert_eq!(names(&store), ["2027", "Maison", "Électricité"]);
+        // Document effacé entre-temps : signalé, rangé, aucune étiquette créée.
+        write("3", serde_json::json!({"format": 2, "titre": "Ancien", "document": "absent", "ajouter": ["Autre"]}));
+        assert_eq!(run().missing, ["Ancien"]);
+        assert_eq!(store.all_tags().unwrap().len(), 3);
         assert!(waiting(&nas).is_empty());
     }
 

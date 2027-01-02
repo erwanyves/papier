@@ -1111,6 +1111,11 @@ impl Store {
         Ok(self.conn.query_row("SELECT EXISTS(SELECT 1 FROM watched_imports WHERE path=?1)", [format!("telephone:{id}")], |row| row.get(0))?)
     }
 
+    /// Document présent, hors de la corbeille.
+    pub fn has_document(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT EXISTS(SELECT 1 FROM documents WHERE id=?1 AND deleted_at='')", [id], |row| row.get(0))?)
+    }
+
     pub fn record_phone_send(&self, id: &str) -> Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO watched_imports(path,size,modified) VALUES(?1,0,?2)",

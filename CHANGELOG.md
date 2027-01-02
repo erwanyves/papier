@@ -4,6 +4,10 @@ All versions of Papier, newest first. Installers are on the [Releases](https://g
 
 <!-- Generated from historique.txt by "Publier Papier" (or publier.bat) at each release: do not edit by hand. -->
 
+## [0.36.0](https://github.com/erwanyves/papier/releases/tag/v0.36.0) – 2027-01-02
+
+Tags from the phone: with Papier for Android 0.2.2, choose the tags of a photo or a document before sending it, and add or remove tags on a document already in Papier. Papier applies these changes by itself when it is open, or the next time you open it, and creates the new tags.
+
 ## [0.35.0](https://github.com/erwanyves/papier/releases/tag/v0.35.0) – 2027-01-01
 
 Documents from the phone: with the Papier app for Android (0.2.1), send a photo or a document to your NAS; Papier imports it by itself when it is open, or the next time you open it, reads its text, and suggests tags. Each send becomes one document, and the same send is never imported twice. “Papier on your phone” (Preferences, and the ? window) shows a code to scan to install the app, and another to give it the settings of your NAS, without the password.

@@ -2268,6 +2268,21 @@ impl Papier {
         if outcome.report.cancelled {
             self.phone.skipped.extend(importing);
         }
+        self.tags = self.store.all_tags().unwrap_or_default();
+        for change in &outcome.tagged {
+            let id = std::slice::from_ref(&change.document);
+            for (list, on) in [(&change.removed, false), (&change.added, true)] {
+                for tag in list {
+                    self.set_tag_on(id, tag, on);
+                }
+            }
+        }
+        if !outcome.tagged.is_empty() {
+            self.notify(t!("Tags changed from the phone on {count} document(s).", count = outcome.tagged.len()), false);
+        }
+        for title in &outcome.missing {
+            self.notify(t!("The tags chosen on the phone for “{title}” were not applied: this document is no longer in the database.", title = title), true);
+        }
         let ids: Vec<String> = outcome.report.documents.iter().map(|d| d.id.clone()).collect();
         self.documents.splice(0..0, outcome.report.documents);
         if self.selected.is_none() {

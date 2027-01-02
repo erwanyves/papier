@@ -8173,3 +8173,17 @@ fr: L’application lit la copie de vos documents sur un NAS. Réglez d’abord 
 de: Die App liest die Kopie Ihrer Dokumente auf einem NAS. Richten Sie zuerst „Sicherung auf einem NAS“ in den Einstellungen ein.
 es: La aplicación lee la copia de sus documentos en un NAS. Configure primero la copia en un NAS en las Preferencias.
 it: L’app legge la copia dei suoi documenti su un NAS. Configuri prima il backup su NAS nelle Preferenze.
+
+# src/main.rs (0.36.0, étiquettes choisies sur le téléphone)
+
+en: Tags changed from the phone on {count} document(s).
+fr: Étiquettes modifiées depuis le téléphone sur {count} document(s).
+de: Etiketten vom Telefon aus bei {count} Dokument(en) geändert.
+es: Etiquetas cambiadas desde el teléfono en {count} documento(s).
+it: Etichette modificate dal telefono su {count} documento/i.
+
+en: The tags chosen on the phone for “{title}” were not applied: this document is no longer in the database.
+fr: Les étiquettes choisies sur le téléphone pour « {title} » n’ont pas été appliquées : ce document n’est plus dans la base.
+de: Die auf dem Telefon gewählten Etiketten für „{title}“ wurden nicht übernommen: Dieses Dokument ist nicht mehr in der Datenbank.
+es: Las etiquetas elegidas en el teléfono para «{title}» no se han aplicado: este documento ya no está en la base.
+it: Le etichette scelte sul telefono per “{title}” non sono state applicate: questo documento non è più nel database.
